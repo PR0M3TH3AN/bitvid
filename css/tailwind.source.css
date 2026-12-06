@@ -785,9 +785,7 @@
        the other. */
     .site-update-notice {
       right: var(--space-lg);
-      bottom: calc(
-        var(--space-lg) + var(--space-2xl-plus) + var(--space-sm)
-      );
+      bottom: calc(var(--space-lg) + var(--space-2xl-plus) + var(--space-sm));
       max-inline-size: min(
         var(--size-20rem),
         calc(100vw - (var(--space-lg) * 2))
@@ -3847,7 +3845,8 @@
         linear-gradient(
           120deg,
           var(--color-text-strong) 0%,
-          color-mix(in srgb, var(--color-text-strong) 82%, var(--color-accent)) 100%
+          color-mix(in srgb, var(--color-text-strong) 82%, var(--color-accent))
+            100%
         );
     }
 
@@ -3906,7 +3905,9 @@
 
     .profile-modal__nav > button {
       display: grid;
-      grid-template-columns: var(--space-2xl-plus) minmax(0, 1fr) var(--space-lg);
+      grid-template-columns: var(--space-2xl-plus) minmax(0, 1fr) var(
+          --space-lg
+        );
       grid-template-rows: auto auto;
       align-items: center;
       justify-content: start;
@@ -3929,7 +3930,11 @@
     .profile-modal__nav > button[data-state="active"] {
       color: var(--color-text);
       border-color: color-mix(in srgb, var(--color-accent) 36%, transparent);
-      background-color: color-mix(in srgb, var(--color-accent) 9%, var(--color-panel));
+      background-color: color-mix(
+        in srgb,
+        var(--color-accent) 9%,
+        var(--color-panel)
+      );
       box-shadow:
         inset var(--size-3px) 0 0 var(--color-accent),
         var(--shadow-md);
@@ -3990,10 +3995,7 @@
       flex: 0 0 auto;
       gap: var(--space-xs);
       padding-block-start: var(--space-xs);
-      padding-block-end: max(
-        var(--space-sm),
-        env(safe-area-inset-bottom)
-      );
+      padding-block-end: max(var(--space-sm), env(safe-area-inset-bottom));
       background: linear-gradient(
         to bottom,
         color-mix(in srgb, var(--color-page) 0%, transparent),
@@ -4745,7 +4747,10 @@
 
     #playerModal .comment-composer {
       padding-bottom: max(var(--space-lg), env(safe-area-inset-bottom));
-      scroll-margin-block-end: max(var(--space-lg), env(safe-area-inset-bottom));
+      scroll-margin-block-end: max(
+        var(--space-lg),
+        env(safe-area-inset-bottom)
+      );
     }
   }
 
