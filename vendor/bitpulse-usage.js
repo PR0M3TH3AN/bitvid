@@ -4,6 +4,8 @@
   if (window.BitPulseUsage) return;
   const hosts = {
     "https://bitvid.network": ["bitvid", "feed", "player"],
+    "https://bitvid-beta.vercel.app": ["bitvid", "feed", "player"],
+    "https://unstable.bitvid.network": ["bitvid", "feed", "player"],
   };
   const key = "bitpulse.usage.v1";
   const inert = Object.freeze({

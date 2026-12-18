@@ -41,7 +41,8 @@ export function publicSurface(doc, location, video) {
 
 if (
   typeof window !== "undefined" && FEATURE_USAGE_TOTALS && !isLockdownMode &&
-  window === window.top && location.origin === "https://bitvid.network" &&
+  window === window.top &&
+  ["https://bitvid.network", "https://bitvid-beta.vercel.app", "https://unstable.bitvid.network"].includes(location.origin) &&
   !window.__bitvidTest__
 ) {
   await import("../../vendor/bitpulse-usage.js");
