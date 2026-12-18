@@ -670,6 +670,9 @@ export function getTrustedSpamHideThreshold() {
   return TRUSTED_SPAM_HIDE_THRESHOLD;
 }
 
+// Public first-party site only. No Nostr publication or embedded collection.
+export const FEATURE_USAGE_TOTALS = true;
+
 export const FEED_TYPES = Object.freeze({
   RECENT: "most-recent-videos",
   FOR_YOU: "for-you",
