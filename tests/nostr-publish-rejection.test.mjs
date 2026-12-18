@@ -381,6 +381,12 @@ try {
     const uppercasePubkey = "AB".repeat(32);
     const originalSignAndPublish = nostrClient.signAndPublishEvent;
     const originalPublishNip71 = nostrClient.publishNip71Video;
+    // Hosted URLs also mirror through the module-level NIP-94 signer,
+    // independently of the mocked primary publication method below.
+    const relaySnapshot = snapshotRelayState(nostrClient);
+    const mirrorPool = createRejectingPool("fixture mirror rejection");
+    const mirrorRelay = "wss://mirror.example";
+    applyTestRelayState(nostrClient, [mirrorRelay], mirrorPool);
 
     const publishedEvents = [];
     const nip71Calls = [];
@@ -426,6 +432,11 @@ try {
         publishedEvents.some((entry) => entry.options?.context === "video note"),
         "publishVideo should sign the primary video note",
       );
+      assert.deepEqual(
+        mirrorPool.calls.map(({ urls, event }) => ({ urls, kind: event.kind })),
+        [{ urls: [mirrorRelay], kind: 1063 }],
+        "only the mock pool receives the NIP-94 mirror",
+      );
       // spec_correction (quarantine triage, todo 11b): this test asserted
       // publishVideo invokes publishNip71Video whenever nip71 metadata is
       // present. That is stale spec on two counts: (1) legacy 21/22 auto-publish
@@ -443,6 +454,7 @@ try {
     } finally {
       nostrClient.signAndPublishEvent = originalSignAndPublish;
       nostrClient.publishNip71Video = originalPublishNip71;
+      restoreRelayState(nostrClient, relaySnapshot);
     }
   }
 
