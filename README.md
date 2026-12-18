@@ -24,6 +24,24 @@
 
 ---
 
+## Usage totals
+
+On bitvid.network, bitvid-beta.vercel.app and unstable.bitvid.network the
+**Usage totals** switch turns off BitPulse counts for the current site in this
+browser. It appears at the lower left of the site and below the video while
+playing. Preferences are separate on each site. BitPulse distinguishes
+release channels by the request origin. Global Privacy Control and Do Not
+Track also disable counting.
+
+The public feeds and public player count 10 and 30 visible seconds at most once
+per surface per page load. The player must be playing. The request to BitPulse
+contains only the app, surface, milestone and schema version. Cloudflare handles
+connection details including IP addresses. No keys, video identifiers, search
+terms or page addresses are included. Embeds, private playback and the Kids
+feed are excluded. This setting is separate from existing Nostr view counts
+and encrypted watch history. Operators can disable the integration by setting
+`FEATURE_USAGE_TOTALS` to `false`.
+
 ## For Users
 
 ### Getting Started
