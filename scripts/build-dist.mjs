@@ -34,6 +34,7 @@ const HASHED_ASSET_PATHS = [
   'css/tailwind.generated.css',
   'js/embed.js',
   'js/index.js',
+  'js/ui/usageTotals.js',
   'js/nostrToolsBootstrap.js'
 ];
 const ASSET_MANIFEST_PATH = 'asset-manifest.json';
