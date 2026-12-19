@@ -41,39 +41,56 @@ export function publicSurface(doc, location, video) {
 
 if (
   typeof window !== "undefined" && FEATURE_USAGE_TOTALS && !isLockdownMode &&
-  window === window.top && location.origin === "https://bitvid.network" &&
+  window === window.top &&
+  ["https://bitvid.network", "https://bitvid-beta.vercel.app", "https://unstable.bitvid.network"].includes(location.origin) &&
   !window.__bitvidTest__
 ) {
   await import("../../vendor/bitpulse-usage.js");
-  const mount = document.createElement("div");
-  const home = document.createElement("div");
-  home.className = "fixed bottom-4 left-4 z-50";
-  document.body.append(home);
-  home.append(mount);
+  // A cached legacy client would add page controls. Only run the settings-aware client.
+  if (typeof window.BitPulseUsage?.bind === "function") startUsage(window.BitPulseUsage);
+}
+
+function startUsage(client) {
+  customElements.define("bitvid-usage-preference", class extends HTMLElement {
+    connectedCallback() {
+      if (!this.closest("#profilePaneSafety, #docsContent")) return;
+      const label = document.createElement("label");
+      label.className = "inline-flex items-center gap-2 text-sm font-medium text-text";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.className = "checkbox";
+      label.append(input, "Share anonymous usage totals");
+      const description = document.createElement("p");
+      description.className = "text-xs text-muted";
+      description.textContent = "Count public feed and player views after 10 and 30 visible seconds. This preference applies to this site in this browser. No account or video IDs are sent.";
+      this.replaceChildren(label, description);
+      this.unbind = client.bind(input, { app: "bitvid" });
+    }
+
+    disconnectedCallback() {
+      this.unbind?.();
+    }
+  });
 
   let surface = "feed";
-  const counter = window.BitPulseUsage.install({
+  const counter = client.install({
     app: "bitvid",
     surface,
-    mount,
     eligible: () => publicSurface(document, location, getCurrentVideo()) === surface,
   });
 
-  // Move the same switch into the modal so it stays reachable from its focus trap.
+  // Switch eligibility with playback without adding anything to the player.
   let observer;
   document.addEventListener("playing", (event) => {
     if (event.target.id !== "modalVideo") return;
     const player = event.target.closest("#playerModal");
-    const details = player?.querySelector(".description-panel");
-    if (!details || !shown(player)) return;
+    if (!shown(player)) return;
     observer?.disconnect();
-    details.prepend(mount);
     surface = "player";
     counter.setSurface(surface);
     observer = new MutationObserver(() => {
       if (shown(player)) return;
       observer.disconnect();
-      home.append(mount);
       surface = "feed";
       counter.setSurface(surface);
     });
