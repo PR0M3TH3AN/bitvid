@@ -93,3 +93,47 @@ test("unknown previews and lookalikes cannot submit public counter requests", ()
     assert.deepEqual(measure(origin, "feed"), []);
   }
 });
+
+test("background counting never adds page UI, and settings share the existing site preference", () => {
+  for (const signal of [null, "globalPrivacyControl", "doNotTrack"]) {
+    const { window } = new JSDOM("<!doctype html><body><main></main></body>", {
+      url: "https://bitvid.network/",
+      runScripts: "outside-only",
+      pretendToBeVisual: true,
+    });
+    try {
+      if (signal) Object.defineProperty(window.navigator, signal, { value: signal === "doNotTrack" ? "1" : true });
+      const key = "bitpulse.usage.v1";
+      window.localStorage.setItem(key, "off");
+      window.eval(readFileSync(new URL("../vendor/bitpulse-usage.js", import.meta.url), "utf8"));
+      const usage = window.BitPulseUsage;
+      const before = window.document.body.innerHTML;
+      const counter = usage.install({ app: "bitvid", surface: "feed", eligible: () => true });
+      assert.equal(window.document.body.innerHTML, before);
+      const bind = () => {
+        const input = window.document.createElement("input");
+        input.type = "checkbox";
+        window.document.querySelector("main").append(input);
+        const cleanup = usage.bind(input, { app: "bitvid" });
+        return { input, cleanup };
+      };
+      const docs = bind();
+      const safety = bind();
+      assert.equal(docs.input.checked, false);
+      assert.equal(safety.input.disabled, Boolean(signal));
+      docs.input.click();
+      assert.equal(counter.enabled(), !signal);
+      assert.equal(safety.input.checked, !signal);
+      assert.equal(window.localStorage.getItem(key), signal ? "off" : "on");
+      docs.cleanup();
+      safety.input.click();
+      assert.equal(counter.enabled(), false);
+      assert.equal(window.localStorage.getItem(key), "off");
+      assert.equal(docs.input.checked, !signal);
+      safety.cleanup();
+      counter.stop();
+    } finally {
+      window.close();
+    }
+  }
+});
