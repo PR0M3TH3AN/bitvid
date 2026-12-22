@@ -7,34 +7,27 @@
 // onZapTotalsChanged fires and the Most Zapped view re-runs the feed (a cheap
 // in-memory re-rank), so the order settles as totals stream in.
 //
-// Amounts: nostr-tools nip57.getSatoshisAmountFromBolt11 on the receipt's
-// bolt11 tag, falling back to the embedded zap request's amount tag (msats).
-// Receipts are deduped by event id per pointer, so re-fetches never
-// double-count.
+// What counts is decided in js/payments/zapReader.js: the target comes from the
+// zap request the payer signed, and the sats from the invoice. One request and
+// one payment count once per pointer, so re-fetches never double-count.
 
 import { devLogger } from "./utils/logger.js";
+import { verifyBitvidZapTally } from "./payments/zapReceiptValidator.js";
 import {
-  verifyBitvidZapTally,
-  extractBolt11Fields,
-} from "./payments/zapReceiptValidator.js";
+  ZAP_RECEIPT_KIND,
+  countZap,
+  distinctPayments,
+  readZaps,
+} from "./payments/zapReader.js";
 import { ZAP_TALLY_KIND } from "./nostrEventSchemas.js";
 import { FEATURE_ZAP_TALLY } from "./constants.js";
 
-export const ZAP_RECEIPT_KIND = 9735;
+export { ZAP_RECEIPT_KIND };
 export const SENT_ZAPS_STORAGE_KEY = "bitvid:sentZaps:v1";
 const FETCH_TTL_MS = 120000;
 const BATCH_DELAY_MS = 150;
 const MAX_POINTERS_PER_FILTER = 100;
 const RECEIPTS_PER_FILTER_LIMIT = 500;
-
-function tagValues(event, name) {
-  if (!Array.isArray(event?.tags)) {
-    return [];
-  }
-  return event.tags
-    .filter((tag) => Array.isArray(tag) && tag[0] === name && typeof tag[1] === "string")
-    .map((tag) => tag[1]);
-}
 
 // Accepts BOTH pointer shapes used in the app: the canonical tag-style array
 // ["a"|"e", value, relay?] (what deriveVideoPointerInfo/resolveVideoPointer
@@ -65,39 +58,6 @@ export function profilePointer(pubkey) {
   return hex ? ["p", hex] : null;
 }
 
-// Sats carried by one receipt: bolt11 first (the actual paid invoice), then
-// the zap request's amount tag (msats) embedded in the description.
-export function extractReceiptAmountSats(event, tools) {
-  const bolt11 = tagValues(event, "bolt11")[0] || "";
-  const fromBolt11 = tools?.nip57?.getSatoshisAmountFromBolt11;
-  if (bolt11 && typeof fromBolt11 === "function") {
-    try {
-      const sats = Number(fromBolt11(bolt11));
-      if (Number.isFinite(sats) && sats > 0) {
-        return Math.round(sats);
-      }
-    } catch (error) {
-      // fall through to the description amount
-    }
-  }
-  const description = tagValues(event, "description")[0] || "";
-  if (description) {
-    try {
-      const request = JSON.parse(description);
-      const amountTag = Array.isArray(request?.tags)
-        ? request.tags.find((tag) => Array.isArray(tag) && tag[0] === "amount")
-        : null;
-      const msats = Number(amountTag?.[1]);
-      if (Number.isFinite(msats) && msats > 0) {
-        return Math.round(msats / 1000);
-      }
-    } catch (error) {
-      // unparseable description — count the receipt as zero
-    }
-  }
-  return 0;
-}
-
 export function createZapTotalsStore({
   now = () => Date.now(),
   batchDelayMs = BATCH_DELAY_MS,
@@ -117,11 +77,11 @@ export function createZapTotalsStore({
   // wallets like Strike routinely don't). Pass null to disable (tests).
   persistKey = SENT_ZAPS_STORAGE_KEY,
 } = {}) {
-  // key → { sats, optimisticSats, receiptIds:Set, fetchedAt }
-  //   sats            — summed from real relay receipts (deduped by event id)
+  // key → { sats, optimisticSats, zaps:Map, fetchedAt }
+  //   sats            — summed from the zaps that count
   //   optimisticSats  — the user's OWN sent zaps (durable ledger + session
   //                     bumps), shown instantly like ingestLocalViewEvent.
-  //                     Cleared once a real receipt for the pointer arrives, so
+  //                     Cleared once a zap that counts arrives for the pointer, so
   //                     if the recipient DOES publish, the relay becomes
   //                     authoritative and the value is never double-counted.
   const totals = new Map();
@@ -164,10 +124,9 @@ export function createZapTotalsStore({
       entry = {
         sats: 0,
         optimisticSats: 0,
-        receiptIds: new Set(),
-        // Cross-source dedup: a single payment can yield BOTH a 9735 and a
-        // bitvid tally; count its sats once (docs/zap-tally-plan.md §4).
-        paymentHashes: new Set(),
+        // Counted zaps by request id. A single payment can yield BOTH a 9735
+        // and a bitvid tally; it counts once (docs/zap-tally-plan.md §4).
+        zaps: new Map(),
         fetchedAt: 0,
       };
       totals.set(key, entry);
@@ -277,77 +236,28 @@ export function createZapTotalsStore({
 
     let changed = false;
     const keysWithRealReceipt = new Set();
-    const list = Array.isArray(events) ? events : [];
-
-    // 1) Real NIP-57 receipts (9735). Record each payment_hash so a matching
-    //    bitvid tally for the same payment isn't also counted.
-    for (const event of list) {
-      if (!event || event.kind !== ZAP_RECEIPT_KIND || !event.id) {
-        continue;
-      }
-      const keys = [
-        ...tagValues(event, "a").map((value) => `a:${value}`),
-        ...tagValues(event, "e").map((value) => `e:${value}`),
-        ...tagValues(event, "p").map((value) => `p:${value}`),
-      ].filter((key) => batch.has(key) || totals.has(key));
-      if (!keys.length) {
-        continue;
-      }
-      const sats = extractReceiptAmountSats(event, getTools());
-      const paymentHash = extractBolt11Fields(tagValues(event, "bolt11")[0] || "")
-        .paymentHash;
-      for (const key of keys) {
-        const entry = entryFor(key);
+    const isTracked = (key) => batch.has(key) || totals.has(key);
+    const zaps = await readZaps(events, {
+      tools: getTools(),
+      verifyTally: tallyOn ? verifyTally : null,
+      wants: (keys) => keys.some(isTracked),
+    });
+    for (const zap of zaps) {
+      for (const key of zap.keys.filter(isTracked)) {
+        countZap(entryFor(key).zaps, zap);
         keysWithRealReceipt.add(key);
-        if (entry.receiptIds.has(event.id)) {
-          continue;
-        }
-        entry.receiptIds.add(event.id);
-        if (paymentHash) {
-          entry.paymentHashes.add(paymentHash);
-        }
-        if (sats > 0) {
-          entry.sats += sats;
-        }
+      }
+    }
+    for (const key of keysWithRealReceipt) {
+      const entry = entryFor(key);
+      const sats = distinctPayments(entry.zaps).reduce((sum, zap) => sum + zap.sats, 0);
+      if (sats !== entry.sats) {
+        entry.sats = sats;
         changed = true;
       }
     }
 
-    // 2) bitvid tallies (verified; deduped by payment_hash vs. 9735s + earlier
-    //    tallies). Pointers come from the embedded, hash-bound zap request.
-    if (tallyOn) {
-      for (const event of list) {
-        if (!event || event.kind !== tallyKind) {
-          continue;
-        }
-        let verdict;
-        try {
-          verdict = verifyTally(event, {
-            getSats: getTools()?.nip57?.getSatoshisAmountFromBolt11,
-          });
-        } catch (error) {
-          verdict = null;
-        }
-        if (!verdict?.ok || !(verdict.sats > 0) || !verdict.paymentHash) {
-          continue;
-        }
-        const keys = verdict.pointerTags
-          .filter((t) => t[0] === "a" || t[0] === "e" || t[0] === "p")
-          .map((t) => `${t[0]}:${t[1]}`)
-          .filter((key) => batch.has(key) || totals.has(key));
-        for (const key of keys) {
-          const entry = entryFor(key);
-          keysWithRealReceipt.add(key);
-          if (entry.paymentHashes.has(verdict.paymentHash)) {
-            continue; // already counted via a 9735 or an earlier tally
-          }
-          entry.paymentHashes.add(verdict.paymentHash);
-          entry.sats += verdict.sats;
-          changed = true;
-        }
-      }
-    }
-    // A pointer that now has real receipts is authoritative — drop its
+    // A pointer that now has a zap that counts is authoritative — drop its
     // optimistic bump AND its durable ledger entry, so once the relay actually
     // reflects zaps for this video we trust it and never double-count.
     if (keysWithRealReceipt.size) {

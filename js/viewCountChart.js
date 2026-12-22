@@ -20,18 +20,19 @@ import {
   getVideoZapTotalSnapshot,
   requestVideoZapTotal,
   onZapTotalsChanged,
-  ZAP_RECEIPT_KIND,
+  pointerKey,
 } from "./zapTotals.js";
-import { ZAP_TALLY_KIND } from "./nostrEventSchemas.js";
 import {
-  verifyBitvidZapTally,
-  extractBolt11Fields,
-} from "./payments/zapReceiptValidator.js";
+  countZap,
+  distinctPayments,
+  readZaps,
+} from "./payments/zapReader.js";
 import { VIEW_COUNT_BACKFILL_MAX_DAYS } from "./config.js";
 import { FEATURE_ZAP_TALLY } from "./constants.js";
 import { devLogger } from "./utils/logger.js";
 
 export const VIEW_CHART_WINDOW_SECONDS = 86400; // 1 day, matches the counter dedupe window
+const CLOCK_LEEWAY_SECONDS = 300; // a payer's clock may run a little ahead
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 // ---- Pure data ---------------------------------------------------------------
@@ -71,61 +72,36 @@ export function buildViewCountTimeSeries(
   return { series, total: cumulative };
 }
 
-// Read the authoritative sats for one zap event (9735 receipt or bitvid tally),
-// plus a dedup key (payment_hash preferred, else event id). Returns null when
-// the event isn't a countable zap (invalid tally, no amount, …).
-function readZapEvent(event, tools) {
-  const getSats = tools?.nip57?.getSatoshisAmountFromBolt11;
-  if (event?.kind === ZAP_TALLY_KIND) {
-    const verdict = verifyBitvidZapTally(event, { getSats });
-    if (!verdict?.ok || !(verdict.sats > 0)) {
-      return null;
-    }
-    return { sats: verdict.sats, dedup: verdict.paymentHash || event.id };
-  }
-  if (event?.kind === ZAP_RECEIPT_KIND && event?.id) {
-    const bolt11 =
-      (Array.isArray(event.tags)
-        ? event.tags.find((t) => Array.isArray(t) && t[0] === "bolt11")?.[1]
-        : "") || "";
-    let sats = 0;
-    try {
-      const parsed = typeof getSats === "function" ? Number(getSats(bolt11)) : NaN;
-      sats = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
-    } catch (error) {
-      sats = 0;
-    }
-    if (sats <= 0) {
-      return null;
-    }
-    const dedup = extractBolt11Fields(bolt11).paymentHash || event.id;
-    return { sats, dedup };
-  }
-  return null;
-}
-
-// Bucket zap events into a cumulative SATS-over-time series, deduped by
-// payment_hash across 9735s + tallies (same rule as the zap-totals store), so
-// the chart and the badge agree. Returns ordered buckets + the total.
+// Bucket zaps (from readZaps in js/payments/zapReader.js, which the zap-totals
+// store uses too, so the chart and the badge agree) into a cumulative
+// SATS-over-time series. A zap is on the day its payer signed it. `pointer`
+// keeps zaps for that video only; `since`/`until` (seconds) bound the days.
+// Returns ordered buckets + the total.
 export function buildZapSatsTimeSeries(
-  events,
-  { windowSeconds = VIEW_CHART_WINDOW_SECONDS, tools = null } = {},
+  zaps,
+  {
+    windowSeconds = VIEW_CHART_WINDOW_SECONDS,
+    pointer = null,
+    since = 0,
+    until = Infinity,
+  } = {},
 ) {
   const w = Math.max(1, Number(windowSeconds) || VIEW_CHART_WINDOW_SECONDS);
-  const seenPayments = new Set();
+  const key = pointerKey(pointer);
+  const counted = new Map();
+  for (const zap of Array.isArray(zaps) ? zaps : []) {
+    if (
+      (!key || zap.keys.includes(key)) &&
+      zap.signedAt >= since &&
+      zap.signedAt <= until
+    ) {
+      countZap(counted, zap);
+    }
+  }
   const perBucket = new Map();
-  for (const event of Array.isArray(events) ? events : []) {
-    const createdAt = Number(event?.created_at);
-    if (!Number.isFinite(createdAt) || createdAt <= 0) {
-      continue;
-    }
-    const read = readZapEvent(event, tools);
-    if (!read || seenPayments.has(read.dedup)) {
-      continue;
-    }
-    seenPayments.add(read.dedup);
-    const bucket = Math.floor(createdAt / w);
-    perBucket.set(bucket, (perBucket.get(bucket) || 0) + read.sats);
+  for (const zap of distinctPayments(counted)) {
+    const bucket = Math.floor(zap.signedAt / w);
+    perBucket.set(bucket, (perBucket.get(bucket) || 0) + zap.sats);
   }
   const buckets = Array.from(perBucket.keys()).sort((a, b) => a - b);
   const series = [];
@@ -453,7 +429,7 @@ export function openPopularityModal({
 
   // ---- data + render ----
   const eventsById = new Map();
-  const zapEventsById = new Map();
+  let countedZaps = [];
   let closed = false;
   let unsubscribe = null;
   let unsubscribeZapTotals = null;
@@ -465,13 +441,6 @@ export function openPopularityModal({
     const id = typeof event?.id === "string" ? event.id : "";
     if (!id || eventsById.has(id)) return false;
     eventsById.set(id, event);
-    return true;
-  };
-
-  const addZapEvent = (event) => {
-    const id = typeof event?.id === "string" ? event.id : "";
-    if (!id || zapEventsById.has(id)) return false;
-    zapEventsById.set(id, event);
     return true;
   };
 
@@ -510,7 +479,11 @@ export function openPopularityModal({
     if (closed) return;
     const { series: views } = buildViewCountTimeSeries([...eventsById.values()]);
     const { series: zaps } = FEATURE_ZAP_TALLY
-      ? buildZapSatsTimeSeries([...zapEventsById.values()], { tools: getTools() })
+      ? buildZapSatsTimeSeries(countedZaps, {
+          pointer,
+          since,
+          until: Math.floor(Date.now() / 1000) + CLOCK_LEEWAY_SECONDS,
+        })
       : { series: [] };
     chartHost.textContent = "";
     chartHost.appendChild(buildPopularityChartSvg(doc, { views, zaps }));
@@ -632,13 +605,11 @@ export function openPopularityModal({
     }
     Promise.resolve()
       .then(() => listZapEvents(pointer, { since }))
-      .then((events) => {
-        if (closed) return;
-        let added = false;
-        for (const event of Array.isArray(events) ? events : []) {
-          if (addZapEvent(event)) added = true;
-        }
-        if (added) renderChart();
+      .then((events) => readZaps(events, { tools: getTools() }))
+      .then((zaps) => {
+        if (closed || !zaps.length) return;
+        countedZaps = zaps;
+        renderChart();
       })
       .catch((error) => {
         devLogger.warn("[popularity] Failed to load zap events:", error);

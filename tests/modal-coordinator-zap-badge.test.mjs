@@ -8,7 +8,7 @@
 // future cross-method `this.` call without a delegate fails here first.
 //
 // test_integrity_note:
-//   change_type: ["new_tests"]
+//   change_type: ["spec_correction"]
 //   scenarios:
 //     - id: SCN-modal-open-no-missing-delegate
 //       given: "a coordinator bound to an app stub exposing only app.js's real modal delegates"
@@ -23,11 +23,13 @@
 //     prevents: ["over-mocking internal logic", "hard-coded return value"]
 //   relaxation:
 //     did_relax_any_assertion: false
+//     if_true_explain_spec_basis: "The fixtures are now complete NIP-57 receipts (a signed request and an invoice); every value asserted is unchanged. See docs/spec_changes/2026-12-22-zap-request-check.md."
 
 import "./test-helpers/setup-localstorage.mjs";
 import test from "node:test";
 import { strict as assert } from "node:assert";
 import { JSDOM } from "jsdom";
+import { zapReceipt, zapTools } from "./test-helpers/zap-receipt-fixture.mjs";
 import { createModalCoordinator } from "../js/app/modalCoordinator.js";
 import bindCoordinator from "../js/app/bindCoordinator.js";
 import zapTotalsStore, {
@@ -53,7 +55,7 @@ test("modal open path survives binding and drives the zap badge", async () => {
       relays: ["wss://relay.example"],
       getSubscriptionManager: () => ({ list: async () => receipts }),
     },
-    tools: { nip57: { getSatoshisAmountFromBolt11: () => NaN } },
+    tools: zapTools,
   });
 
   const coordinator = createModalCoordinator({
@@ -94,13 +96,7 @@ test("modal open path survives binding and drives the zap badge", async () => {
     /^0 sats$/,
   );
 
-  receipts = [
-    {
-      id: "r1",
-      kind: 9735,
-      tags: [["a", A1], ["description", JSON.stringify({ tags: [["amount", "21000"]] })]],
-    },
-  ];
+  receipts = [zapReceipt("r1", [["a", A1]], 21)];
   await zapTotalsStore.flush();
   assert.equal(badge.classList.contains("hidden"), false, "stays visible");
   assert.match(
