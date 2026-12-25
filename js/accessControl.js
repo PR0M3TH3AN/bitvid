@@ -829,7 +829,20 @@ class AccessControl {
 
     const normalizedHexCandidate = normalizeHexKey(normalized);
     if (normalizedHexCandidate) {
-      return this.blacklistPubkeys.has(normalizedHexCandidate);
+      if (this.blacklistPubkeys.has(normalizedHexCandidate)) {
+        return true;
+      }
+      // A list kept from an earlier visit is read before nip19 is there, so its
+      // hex form can still be missing.
+      const encode = globalThis.window?.NostrTools?.nip19?.npubEncode;
+      if (this.blacklist.size === 0 || typeof encode !== "function") {
+        return false;
+      }
+      try {
+        return this.blacklist.has(encode(normalizedHexCandidate));
+      } catch {
+        return false;
+      }
     }
 
     return this.blacklist.has(normalized);
