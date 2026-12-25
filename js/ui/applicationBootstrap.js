@@ -33,6 +33,7 @@ import {
 import { ALLOW_NSFW_CONTENT } from "../config.js";
 import { relayManager } from "../relayManager.js";
 import { userBlocks } from "../userBlocks.js";
+import { isHiddenBySite } from "../hiddenBySite.js";
 import { subscriptions } from "../subscriptions.js";
 import { accessControl } from "../accessControl.js";
 import { applyAdminStar } from "./adminBadge.js";
@@ -966,11 +967,9 @@ export default class ApplicationBootstrap {
           typeof app.normalizeHexPubkey === "function" && app.pubkey
             ? app.normalizeHexPubkey(app.pubkey)
             : "";
-        const canCheckBlock =
-          userBlocks && typeof userBlocks.isBlocked === "function";
         const totalUnseen = Array.isArray(summaries)
           ? summaries.reduce((sum, summary) => {
-              if (canCheckBlock && actorHex && summary?.conversation_id) {
+              if (actorHex && summary?.conversation_id) {
                 const parts = summary.conversation_id.split(":");
                 const remote =
                   parts.length === 3 && parts[0] === "dm"
@@ -980,7 +979,7 @@ export default class ApplicationBootstrap {
                         ? parts[1]
                         : ""
                     : "";
-                if (remote && userBlocks.isBlocked(remote)) {
+                if (remote && (isHiddenBySite(remote) || userBlocks.isBlocked(remote))) {
                   return sum;
                 }
               }

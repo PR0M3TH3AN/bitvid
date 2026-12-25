@@ -27,7 +27,7 @@ const { createAuthSessionCoordinator } = await import(
 
 const ACTIVE_PUBKEY = "a".repeat(64);
 
-function makeCoordinator({ loadDirectMessages, refreshUnreadDmIndicator }) {
+function makeCoordinator({ loadDirectMessages, refreshUnreadDmIndicator, siteBlocks = [], userBlocks }) {
   const noop = () => {};
   const asyncNoop = async () => {};
   const logger = { warn: noop, info: noop, log: noop, error: noop, debug: noop };
@@ -41,10 +41,9 @@ function makeCoordinator({ loadDirectMessages, refreshUnreadDmIndicator }) {
       ensureActiveSignerForPubkey: async () => ({ type: "nsec", pubkey: ACTIVE_PUBKEY }),
       ensureExtensionPermissions: async () => ({ ok: true }),
     },
-    accessControl: { ensureReady: asyncNoop, getBlacklist: () => [] },
-    userBlocks: {
+    accessControl: { ensureReady: asyncNoop, getBlacklist: () => siteBlocks },
+    userBlocks: userBlocks || {
       getBlockedPubkeys: () => [],
-      seedWithNpubs: asyncNoop,
     },
     subscriptions: { ensureLoaded: asyncNoop, lastLoadError: null },
     hashtagPreferences: { load: asyncNoop, lastLoadError: null },
@@ -150,6 +149,37 @@ test("login does not eagerly load DM history; it is deferred", async () => {
     unreadIndicatorCalls >= 1,
     "the lightweight unread DM indicator should still run so the badge stays accurate",
   );
+});
+
+test("signing in leaves the person's block list as it is", async () => {
+  globalThis.window.location = { search: "", href: "http://localhost/" };
+  const asked = new Set();
+  const userBlocks = new Proxy({}, {
+    get(_target, name) {
+      if (name === "loaded") return true;
+      if (name === "activePubkey") return ACTIVE_PUBKEY;
+      return () => {
+        asked.add(name);
+        return name === "getBlockedPubkeys" ? [] : Promise.resolve({ ok: true });
+      };
+    },
+  });
+  const coord = makeCoordinator({
+    loadDirectMessages: async () => ({ ok: true }),
+    refreshUnreadDmIndicator: async () => {},
+    siteBlocks: ["npub1sitelist"],
+    userBlocks,
+  });
+
+  await coord.handleAuthLogin({
+    pubkey: ACTIVE_PUBKEY,
+    identityChanged: true,
+    postLogin: { profile: { name: "tester" } },
+    postLoginPromise: Promise.resolve({ profile: { name: "tester" } }),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  assert.deepEqual([...asked].filter((name) => name !== "getBlockedPubkeys"), []);
 });
 
 test("login reloads the open video comment thread", async () => {

@@ -14,7 +14,7 @@ import {
   ENABLE_NIP17_RELAY_WARNING,
 } from "./config.js";
 import { accessControl } from "./accessControl.js";
-import { isNeverShownAccount } from "./neverShown.js";
+import { isHiddenBySite } from "./hiddenBySite.js";
 import { extractBtihFromMagnet, safeDecodeMagnet } from "./magnetUtils.js";
 import { deriveTorrentPlaybackConfig } from "./playbackUtils.js";
 import {
@@ -845,7 +845,7 @@ class Application {
   isAuthorBlocked(pubkey) {
     try {
       const normalized = this.normalizeHexPubkey(pubkey);
-      if (isNeverShownAccount(normalized)) return true;
+      if (isHiddenBySite(normalized)) return true;
       if (userBlocks && typeof userBlocks.isBlocked === "function") {
         if (normalized && userBlocks.isBlocked(normalized)) {
           return true;
@@ -1079,68 +1079,6 @@ class Application {
     refreshAdminPane();
   }
 
-  async _syncSessionActorBlacklist(trigger) {
-    if (this.pubkey) {
-      return;
-    }
-
-    const sessionActorPubkey = nostrClient.sessionActor?.pubkey;
-    if (!sessionActorPubkey) {
-      return;
-    }
-
-    const blacklist = accessControl.getBlacklist();
-    try {
-      await userBlocks.seedBaselineDelta(
-        sessionActorPubkey,
-        Array.from(blacklist || []),
-      );
-    } catch (error) {
-      devLogger.warn(
-        `[app.init()] Failed to sync session actor blacklist${
-          trigger ? ` (${trigger})` : ""
-        }:`,
-        error,
-      );
-    }
-  }
-
-  async _handleSessionActorReady({ pubkey, reason } = {}) {
-    if (this.pubkey) {
-      return;
-    }
-
-    const normalizedPubkey = this.normalizeHexPubkey(pubkey);
-    if (!normalizedPubkey) {
-      return;
-    }
-
-    const triggerLabel = reason ? `session-actor-${reason}` : "session-actor";
-    await this._syncSessionActorBlacklist(triggerLabel);
-
-    const refreshReason = "session-actor-ready";
-    if (typeof this.refreshVisibleModerationUi === "function") {
-      try {
-        this.refreshVisibleModerationUi({ reason: refreshReason });
-      } catch (error) {
-        devLogger.warn(
-          "[app.init()] Failed to refresh moderation UI after session actor:",
-          error,
-        );
-      }
-    } else {
-      this.refreshAllVideoGrids({
-        reason: refreshReason,
-        forceMainReload: true,
-      }).catch((error) => {
-        devLogger.warn(
-          "[app.init()] Failed to refresh video grids after session actor:",
-          error,
-        );
-      });
-    }
-  }
-
   async _initNostr() {
     // Kick off relay connection in the background.
     return nostrClient.init().catch((err) => {
@@ -1202,11 +1140,6 @@ class Application {
 
     if (typeof accessControl.onBlacklistChange === "function") {
       accessControl.onBlacklistChange(() => {
-        this._syncSessionActorBlacklist("blacklist-change");
-        if (this.isUserLoggedIn()) {
-          return;
-        }
-
         const refreshReason = "admin-blacklist-change";
         this.refreshAllVideoGrids({
           reason: refreshReason,
@@ -1637,7 +1570,7 @@ class Application {
       return false;
     }
 
-    if (userBlocks?.isBlocked?.(normalized)) {
+    if (isHiddenBySite(normalized) || userBlocks?.isBlocked?.(normalized)) {
       return true;
     }
 
