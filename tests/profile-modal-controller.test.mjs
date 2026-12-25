@@ -1571,6 +1571,82 @@ test('handleAuthLogin: a throwing DM reset does not skip the saved-profiles rese
   );
 });
 
+test('handleAuthLogout clears the panes without waiting for the moderation lists', async (t) => {
+  const controller = createController({
+    callbacks: { onAdminMutation: () => new Promise(() => {}) },
+  });
+  await controller.load();
+  t.after(() => {
+    try {
+      controller.hide({ silent: true });
+    } catch {}
+    resetRuntimeFlags();
+  });
+
+  controller.navButtons.admin.classList.remove('hidden');
+  controller.panes.admin.classList.remove('hidden');
+  const entry = document.createElement('li');
+  controller.adminModeratorList.appendChild(entry);
+  let subscriptionsCleared = 0;
+  controller.clearSubscriptionsList = () => {
+    subscriptionsCleared += 1;
+  };
+
+  const outcome = await Promise.race([
+    controller.handleAuthLogout({ activeProfilePubkey: null }),
+    new Promise((resolve) => setTimeout(resolve, 1000, 'still waiting')),
+  ]);
+
+  assert.equal(outcome, true);
+  assert.equal(subscriptionsCleared, 1);
+  assert.equal(controller.navButtons.admin.classList.contains('hidden'), true);
+  assert.equal(controller.panes.admin.classList.contains('hidden'), true);
+  assert.equal(controller.adminModeratorList.children.length, 0);
+});
+
+test('a profile that arrives after a sign-out does not bring the account back', async (t) => {
+  const controller = createController();
+  await controller.load();
+  t.after(() => {
+    try {
+      controller.hide({ silent: true });
+    } catch {}
+    resetRuntimeFlags();
+  });
+  controller.hydrateActiveWalletSettings = async () => null;
+  controller.refreshAdminPaneState = async () => {};
+
+  const pubkey = 'c'.repeat(64);
+  await controller.handleAuthLogin({ pubkey, identityChanged: true });
+  assert.equal(controller.getActivePubkey(), pubkey);
+
+  await controller.handleAuthLogout({ activeProfilePubkey: null });
+  controller.handleProfileUpdated({ pubkey, profile: { name: 'late' } });
+
+  assert.equal(controller.getActivePubkey(), null);
+});
+
+test('a late profile of the previous account does not undo a switch', async (t) => {
+  const controller = createController();
+  await controller.load();
+  t.after(() => {
+    try {
+      controller.hide({ silent: true });
+    } catch {}
+    resetRuntimeFlags();
+  });
+  controller.hydrateActiveWalletSettings = async () => null;
+  controller.refreshAdminPaneState = async () => {};
+
+  const first = 'c'.repeat(64);
+  const second = 'd'.repeat(64);
+  await controller.handleAuthLogin({ pubkey: first, identityChanged: true });
+  await controller.handleAuthLogin({ pubkey: second, identityChanged: true });
+  controller.handleProfileUpdated({ pubkey: first, profile: { name: 'late' } });
+
+  assert.equal(controller.getActivePubkey(), second);
+});
+
 test('refreshOpenPanesForActiveIdentity re-runs the active pane only when the modal is open', async (t) => {
   const controller = createController();
   await controller.load();
