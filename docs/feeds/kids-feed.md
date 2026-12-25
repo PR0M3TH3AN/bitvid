@@ -1,7 +1,8 @@
 # Kids feed
 
 The Kids feed (`kids`) is a curated feed-engine pipeline that only surfaces
-videos explicitly marked for kids and then re-ranks them using age-appropriate
+videos explicitly marked for kids by creators on the approved list, and then
+re-ranks them using age-appropriate
 scoring. It lives in the feed registry in `js/app.js` and runs through the
 feed engine stages documented below.
 
@@ -11,6 +12,11 @@ The Kids feed hard-gates content before scoring:
 
 - **Must be marked for kids**: `video.isForKids` must be `true` or the item is
   dropped.
+- **Must come from an approved creator**: the creator must be on the instance's
+  approved list (`accessControl.isApprovedCreator()`), also while the site shows
+  every creator. The mark is the uploader's own word, so it is never enough
+  alone. While the list can't be read, nothing is shown.
+- **No fallback list**: if the pipeline can't run, the feed stays empty.
 - **Never allow NSFW**: `video.isNsfw === true` is always excluded.
 - **Drop invalid or blocked items**: Videos marked `invalid`, or rejected by the
   standard `shouldIncludeVideo` checks (privacy, access control, blacklists,
@@ -57,7 +63,7 @@ Use the why-trail (below) to inspect which category triggered an action.
 The Kids feed relies on `context.addWhy()` so future UI surfaces can explain
 filtering and scoring decisions:
 
-- **Audience filter** reasons: `not-for-kids`, `nsfw`, `invalid`, `blacklist`,
+- **Audience filter** reasons: `not-for-kids`, `creator-not-approved`, `nsfw`, `invalid`, `blacklist`,
   and `content-warning` (includes the matched warning).
 - **Moderation** reasons: `blur` / `autoplay-block` with the report category,
   plus `trusted-mute` / `viewer-mute` when applicable.

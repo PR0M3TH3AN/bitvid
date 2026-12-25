@@ -538,6 +538,24 @@ class AccessControl {
     return Array.from(this.whitelistPubkeys);
   }
 
+  // On the approved list, whatever the site's switch for showing creators says.
+  // canAccess() answers "may be shown at all"; this answers "somebody looked".
+  isApprovedCreator(pubkey) {
+    const hex = normalizeHexKey(pubkey);
+    if (!hex) {
+      return false;
+    }
+    if (this.whitelistPubkeys.has(hex)) {
+      return true;
+    }
+    try {
+      const encode = globalThis?.NostrTools?.nip19?.npubEncode;
+      return typeof encode === "function" && this.whitelist.has(normalizeNpub(encode(hex)));
+    } catch (error) {
+      return false;
+    }
+  }
+
   getBlacklist() {
     return Array.from(this.blacklist);
   }

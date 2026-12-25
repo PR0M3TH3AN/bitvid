@@ -1,6 +1,7 @@
 // js/feedEngine/kidsAudienceFilterStage.js
 
 import nostrService from "../services/nostrService.js";
+import { accessControl } from "../accessControl.js";
 import { toSet, markAsNormalized } from "./utils.js";
 
 const DEFAULT_DISALLOWED_WARNINGS = [
@@ -92,6 +93,12 @@ export function createKidsAudienceFilterStage({
         ? context.runtime.shouldIncludeVideo
         : (video, includeOptions) => nostrService.shouldIncludeVideo(video, includeOptions);
 
+    // The kids mark is the uploader's own word, so it is never enough alone.
+    const isApprovedCreator =
+      typeof context?.runtime?.isApprovedCreator === "function"
+        ? context.runtime.isApprovedCreator
+        : (pubkey) => accessControl.isApprovedCreator(pubkey);
+
     for (const item of items) {
       const video = item?.video;
       if (!video || typeof video !== "object") {
@@ -112,6 +119,17 @@ export function createKidsAudienceFilterStage({
 
       if (video.isForKids !== true) {
         addWhy("not-for-kids");
+        continue;
+      }
+
+      let approved = false;
+      try {
+        approved = isApprovedCreator(video.pubkey) === true;
+      } catch (error) {
+        context?.log?.(`[${stageName}] isApprovedCreator threw`, error);
+      }
+      if (!approved) {
+        addWhy("creator-not-approved");
         continue;
       }
 
