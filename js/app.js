@@ -2163,6 +2163,8 @@ class Application {
     }
 
     switch (code) {
+      case "list-not-saved":
+        return error.message;
       case "hashtag-preferences-missing-pubkey":
         return "Select a profile before managing hashtag preferences.";
       case "hashtag-preferences-missing-signer":

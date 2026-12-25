@@ -46,6 +46,7 @@ import {
   normalizeHexPubkey,
 } from "./hashtagPreferencesHelpers.js";
 import { SHORT_TIMEOUT_MS, NETWORK_RETRY_DELAY_MS } from "../constants.js";
+import { OwnList } from "../ownList.js";
 
 const LOG_PREFIX = "[HashtagPreferences]";
 const HASHTAG_IDENTIFIER = "bitvid:tag-preferences";
@@ -245,6 +246,15 @@ function determineDecryptionOrder(event, availableSchemes, cachedScheme = null) 
 class HashtagPreferencesService {
   constructor() {
     this.emitter = new TinyEventEmitter();
+    this.ownList = new OwnList({
+      name: "topics",
+      filters: (pubkey) => [
+        { kinds: [30015, 30005], authors: [pubkey], "#d": [HASHTAG_IDENTIFIER] },
+      ],
+      matches: (event) =>
+        (event.kind === 30015 || event.kind === 30005) &&
+        event.tags?.some((tag) => tag[0] === "d" && tag[1] === HASHTAG_IDENTIFIER),
+    });
     this.interests = new Set();
     this.disinterests = new Set();
     this.activePubkey = null;
@@ -286,6 +296,7 @@ class HashtagPreferencesService {
 
   reset() {
     this.stopHashtagPreferencesSubscription();
+    this.ownList.forget();
     this.interests = new Set();
     this.disinterests = new Set();
     this.eventId = null;
@@ -449,11 +460,63 @@ class HashtagPreferencesService {
     return Array.from(this.disinterests).sort((a, b) => a.localeCompare(b));
   }
 
+  /**
+   * Before a change is saved: make sure it goes on top of the real list.
+   * Throws when the relays can't tell, and then nothing is changed.
+   */
+  async settleList() {
+    const pubkey = this.activePubkey;
+    if (!pubkey || isSessionActor(nostrClient)) {
+      return;
+    }
+    await this.ownList.settle(pubkey, {
+      hasCopy: () =>
+        Boolean(this.eventId) || this.interests.size + this.disinterests.size > 0,
+      read: async (events) => {
+        await this.loadPromise?.catch(() => null);
+        const newest = selectNewestListEvent(events, {
+          preferredKinds: [30015, 30005],
+        });
+        if (!this.ownList.unread && this.eventCreatedAt > newest.created_at) {
+          return true; // Saved from here, and newer than what the relays show.
+        }
+        await this.load(pubkey, { events: [newest] });
+        return this.ownList.settledFor === pubkey;
+      },
+    });
+  }
+
+  joinOlderList(pubkey) {
+    return this.ownList.joinOlder(pubkey, {
+      knownId: () => this.eventId,
+      add: async (events) => {
+        for (const event of events) {
+          const result = await this.decryptEvent(event, pubkey);
+          if (!result.ok) return false;
+          const older = normalizePreferencesPayload(JSON.parse(result.plaintext));
+          // Where the two disagree, what was chosen later stays.
+          older.interests.forEach((tag) => {
+            if (!this.disinterests.has(tag)) this.interests.add(tag);
+          });
+          older.disinterests.forEach((tag) => {
+            if (!this.interests.has(tag)) this.disinterests.add(tag);
+          });
+        }
+        return true;
+      },
+      save: async () => {
+        await this.publish({ pubkey });
+        this.emitChange("sync");
+      },
+    });
+  }
+
   async addInterest(tag) {
     const normalized = normalizeHashtag(tag);
     if (!normalized) {
       return false;
     }
+    await this.settleList();
 
     const hadInterest = this.interests.has(normalized);
     const removedFromDisinterests = this.disinterests.delete(normalized);
@@ -477,6 +540,7 @@ class HashtagPreferencesService {
     if (!normalized || !this.interests.has(normalized)) {
       return false;
     }
+    await this.settleList();
 
     this.interests.delete(normalized);
     this.emitChange("interest-removed", { tag: normalized });
@@ -493,6 +557,7 @@ class HashtagPreferencesService {
     if (!normalized) {
       return false;
     }
+    await this.settleList();
 
     const hadDisinterest = this.disinterests.has(normalized);
     const removedFromInterests = this.interests.delete(normalized);
@@ -516,6 +581,7 @@ class HashtagPreferencesService {
     if (!normalized || !this.disinterests.has(normalized)) {
       return false;
     }
+    await this.settleList();
 
     this.disinterests.delete(normalized);
     this.emitChange("disinterest-removed", { tag: normalized });
@@ -732,6 +798,9 @@ class HashtagPreferencesService {
     let fetchError = null;
 
     try {
+      if (Array.isArray(options.events)) {
+        events = options.events;
+      } else {
       // Use incremental fetching for both kinds concurrently (if multiple kinds)
       // fetchListIncrementally takes a single kind.
       // kinds is array of [canonicalKind, legacyKind] if different.
@@ -756,6 +825,7 @@ class HashtagPreferencesService {
 
       const results = await Promise.all(promises);
       events = results.flat();
+      }
 
     } catch (error) {
       fetchError = error;
@@ -853,6 +923,10 @@ class HashtagPreferencesService {
       devLogger.log(
         `${LOG_PREFIX} Ignoring stale/concurrent preferences event (remote: ${latestCreatedAt}, local: ${currentCreatedAt}).`,
       );
+      if (!this.ownList.unread) {
+        this.ownList.confirm(normalized);
+        this.joinOlderList(normalized);
+      }
       if (wasBackgroundLoading) {
         this.backgroundLoading = false;
         this.emitChange("background-loaded", { background: false });
@@ -886,6 +960,7 @@ class HashtagPreferencesService {
     }
 
     if (!decryptResult.ok) {
+      this.ownList.doubt();
       this.lastLoadError = decryptResult.error || null;
       this.uiReady = true;
       userLogger.warn(
@@ -977,9 +1052,12 @@ class HashtagPreferencesService {
       if (this.backgroundLoading) {
         this.backgroundLoading = false;
       }
+      this.ownList.confirm(normalized);
       this.saveToCache();
       this.emitChange("sync", { scheme: decryptResult.scheme });
+      this.joinOlderList(normalized);
     } catch (error) {
+      this.ownList.doubt();
       userLogger.warn(
         `${LOG_PREFIX} Failed to parse decrypted hashtag preferences`,
         error,
@@ -1317,6 +1395,9 @@ class HashtagPreferencesService {
       throw error;
     }
 
+    // Not every caller goes through the four changes above.
+    await this.settleList();
+
     let signer = getActiveSigner();
     if (!signer) {
       signer = await nostrClient.ensureActiveSignerForPubkey(targetPubkey);
@@ -1444,9 +1525,10 @@ class HashtagPreferencesService {
     const signedEvent = await signer.signEvent(event);
 
     const writeRelays = sanitizeRelayList(nostrClient.writeRelays);
-    const relayFallback = writeRelays.length
-      ? writeRelays
-      : sanitizeRelayList(nostrClient.relays);
+    const relayFallback = this.ownList.targets(
+      targetPubkey,
+      writeRelays.length ? writeRelays : sanitizeRelayList(nostrClient.relays),
+    );
 
     if (!relayFallback.length) {
       const error = new Error("No relays configured for publishing preferences.");
@@ -1485,6 +1567,8 @@ class HashtagPreferencesService {
     this.eventCreatedAt = Number.isFinite(signedEvent?.created_at)
       ? signedEvent.created_at
       : createdAt;
+    this.ownList.confirm(targetPubkey);
+    this.saveToCache();
     this.emitChange("published", { event: signedEvent, scheme: schemeUsed });
     return signedEvent;
   }

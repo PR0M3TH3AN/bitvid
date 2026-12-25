@@ -130,6 +130,8 @@ Operators can tune thresholds and lists from the Profile modal:
   holds on every page and in embeds, whatever the site's lists or a visitor's settings say.
 - The site's list of blocked accounts hides them in lists, search, comments and messages. It stays
   the site's: signing in doesn't change your own block list.
+- Your subscriptions, blocks and topics are only saved once your relays have shown the list they hold.
+  If some can't be reached, bitvid asks first whether you had one, unless your account is new.
 - The **Moderation** tab manages blur and autoplay limits plus the relay-synced mute/ban lists.
 - Each video card’s **More** menu surfaces per-video actions powered by `videoMenuRenderers.js`, including:
   - **Repost** to boost the note as a kind 6 event.

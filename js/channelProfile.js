@@ -4249,10 +4249,21 @@ function renderSubscribeButton(channelHex) {
 
       // Subscriptions (kind 30000) are NIP-04 encrypted. A reloaded nsec session
       // can lose its in-memory key; re-unlock it with one passphrase prompt rather
-      // than failing with a blanket signer error (TODO #57). Gate BEFORE the
-      // optimistic update so the button doesn't flash on cancel. Only the
+      // than failing with a blanket signer error (TODO #57). Only the
       // user-driven outcomes short-circuit; anything else falls through to
       // toggleChannel's own error handling below.
+      const wasSubscribed = toggleBtn.dataset.state === "subscribed";
+      const goBack = () => {
+        toggleBtn.disabled = false;
+        toggleBtn.removeAttribute("aria-busy");
+        toggleBtn.dataset.state = wasSubscribed ? "subscribed" : "unsubscribed";
+        label.textContent = wasSubscribed ? "Unsubscribe" : "Subscribe";
+      };
+      toggleBtn.disabled = true;
+      toggleBtn.setAttribute("aria-busy", "true");
+      toggleBtn.dataset.state = "saving";
+      label.textContent = wasSubscribed ? "Unsubscribing…" : "Subscribing…";
+
       if (typeof currentApp.ensureEncryptionCapableSigner === "function") {
         let ensured = { ok: true };
         try {
@@ -4269,30 +4280,20 @@ function renderSubscribeButton(channelHex) {
           ensured &&
           (ensured.reason === "cancelled" || ensured.reason === "bad-passphrase")
         ) {
+          goBack();
           return;
         }
       }
 
-      // Optimistic UI update
-      const wasSubscribed = toggleBtn.dataset.state === "subscribed";
-      const nextState = wasSubscribed ? "unsubscribed" : "subscribed";
-      const label = toggleBtn.querySelector("span");
-
-      toggleBtn.dataset.state = nextState;
-      if (label) {
-        label.textContent = nextState === "subscribed" ? "Unsubscribe" : "Subscribe";
-      }
-
       try {
         await subscriptions.toggleChannel(channelHex, currentApp.pubkey);
-        // Re-render to ensure state is perfectly synced with the service
-        renderSubscribeButton(channelHex);
-      } catch (err) {
-        // Revert UI on failure
-        toggleBtn.dataset.state = wasSubscribed ? "subscribed" : "unsubscribed";
-        if (label) {
-          label.textContent = wasSubscribed ? "Unsubscribe" : "Subscribe";
+        // Re-render to ensure state is perfectly synced with the service, unless
+        // the person went on to another page in the meantime.
+        if (toggleBtn.isConnected) {
+          renderSubscribeButton(channelHex);
         }
+      } catch (err) {
+        goBack();
 
         userLogger.error("Failed to update subscription:", err);
         const permissionErrorCodes = new Set([
@@ -4303,7 +4304,7 @@ function renderSubscribeButton(channelHex) {
           ? "Your Nostr extension must support NIP-04 to manage private lists."
           : err?.code === "subscriptions-not-loaded"
             ? err.message
-            : "Failed to update your subscriptions. Please try again.";
+            : "Couldn't save that. Try again.";
         currentApp?.showError?.(message);
       }
     });

@@ -285,6 +285,9 @@ export const test = base.extend<BitvidFixtures>({
         if (!harness || typeof harness.setTestRelays !== "function") {
           throw new Error("setTestRelays is not available in test harness");
         }
+        // Signing in loads the relays from here again. Without this line only the
+        // relay that gotoApp named would be left after it.
+        (window as any).__bitvidTestRelays__ = urls;
         return harness.setTestRelays(urls);
       }, relays);
     });

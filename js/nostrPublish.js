@@ -60,7 +60,22 @@ export class RelayPublishError extends Error {
   }
 }
 
+// What this visit put on the relays, so that asking them can tell it apart from
+// what the person had there before.
+const sentThisVisit = new Set();
+
+export function wasSentThisVisit(id) {
+  return sentThisVisit.has(id);
+}
+
+export function countSentThisVisit() {
+  return sentThisVisit.size;
+}
+
 export function publishEventToRelay(pool, url, event, options = {}) {
+  if (event?.id) {
+    sentThisVisit.add(event.id);
+  }
   const timeoutMs =
     typeof options.timeoutMs === "number" && options.timeoutMs > 0
       ? options.timeoutMs
