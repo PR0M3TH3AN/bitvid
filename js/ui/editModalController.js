@@ -1,10 +1,6 @@
 import { devLogger } from "../utils/logger.js";
-import r2Service from "../services/r2Service.js";
-import blossomService, {
-  blobSha256FromUrl,
-} from "../services/blossomService.js";
-import { getActiveSigner } from "../nostrClientRegistry.js";
 import { readRelayPublishSummary } from "../nostrPublish.js";
+import { removeUnusedFiles } from "../services/sharedFiles.js";
 
 export default class EditModalController {
   constructor({ services, state, ui, callbacks, helpers }) {
@@ -97,70 +93,11 @@ export default class EditModalController {
         pubkey,
       });
 
-      // Best-effort: when the hosted video URL and/or thumbnail were genuinely
-      // replaced, the old R2/S3 objects are now orphaned — remove them. For each,
-      // we require both old and new values to be non-empty and different so we
-      // never delete an object the new note still references (e.g. the URL was
-      // merely cleared, or the thumbnail was left unchanged). The video entry
-      // also takes its sibling .torrent. Never blocks the edit.
-      try {
-        const orphans = [];
-
-        const oldUrl = detail.video?.url || "";
-        const newUrl = updatedData?.url || "";
-        if (updatedData?.urlEdited && oldUrl && newUrl && oldUrl !== newUrl) {
-          // collectVideoStorageKeys derives the video key + its .torrent.
-          orphans.push({ url: oldUrl });
-        }
-
-        const oldThumb = detail.video?.thumbnail || "";
-        const newThumb = updatedData?.thumbnail || "";
-        if (oldThumb && newThumb && oldThumb !== newThumb) {
-          orphans.push({ thumbnail: oldThumb });
-        }
-
-        if (orphans.length) {
-          const cleanup = await r2Service.deleteVideoStorage({
-            videos: orphans,
-            pubkey,
-          });
-          if (cleanup?.deleted?.length) {
-            devLogger.log(
-              `[edit] Removed ${cleanup.deleted.length} superseded storage object(s).`
-            );
-          }
-
-          // Blossom orphans are content-addressed blobs, not R2/S3 keys — delete
-          // them via BUD-12 (best-effort, from each blob URL's own origin).
-          const blossomUrls = orphans
-            .map((o) => o.url || o.thumbnail || "")
-            .filter((u) => blobSha256FromUrl(u));
-          if (blossomUrls.length) {
-            const activeSigner = getActiveSigner();
-            if (activeSigner && typeof activeSigner.signEvent === "function") {
-              const signer = (draft) => activeSigner.signEvent(draft);
-              for (const url of blossomUrls) {
-                const res = await blossomService.deleteByUrl({ url, signer });
-                if (res.deleted?.length) {
-                  devLogger.log(
-                    `[edit] Deleted superseded Blossom blob ${res.sha256}.`
-                  );
-                }
-              }
-            }
-          }
-        }
-      } catch (cleanupErr) {
-        devLogger.warn(
-          "[edit] Storage cleanup failed (edit still succeeded):",
-          cleanupErr
-        );
-      }
-
       // #49: an all-timeout publish reaches here flagged unconfirmed — say so
       // honestly instead of claiming a confirmed update.
       const tally = readRelayPublishSummary(editedEvent);
-      if (tally?.unconfirmed === true && !(tally.accepted > 0)) {
+      const isTaken = tally?.accepted > 0;
+      if (tally?.unconfirmed === true && !isTaken) {
         this.ui.showSuccess(
           "Video update sent, but no relay has confirmed it yet — it may take a moment to propagate.",
         );
@@ -177,12 +114,42 @@ export default class EditModalController {
       }
 
       this.callbacks.forceRefreshAllProfiles();
+
+      await this.removeReplacedFiles({
+        before: detail.video,
+        after: updatedData,
+        pubkey,
+        isTaken,
+      });
     } catch (error) {
       devLogger.error("Failed to edit video:", error);
       this.ui.showError("Failed to edit video. Please try again.");
       if (editModal?.setSubmitState) {
         editModal.setSubmitState({ pending: false });
       }
+    }
+  }
+
+  /**
+   * Removes a film or picture that was genuinely replaced (old and new are both
+   * there and differ) from the person's storage, once a relay has taken the edit
+   * and unless something else of theirs uses it. Never fails the edit.
+   */
+  async removeReplacedFiles({ before, after, pubkey, isTaken }) {
+    const files = {};
+    if (after.urlEdited && before?.url && after.url && before.url !== after.url) {
+      files.url = before.url;
+    }
+    if (before?.thumbnail && after.thumbnail && before.thumbnail !== after.thumbnail) {
+      files.thumbnail = before.thumbnail;
+    }
+    if (files.url || files.thumbnail) {
+      await removeUnusedFiles({
+        isTaken,
+        client: this.services.nostrService.nostrClient,
+        pubkey,
+        files,
+      });
     }
   }
 }
