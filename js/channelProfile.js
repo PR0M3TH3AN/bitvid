@@ -4692,7 +4692,6 @@ export async function renderChannelVideosFromList({
   container.replaceChildren();
 
   const fragment = document.createDocumentFragment();
-  const allKnownEventsArray = Array.from(nostrClient.allEvents.values());
   const loadedThumbnails =
     app?.loadedThumbnails instanceof Map ? app.loadedThumbnails : null;
   const unsupportedBtihMessage =
@@ -4826,10 +4825,6 @@ export async function renderChannelVideosFromList({
     app?.videosMap?.set(video.id, video);
 
     const index = renderIndex++;
-    let hasOlder = false;
-    if (canEdit && video.videoRootId) {
-      hasOlder = app?.hasOlderVersion?.(video, allKnownEventsArray) || false;
-    }
 
     const pointerInfo =
       typeof app?.deriveVideoPointerInfo === "function"
@@ -4893,7 +4888,8 @@ export async function renderChannelVideosFromList({
       capabilities: {
         canEdit,
         canDelete: canEdit,
-        canRevert: hasOlder,
+        // Away while it is rebuilt.
+        canRevert: false,
         canManageBlacklist:
           typeof app?.canCurrentUserManageBlacklist === "function"
             ? app.canCurrentUserManageBlacklist()
