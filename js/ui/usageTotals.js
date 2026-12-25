@@ -30,7 +30,9 @@ export function publicSurface(doc, location, video) {
     return "player";
   }
 
-  if (location.search || !shown(doc.querySelector('#videoList [data-testid="video-card"]'))) return null;
+  // Any card will do: the first ones may stay hidden until their video answers.
+  const cards = [...doc.querySelectorAll('#videoList [data-testid="video-card"]')];
+  if (location.search || !cards.some(shown)) return null;
   for (const [name, heading] of feeds) {
     if ((!location.hash || location.hash === "#view=" + name) && shown(doc.getElementById(heading))) {
       return "feed";
@@ -63,8 +65,12 @@ function startUsage(client) {
       const description = document.createElement("p");
       description.className = "text-xs text-muted";
       description.textContent = "Count public feed and player views after 10 and 30 visible seconds. This preference applies to this site in this browser. No account or video IDs are sent.";
-      this.replaceChildren(label, description);
-      this.unbind = client.bind(input, { app: "bitvid" });
+      // Filled, shown and hidden by the script, when the browser asks sites not to count.
+      const note = document.createElement("p");
+      note.className = "text-xs text-muted";
+      note.hidden = true;
+      this.replaceChildren(label, description, note);
+      this.unbind = client.bind(input, { app: "bitvid", note });
     }
 
     disconnectedCallback() {

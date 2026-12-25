@@ -24,6 +24,59 @@ test("only public feeds containing rendered cards qualify, and dialogs veto them
   assert.equal(publicSurface(document, location), null);
 });
 
+test("a hidden first card doesn't stop a feed with other cards in it", () => {
+  const { document } = new JSDOM(html("views/trending")).window;
+  const location = new URL("https://bitvid.network/");
+  const list = document.getElementById("videoList");
+  const cards = [0, 1, 2].map(() => {
+    const card = document.createElement("article");
+    card.dataset.testid = "video-card";
+    card.hidden = true;
+    list.append(card);
+    return card;
+  });
+  assert.equal(publicSurface(document, location), null);
+  cards[2].hidden = false;
+  assert.equal(publicSurface(document, location), "feed");
+});
+
+test("a browser that asks sites not to count is followed until the visitor presses the switch", () => {
+  const { window } = new JSDOM("<!doctype html><body></body>", {
+    url: "https://bitvid.network/",
+    runScripts: "outside-only",
+    pretendToBeVisual: true,
+  });
+  try {
+    const activation = { isActive: false };
+    Object.defineProperty(window.navigator, "globalPrivacyControl", { value: true });
+    Object.defineProperty(window.navigator, "userActivation", { value: activation });
+    window.eval(readFileSync(new URL("../vendor/bitpulse-usage.js", import.meta.url), "utf8"));
+    const usage = window.BitPulseUsage;
+    const counter = usage.install({ app: "bitvid", surface: "feed", eligible: () => true });
+    const input = window.document.createElement("input");
+    input.type = "checkbox";
+    const note = window.document.createElement("p");
+    window.document.body.append(input, note);
+    const cleanup = usage.bind(input, { app: "bitvid", note });
+    assert.equal(counter.enabled(), false);
+    assert.equal(input.disabled, false);
+    assert.equal(note.hidden, false);
+    assert.match(note.textContent, /counting is off here/);
+    counter.setEnabled(true);
+    assert.equal(counter.enabled(), false, "code can't turn it on");
+    activation.isActive = true;
+    input.click();
+    assert.equal(counter.enabled(), true);
+    assert.match(note.textContent, /You turned counting on for this site/);
+    input.click();
+    assert.equal(counter.enabled(), false);
+    cleanup();
+    counter.stop();
+  } finally {
+    window.close();
+  }
+});
+
 test("require live public playback and suspend on private, children, paused or payment contexts", () => {
   const { document } = new JSDOM(html("components/video-modal")).window;
   const location = new URL("https://bitvid.network/?v=nevent1test");
