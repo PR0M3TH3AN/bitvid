@@ -108,10 +108,10 @@ test.describe("Upload → publish → feed lifecycle (real pipeline)", () => {
     await page.locator("#confirmDeleteVideo").click();
     await expect(deleteModal).toHaveClass(/hidden/, { timeout: 60000 });
 
-    // The video should no longer be in the feed.
+    // The card leaves with the delete itself, before any relay sends it back.
     const stillThere = await page.evaluate(async (t: string) => {
       const harness = (window as any).__bitvidTest__;
-      const deadline = Date.now() + 30000;
+      const deadline = Date.now() + 5000;
       while (Date.now() < deadline) {
         const items = harness.getFeedItems();
         if (!items.some((i: any) => i.title === t)) return false;

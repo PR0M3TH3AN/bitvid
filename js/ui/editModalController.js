@@ -157,13 +157,6 @@ export default class EditModalController {
         );
       }
 
-      await this.callbacks.loadVideos();
-
-      const videosMap = this.state.getVideosMap();
-      if (videosMap) {
-        videosMap.clear();
-      }
-
       // #49: an all-timeout publish reaches here flagged unconfirmed — say so
       // honestly instead of claiming a confirmed update.
       const tally = readRelayPublishSummary(editedEvent);

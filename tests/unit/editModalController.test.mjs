@@ -16,7 +16,6 @@ describe("EditModalController", () => {
     state = {
       getPubkey: mock.fn(() => "test-pubkey"),
       getBlacklistedEventIds: mock.fn(() => new Set()),
-      getVideosMap: mock.fn(() => new Map()),
     };
     ui = {
       getEditModal: mock.fn(() => ({
@@ -29,7 +28,6 @@ describe("EditModalController", () => {
       showSuccess: mock.fn(),
     };
     callbacks = {
-      loadVideos: mock.fn(async () => {}),
       forceRefreshAllProfiles: mock.fn(),
       isAuthorBlocked: mock.fn(() => false),
     };
@@ -113,7 +111,6 @@ describe("EditModalController", () => {
       await controller.handleSubmit(event);
 
       assert.strictEqual(services.nostrService.handleEditVideoSubmit.mock.callCount(), 1);
-      assert.strictEqual(callbacks.loadVideos.mock.callCount(), 1);
       assert.strictEqual(callbacks.forceRefreshAllProfiles.mock.callCount(), 1);
       assert.strictEqual(ui.showSuccess.mock.callCount(), 1);
 

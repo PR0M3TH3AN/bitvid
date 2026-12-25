@@ -84,6 +84,9 @@ The `deleteAllVersions` method attempts to physically remove data from relays (N
 3.  **Pruning**: Publishes a Kind 5 (Deletion) event listing *all* historical IDs. Relays respecting NIP-09 will delete the data.
 4.  **Local Guard**: A local tombstone is recorded to prevent the client from re-displaying cached versions.
 
+### What the page shows
+`js/app/listAfterChange.js` listens for `videos:deleted` and `videos:edited`. It takes a deleted card away, or shows the edited version, from the page's own copy at once. Then it draws the open lists again, and once more after a load that was still running. It doesn't wait for a relay to send the change back.
+
 ## Direct Messages
 
 The client supports a dual-stack DM system to ensure compatibility and privacy:

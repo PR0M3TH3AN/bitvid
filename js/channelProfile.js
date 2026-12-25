@@ -4578,7 +4578,7 @@ function normalizeRenderableChannelVideo(entry) {
   return null;
 }
 
-function buildRenderableChannelVideos({ events = [], app } = {}) {
+export function buildRenderableChannelVideos({ events = [], app } = {}) {
   if (!Array.isArray(events) || events.length === 0) {
     return [];
   }
@@ -4604,7 +4604,9 @@ function buildRenderableChannelVideos({ events = [], app } = {}) {
     app?.dedupeVideosByRoot?.(uniqueVideos) ??
     dedupeVideos(uniqueVideos);
 
-  let videos = newestByRoot.filter((video) => !video.deleted);
+  let videos = newestByRoot.filter(
+    (video) => !video.deleted && !app?.nostrService?.isVideoUnavailable?.(video),
+  );
   videos = videos.filter((video) => {
     if (!video || !video.id) {
       return false;

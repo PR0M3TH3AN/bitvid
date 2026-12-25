@@ -24,13 +24,13 @@ function makeController() {
   };
   const controller = new EditModalController({
     services: { nostrService: { handleEditVideoSubmit: async () => {} } },
-    state: { getPubkey: () => "ownerhex", getVideosMap: () => null },
+    state: { getPubkey: () => "ownerhex" },
     ui: {
       getEditModal: () => ({ setSubmitState() {}, close() {} }),
       showError() {},
       showSuccess() {},
     },
-    callbacks: { loadVideos: async () => {}, forceRefreshAllProfiles: () => {} },
+    callbacks: { forceRefreshAllProfiles: () => {} },
     helpers: {},
   });
   return { controller, calls };

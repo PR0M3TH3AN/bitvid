@@ -83,6 +83,7 @@ import {
   refreshActiveChannelVideoGrid,
   clearChannelVideoCardRegistry,
 } from "./channelProfile.js";
+import { showVideoChange } from "./app/listAfterChange.js";
 import { isWatchHistoryDebugEnabled } from "./watchHistoryDebug.js";
 import { devLogger, userLogger } from "./utils/logger.js";
 import createPopover from "./ui/overlay/popoverEngine.js";
@@ -542,7 +543,6 @@ class Application {
       state: {
         getPubkey: () => this.pubkey,
         getBlacklistedEventIds: () => this.blacklistedEventIds,
-        getVideosMap: () => this.videosMap,
       },
       ui: {
         getEditModal: () => this.editModal,
@@ -550,7 +550,6 @@ class Application {
         showSuccess: (msg) => this.showSuccess(msg),
       },
       callbacks: {
-        loadVideos: () => this.loadVideos(),
         forceRefreshAllProfiles: () => this.forceRefreshAllProfiles(),
         isAuthorBlocked: (pubkey) => this.isAuthorBlocked(pubkey),
       },
@@ -2990,6 +2989,15 @@ class Application {
    * Setup general event listeners for logout, modals, etc.
    */
   setupEventListeners() {
+    for (const changed of ["videos:deleted", "videos:edited"]) {
+      this.nostrService?.on?.(changed, (detail) => {
+        showVideoChange(this, detail, {
+          subscriptions,
+          refreshChannelGrid: refreshActiveChannelVideoGrid,
+        }).catch((error) => devLogger.error("Failed to show a changed video:", error));
+      });
+    }
+
     if (moderationService && typeof moderationService.on === "function") {
       moderationService.on("trusted-mutes", () => {
         if (!this.isUserLoggedIn()) {
@@ -5141,7 +5149,6 @@ class Application {
         );
       }
 
-      await this.loadVideos();
       // #49 conservative delete semantics: only claim "deleted" when at least
       // one relay ACKed something. An all-timeout run (tombstones + kind-5 sent
       // but unconfirmed) must not read as a confirmed delete — the video may
