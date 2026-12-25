@@ -42,13 +42,13 @@ for (const [html, start] of [["index.html", "js/index.js"], ["embed.html", "js/e
     assert.ok(files.has(start) && files.size > 50, `the walk went through ${files.size} files`);
     assert.deepEqual(foreign, []);
     const naming = [...files].filter((file) => /https:\/\/(esm\.sh|unpkg\.com|cdn\.jsdelivr\.net\/npm)/.test(withoutComments(read(file))));
-    assert.deepEqual(naming.filter((file) => file !== "js/storage/s3-client.js"), []);
+    assert.deepEqual(naming, []);
   });
 }
 
-test("the content rules name only the storage library's server, and only on the main page", () => {
+test("the content rules let no other server send code", () => {
   const hosts = (file) => read(file).match(/content="default-src[^"]*script-src ([^;]*);/)[1].split(" ").filter((value) => value.includes("//"));
-  assert.deepEqual(hosts("index.html"), ["https://esm.sh"]);
+  assert.deepEqual(hosts("index.html"), []);
   assert.deepEqual(hosts("embed.html"), []);
 });
 
@@ -119,7 +119,7 @@ test("the storage library is fetched at the first upload, not before, and again 
   let reachable = false;
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
-      if (!specifier.startsWith("https://esm.sh/")) return nextResolve(specifier, context);
+      if (!specifier.endsWith("/vendor/client-s3.bundle.min.js")) return nextResolve(specifier, context);
       fetched += 1;
       if (!reachable) throw new Error("server can't be reached");
       return { url: "offline:storage-library", shortCircuit: true };

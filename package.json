@@ -18,6 +18,7 @@
     "build:bitcoin-connect": "node scripts/build-bitcoin-connect.mjs",
     "build:blossom-sdk": "node scripts/build-blossom-sdk.mjs",
     "build:buffer": "node scripts/build-buffer.mjs",
+    "build:client-s3": "npm ci --ignore-scripts --prefix scripts/vendor/client-s3 && node scripts/build-client-s3.mjs",
     "build:hls": "node scripts/build-hls.mjs",
     "ci:beacon": "npm run build:beacon",
     "format": "prettier --cache --write css/tailwind.source.css css/tokens.css css/docs.css \"docs/**/*.html\" tailwind.config.cjs README.md CONTRIBUTING.md",
