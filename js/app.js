@@ -5137,7 +5137,7 @@ class Application {
         this.showSuccess("All versions deleted successfully!");
       } else {
         this.showError(
-          "No relay has confirmed the delete yet, so your video may still be up. Try again in a bit.",
+          "No relay has confirmed the delete yet, so your video and its file are still up. Try again in a bit.",
         );
       }
       this.deleteModal.close();

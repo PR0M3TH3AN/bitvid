@@ -5,7 +5,7 @@
 // throws: the video itself is deleted already.
 
 import r2Service from "../services/r2Service.js";
-import { findUnusedFiles } from "../services/sharedFiles.js";
+import { filesThatMayGo } from "../services/sharedFiles.js";
 import { devLogger } from "../utils/logger.js";
 import { safeEncodeNpub } from "../utils/nostrHelpers.js";
 import { collectVideoStorageKeys } from "../utils/storagePointer.js";
@@ -20,10 +20,6 @@ export const FILE_NOTES = {
 
 /** @returns {Promise<string>} what the person should know about the file, or "". */
 export async function removeFilesAfterDelete({ client, video, pubkey, detail }) {
-  // No relay has taken the delete: everybody still sees the video.
-  if (detail?.result?.confirmed === false) {
-    return "";
-  }
   try {
     const settings = await r2Service.resolveConnection(safeEncodeNpub(pubkey) || "");
     const publicBaseUrl = settings?.publicBaseUrl || settings?.baseDomain || "";
@@ -35,7 +31,8 @@ export async function removeFilesAfterDelete({ client, video, pubkey, detail }) 
     }
 
     const addressOf = ({ url, thumbnail }) => url || thumbnail;
-    const { free, sure } = await findUnusedFiles({
+    const { free, stays } = await filesThatMayGo({
+      isTaken: detail?.result?.confirmed === true,
       client,
       pubkey,
       urls: files.map(addressOf),
@@ -49,9 +46,8 @@ export async function removeFilesAfterDelete({ client, video, pubkey, detail }) 
         return FILE_NOTES.locked;
       }
     }
-    if (unused.length < files.length) {
-      return sure ? FILE_NOTES.shared : FILE_NOTES.unsure;
-    }
+    // Not taken by a relay: the page has said already that the file is still up.
+    return FILE_NOTES[stays] || "";
   } catch (error) {
     devLogger.warn("[delete] Storage cleanup failed (note deletion still succeeded):", error);
   }

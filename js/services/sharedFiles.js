@@ -3,7 +3,8 @@
 // Two videos can use the same file: the same film uploaded twice gets the same
 // address, and so does the same picture on a Blossom server. Before a replaced
 // or deleted video's file is removed from the person's storage, this looks
-// whether anything else of theirs still names it.
+// whether a relay has taken the change, and whether anything else of theirs
+// still names the file.
 //
 // A removed file can't be brought back, one that stays can still be removed
 // under "My Videos". So when bitvid can't be sure, the file stays.
@@ -82,16 +83,23 @@ function goneAfter(deleted) {
 }
 
 /**
+ * Which of these files may go: a relay has taken the change, and nobody else of
+ * theirs uses the file.
+ *
  * @param {object} args
+ * @param {boolean} args.isTaken - has a relay taken the edit or the delete?
  * @param {object} args.client - the nostr client.
  * @param {string} args.pubkey - whose files these are.
  * @param {string[]} args.urls - the files that may go.
  * @param {object|null} [args.deleted] - what nostrService says after a delete.
- * @returns {Promise<{free: Set<string>, sure: boolean}>} `free` are the files
- *   nothing else names. It is empty when a relay of theirs didn't answer.
+ * @returns {Promise<{free: Set<string>, stays: ""|"not-taken"|"unsure"|"shared"}>}
+ *   the files that may go, and why any other one stays.
  */
-export async function findUnusedFiles({ client, pubkey, urls, deleted = null }) {
-  const unsure = { free: new Set(), sure: false };
+export async function filesThatMayGo({ isTaken, client, pubkey, urls, deleted = null }) {
+  if (!isTaken) {
+    return { free: new Set(), stays: "not-taken" };
+  }
+  const unsure = { free: new Set(), stays: "unsure" };
   if (!client?.pool || typeof client.getDeletePublishRelays !== "function") {
     return unsure;
   }
@@ -132,11 +140,11 @@ export async function findUnusedFiles({ client, pubkey, urls, deleted = null }) 
     .filter((entry) => entry.at === newest.get(entry.address) && !entry.deleted && !isGone(entry))
     .map(({ text }) => decoded(decoded(text)).replaceAll("\\/", "/").toLowerCase());
 
-  return {
-    free: new Set(urls.filter((url) => {
+  const free = new Set(
+    urls.filter((url) => {
       const trace = traceOf(url);
       return !texts.some((text) => text.includes(trace));
-    })),
-    sure: true,
-  };
+    }),
+  );
+  return { free, stays: urls.every((url) => free.has(url)) ? "" : "shared" };
 }

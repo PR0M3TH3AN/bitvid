@@ -5,7 +5,7 @@ import blossomService, {
 } from "../services/blossomService.js";
 import { getActiveSigner } from "../nostrClientRegistry.js";
 import { readRelayPublishSummary } from "../nostrPublish.js";
-import { findUnusedFiles } from "../services/sharedFiles.js";
+import { filesThatMayGo } from "../services/sharedFiles.js";
 
 export default class EditModalController {
   constructor({ services, state, ui, callbacks, helpers }) {
@@ -120,10 +120,12 @@ export default class EditModalController {
 
       this.callbacks.forceRefreshAllProfiles();
 
-      // Until a relay has taken the edit, everybody still sees the old files.
-      if (isTaken) {
-        await this.removeReplacedFiles({ before: detail.video, after: updatedData, pubkey });
-      }
+      await this.removeReplacedFiles({
+        before: detail.video,
+        after: updatedData,
+        pubkey,
+        isTaken,
+      });
     } catch (error) {
       devLogger.error("Failed to edit video:", error);
       this.ui.showError("Failed to edit video. Please try again.");
@@ -135,10 +137,10 @@ export default class EditModalController {
 
   /**
    * Removes a film or picture that was genuinely replaced (old and new are both
-   * there and differ) from the person's storage, unless something else of theirs
-   * uses it. The film also takes its .torrent. Never fails the edit.
+   * there and differ) from the person's storage, once a relay has taken the edit
+   * and unless something else of theirs uses it. The film also takes its .torrent. Never fails the edit.
    */
-  async removeReplacedFiles({ before, after, pubkey }) {
+  async removeReplacedFiles({ before, after, pubkey, isTaken }) {
     try {
       const replaced = [];
       if (after.urlEdited && before?.url && after.url && before.url !== after.url) {
@@ -152,7 +154,8 @@ export default class EditModalController {
       }
 
       const addressOf = ({ url, thumbnail }) => url || thumbnail;
-      const { free } = await findUnusedFiles({
+      const { free } = await filesThatMayGo({
+        isTaken,
         client: this.services.nostrService.nostrClient,
         pubkey,
         urls: replaced.map(addressOf),
