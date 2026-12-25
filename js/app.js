@@ -58,7 +58,7 @@ import {
   registerWatchHistoryFeed,
 } from "./feedEngine/index.js";
 import watchHistoryService from "./watchHistoryService.js";
-import r2Service from "./services/r2Service.js";
+import { removeFilesAfterDelete } from "./app/filesAfterDelete.js";
 import storageService from "./services/storageService.js";
 import { storageSyncService } from "./services/storageSyncService.js";
 import { createWalletSyncService } from "./services/walletSyncService.js";
@@ -5112,44 +5112,18 @@ class Application {
     }
 
     this.deleteModal.setBusy(true, "Deleting…");
+    // The delete empties the page's own copy, so keep the file's address.
+    const { url, thumbnail } = targetVideo;
+    let deleteDetail = null;
     this.showStatus("Deleting. Please wait.", { showSpinner: true });
 
     try {
-      const deleteDetail = await this.nostrService.handleFullDeleteVideo({
+      deleteDetail = await this.nostrService.handleFullDeleteVideo({
         videoRootId: rootId,
         video: targetVideo,
         pubkey: this.pubkey,
         confirm: false,
       });
-
-      // Best-effort: remove the underlying R2/S3 object(s) now that the note(s)
-      // are gone, so the file isn't left publicly downloadable. This never
-      // blocks the delete — failures are logged only.
-      let storageLockedRemnant = false;
-      try {
-        const cleanup = await r2Service.deleteVideoStorage({
-          videos: [targetVideo],
-          pubkey: this.pubkey,
-        });
-        if (cleanup?.deleted?.length) {
-          devLogger.log(
-            `[delete] Removed ${cleanup.deleted.length} storage object(s) for the deleted video.`
-          );
-        } else if (cleanup?.skipped) {
-          devLogger.log(`[delete] Storage cleanup skipped: ${cleanup.reason}.`);
-          // The note is gone but the hosted file is still publicly downloadable
-          // because storage is locked. Warn the user so they can unlock and
-          // delete again (or remove it from their bucket manually).
-          if (cleanup.reason === "storage-locked") {
-            storageLockedRemnant = true;
-          }
-        }
-      } catch (cleanupErr) {
-        devLogger.warn(
-          "[delete] Storage cleanup failed (note deletion still succeeded):",
-          cleanupErr
-        );
-      }
 
       // #49 conservative delete semantics: only claim "deleted" when at least
       // one relay ACKed something. An all-timeout run (tombstones + kind-5 sent
@@ -5166,22 +5140,27 @@ class Application {
           "No relay has confirmed the delete yet, so your video may still be up. Try again in a bit.",
         );
       }
-      if (storageLockedRemnant) {
-        this.showStatus(
-          "Heads up: the hosted file is still in your storage bucket because storage is locked. Unlock storage and delete again, or remove it from your bucket manually.",
-          { autoHideMs: 12000, showSpinner: false }
-        );
-      }
       this.deleteModal.close();
       this.forceRefreshAllProfiles();
     } catch (err) {
       devLogger.error("Failed to delete all versions:", err);
       this.showError("Failed to delete all versions. Please try again.");
+      return;
     } finally {
       if (this.deleteModal) {
         this.deleteModal.setBusy(false);
       }
       this.showStatus("");
+    }
+
+    const fileNote = await removeFilesAfterDelete({
+      client: this.nostrService.nostrClient,
+      video: { url, thumbnail },
+      pubkey: this.pubkey,
+      detail: deleteDetail,
+    });
+    if (fileNote) {
+      this.showStatus(fileNote, { autoHideMs: 12000, showSpinner: false });
     }
   }
 

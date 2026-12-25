@@ -12,6 +12,7 @@ globalThis.__BITVID_DISABLE_NETWORK_IMPORTS__ = true;
 const { default: EditModalController } = await import(
   "../../js/ui/editModalController.js"
 );
+const { attachRelayPublishSummary } = await import("../../js/nostrPublish.js");
 const r2Service = (await import("../../js/services/r2Service.js")).default;
 
 const BASE = "https://pub.bitvid.network";
@@ -22,8 +23,23 @@ function makeController() {
     calls.push(args);
     return { deleted: ["x"], failed: [], skipped: false, reason: "" };
   };
+  // One relay took the edit, and says that nothing else uses the file.
+  const edited = {};
+  attachRelayPublishSummary(edited, { accepted: [{ url: "wss://relay.example" }], failed: [] });
+  const nostrClient = {
+    allEvents: new Map(),
+    getDeletePublishRelays: () => ["wss://relay.example"],
+    pool: {
+      ensureRelay: async () => ({
+        subscribe: (_filters, { oneose }) => {
+          oneose();
+          return { close() {} };
+        },
+      }),
+    },
+  };
   const controller = new EditModalController({
-    services: { nostrService: { handleEditVideoSubmit: async () => {} } },
+    services: { nostrService: { nostrClient, handleEditVideoSubmit: async () => edited } },
     state: { getPubkey: () => "ownerhex" },
     ui: {
       getEditModal: () => ({ setSubmitState() {}, close() {} }),

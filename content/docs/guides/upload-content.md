@@ -154,6 +154,10 @@ bitvid will verify your credentials by attempting to list or upload a test file.
 3. **Client-Side Hashing:** Your browser calculates a cryptographic hash (info hash) of the file locally to enable WebTorrent support. This happens in memory, so large files require sufficient RAM.
 4. **Publication:** The video metadata (title, URL, hash, tags) is signed by your Nostr key and published to relays.
 
+### Replacing and Deleting Files
+
+When you replace a video file or thumbnail, or delete a video, bitvid removes the old file from your storage once a relay has taken the change. The file stays if another of your videos uses it, or if one of your relays doesn't answer and bitvid can't tell. **My Videos** in your profile lists files in your R2 or S3 bucket that nothing uses, and you can remove them there.
+
 ### Moderation & Visibility
 
 While publication is decentralized and permissionless, individual bitvid instances (clients) may enforce moderation policies:
