@@ -32,7 +32,8 @@ const entry = (root, at, content, { kind = 30078, tags = [] } = {}) => ({
 const profile = (content) => ({ id: "me", kind: 0, pubkey: ME, created_at: 1, tags: [], content: JSON.stringify(content) });
 
 /** Each relay is a list of entries, or "silent". `own` is what the page holds. */
-function makeClient({ relays, own = [] }) {
+function makeClient({ relays, own = [], most = 500 }) {
+  let asked = 0;
   const urls = relays.map((_, index) => `wss://relay-${index}.example`);
   return {
     allEvents: new Map(own.map((video) => [video.id, video])),
@@ -40,11 +41,20 @@ function makeClient({ relays, own = [] }) {
     pool: {
       ensureRelay: async (url) => {
         const held = relays[urls.indexOf(url)];
-        if (held === "silent") throw new Error("unreachable");
+        asked += 1;
+        if (held === "silent" || (held === "once" && asked > relays.length)) {
+          throw new Error("unreachable");
+        }
         return {
           subscribe(filters, { onevent, oneose }) {
-            const kinds = new Set(filters.flatMap((filter) => filter.kinds));
-            held.filter(({ kind }) => kinds.has(kind)).forEach((event) => onevent(event));
+            // Newest first, and never more than `most`, whatever was asked for.
+            for (const { kinds, until = Infinity } of filters) {
+              (held === "once" ? [now] : held)
+                .filter((event) => kinds.includes(event.kind) && event.created_at <= until)
+                .sort((one, other) => other.created_at - one.created_at)
+                .slice(0, most)
+                .forEach((event) => onevent(event));
+            }
             oneose();
             return { close() {} };
           },
@@ -184,8 +194,18 @@ test("what no longer uses it doesn't keep it: a deleted video, an older version,
   assert.deepEqual(removed, [FILM]);
 });
 
+test("somebody with many videos: the oldest one counts too, however few a relay gives at once", async () => {
+  const many = Array.from({ length: 30 }, (_, i) => entry(`more-${i}`, 100 + i, { url: `${BASE}/u/me/${i}/film.mp4` }));
+  await edit({ ...newFilm, most: 10, relays: [[now, ...many, entry("two", 5, { url: FILM })]] });
+  assert.deepEqual(removed, []);
+  await edit({ ...newFilm, most: 10, relays: [[now, ...many]] });
+  assert.deepEqual(removed, [FILM]);
+});
+
 test("one of the person's relays doesn't answer: the file stays", async () => {
   await edit({ ...newFilm, relays: [[now], "silent"] });
+  // It answers once and then falls silent.
+  await edit({ ...newFilm, relays: [[now], "once"] });
   assert.deepEqual(removed, []);
 });
 

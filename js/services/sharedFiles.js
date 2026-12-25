@@ -21,7 +21,9 @@ import storageService from "./storageService.js";
 
 const VIDEO_KIND = 30078;
 const PROFILE_KIND = 0;
-const MOST_ENTRIES = 500;
+const PAGE_SIZE = 500;
+// More pages than anybody's videos fill; past that bitvid isn't sure.
+const MOST_PAGES = 40;
 
 function decoded(text) {
   // Addresses inside a magnet link are written with %3A and %2F.
@@ -94,47 +96,56 @@ function goneAfter(deleted) {
 }
 
 /**
- * Which of these files may go: a relay has taken the change, and nobody else of
- * theirs uses the file.
+ * Everything one relay holds of this person's videos, and their profile; null
+ * when it stopped answering. A relay may give fewer entries than it is asked
+ * for, so only "nothing older" is the end.
+ */
+async function askForAll(pool, url, pubkey) {
+  const held = new Map();
+  let until;
+  for (let page = 0; page < MOST_PAGES; page += 1) {
+    const videos = { kinds: [VIDEO_KIND], authors: [pubkey], "#t": ["video"], limit: PAGE_SIZE };
+    const filters = page
+      ? [{ ...videos, until }]
+      : [videos, { kinds: [PROFILE_KIND], authors: [pubkey], limit: 1 }];
+    const [{ answered, events }] = await askEveryRelay(pool, [url], filters, {
+      isFind: () => false,
+    });
+    if (!answered) {
+      return null;
+    }
+    const more = events.filter(({ id }) => !held.has(id));
+    more.forEach((event) => held.set(event.id, event));
+    const times = more.filter(({ kind }) => kind === VIDEO_KIND).map((event) => event.created_at);
+    if (!times.length) {
+      return [...held.values()];
+    }
+    until = Math.min(...times);
+  }
+  return null;
+}
+
+/**
+ * What this person's videos and profile name, on their own relays and on this
+ * page.
  *
  * @param {object} args
- * @param {boolean} args.isTaken - has a relay taken the edit or the delete?
  * @param {object} args.client - the nostr client.
- * @param {string} args.pubkey - whose files these are.
- * @param {string[]} args.urls - the files that may go.
+ * @param {string} args.pubkey - whose entries.
  * @param {object|null} [args.deleted] - what nostrService says after a delete.
- * @returns {Promise<{free: Set<string>, stays: ""|"not-taken"|"unsure"|"shared"}>}
- *   the files that may go, and why any other one stays.
+ * @returns {Promise<{sure: boolean, names: (url: string) => boolean}>} `sure` is
+ *   false when a relay didn't answer or an entry can't be read: then a file
+ *   that isn't named may still be in use.
  */
-export async function filesThatMayGo({ isTaken, client, pubkey, urls, deleted = null }) {
-  if (!isTaken) {
-    return { free: new Set(), stays: "not-taken" };
-  }
-  const unsure = { free: new Set(), stays: "unsure" };
-  if (!client?.pool || typeof client.getDeletePublishRelays !== "function") {
-    return unsure;
-  }
-  const answers = await askEveryRelay(
-    client.pool,
-    client.getDeletePublishRelays(),
-    [
-      { kinds: [VIDEO_KIND], authors: [pubkey], "#t": ["video"], limit: MOST_ENTRIES },
-      { kinds: [PROFILE_KIND], authors: [pubkey], limit: 1 },
-    ],
-    { isFind: () => false },
-  );
-  if (
-    !answers.length ||
-    answers.some(({ answered, events }) => !answered || events.length >= MOST_ENTRIES)
-  ) {
-    return unsure;
-  }
+export async function findFilesInUse({ client, pubkey, deleted = null }) {
+  const relays = client?.pool ? client.getDeletePublishRelays?.() || [] : [];
+  const answers = await Promise.all(relays.map((url) => askForAll(client.pool, url, pubkey)));
 
   const entries = answers
-    .flatMap(({ events }) => events)
+    .flatMap((events) => events || [])
     .filter((event) => event?.pubkey === pubkey)
     .map(readEntry);
-  for (const video of client.allEvents?.values?.() || []) {
+  for (const video of client?.allEvents?.values?.() || []) {
     if (video?.pubkey === pubkey) {
       entries.push(readVideo(video));
     }
@@ -150,20 +161,42 @@ export async function filesThatMayGo({ isTaken, client, pubkey, urls, deleted = 
   const current = entries.filter(
     (entry) => entry.at === newest.get(entry.address) && !entry.deleted && !isGone(entry),
   );
-  if (current.some(({ isReadable }) => !isReadable)) {
-    return unsure;
-  }
   const texts = current.map(({ text }) =>
     decoded(decoded(text)).replaceAll("\\/", "/").toLowerCase(),
   );
 
-  const free = new Set(
-    urls.filter((url) => {
+  return {
+    sure:
+      answers.length > 0 &&
+      answers.every(Boolean) &&
+      current.every(({ isReadable }) => isReadable),
+    names: (url) => {
       const trace = traceOf(url);
-      return !texts.some((text) => text.includes(trace));
-    }),
-  );
-  return { free, stays: urls.every((url) => free.has(url)) ? "" : "shared" };
+      return texts.some((text) => text.includes(trace));
+    },
+  };
+}
+
+/**
+ * Which of these files may go: a relay has taken the change, and nobody else of
+ * theirs uses the file.
+ *
+ * @param {object} args - as for `findFilesInUse`, and:
+ * @param {boolean} args.isTaken - has a relay taken the edit or the delete?
+ * @param {string[]} args.urls - the files that may go.
+ * @returns {Promise<{free: Set<string>, stays: ""|"not-taken"|"unsure"|"shared"}>}
+ *   the files that may go, and why any other one stays.
+ */
+export async function filesThatMayGo({ isTaken, urls, ...whose }) {
+  if (!isTaken) {
+    return { free: new Set(), stays: "not-taken" };
+  }
+  const { sure, names } = await findFilesInUse(whose);
+  if (!sure) {
+    return { free: new Set(), stays: "unsure" };
+  }
+  const free = new Set(urls.filter((url) => !names(url)));
+  return { free, stays: free.size === new Set(urls).size ? "" : "shared" };
 }
 
 /** The address below which this person's storage serves its files. */

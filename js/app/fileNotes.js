@@ -6,7 +6,7 @@
 export const FILE_NOTES = {
   shared: "Another of your videos uses the same file, so it stays in your storage.",
   unsure:
-    "bitvid couldn't check whether another of your videos uses the same file, so it's still in your storage. You can remove it under My Videos.",
+    "bitvid couldn't check whether another of your videos uses the same file, so it's still in your storage.",
   locked:
     "The video is deleted, but its file is still in your storage, because that's locked. Unlock it, then remove the file under My Videos.",
   failed:
