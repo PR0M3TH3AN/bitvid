@@ -20,6 +20,7 @@ jobs:
       matrix:
         node-version: [22]
         project: [e2e, e2e-firefox]
+        code: [main, mend]
 
     steps:
       - name: Check out repository
@@ -51,6 +52,10 @@ jobs:
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci
 
+      - name: Take main's code
+        if: matrix.code == 'main'
+        run: git fetch -q --depth=1 origin 4b5bea340b70ba843b1e3fd0b79989c519f8a565 && git checkout FETCH_HEAD -- js
+
       - name: Build app
         run: npm run build
 
@@ -58,5 +63,7 @@ jobs:
         run: npx playwright install --with-deps chromium firefox
 
       - name: Run deterministic E2E suite (${{ matrix.project }})
+        env:
+          TRACE_CODE: ${{ matrix.code }}
         run: npx playwright test tests/e2e/zz-signout-trace.spec.ts --workers=2 --project=${{ matrix.project }}
 
