@@ -19,6 +19,12 @@ import {
   buildMostZappedFeedRuntime,
 } from "../feedEngine/mostZappedFeed.js";
 
+/** True only when the library says so; before the first connection there's no answer. */
+const noRelayConnected = (pool) => {
+  const states = pool?.listConnectionStatus?.();
+  return states ? ![...states.values()].some(Boolean) : false;
+};
+
 /**
  * @param {object} deps - Injected dependencies.
  * @returns {object} Methods to be bound to the Application instance.
@@ -1927,6 +1933,10 @@ export function createFeedCoordinator(deps) {
         if (payload.metadata && typeof payload.metadata === "object") {
           metadata = { ...payload.metadata };
         }
+      }
+
+      if (!videos.length && noRelayConnected(nostrClient?.pool)) {
+        metadata = { ...metadata, noRelayConnected: true };
       }
 
       this.latestFeedMetadata = metadata;

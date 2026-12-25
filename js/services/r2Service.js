@@ -632,6 +632,7 @@ export class R2Service {
     // We attempt to ensure the bucket exists and CORS is set up using the S3 keys if possible.
     if (accessKeyId && secretAccessKey) {
       try {
+        await ensureS3SdkLoaded();
         const s3 = this.makeR2Client({
           accountId,
           accessKeyId,
@@ -950,6 +951,7 @@ export class R2Service {
     };
 
     try {
+      await ensureS3SdkLoaded();
       const s3 = this.makeR2Client({
         accountId,
         accessKeyId,
@@ -1205,6 +1207,7 @@ export class R2Service {
     let s3 = null;
     const useR2 = provider === "cloudflare_r2" || Boolean(accountId);
 
+    await ensureS3SdkLoaded();
     if (useR2) {
       s3 = this.makeR2Client({
         accountId,
@@ -1214,7 +1217,6 @@ export class R2Service {
         region,
       });
     } else {
-      await ensureS3SdkLoaded();
       s3 = makeS3Client({
         endpoint,
         region,

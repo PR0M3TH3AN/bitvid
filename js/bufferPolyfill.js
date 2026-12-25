@@ -1,4 +1,4 @@
-import { Buffer } from "https://cdn.jsdelivr.net/npm/buffer@6.0.3/+esm";
+import { Buffer } from "../vendor/buffer.bundle.min.js";
 
 const globalScope = typeof globalThis !== "undefined" ? globalThis : window;
 
