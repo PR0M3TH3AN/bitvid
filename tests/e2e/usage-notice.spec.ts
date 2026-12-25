@@ -129,11 +129,11 @@ for (const [name, viewport] of [
     });
     expect(covered).toEqual([]);
 
-    const cardTop = await top(card);
     await line.getByRole("button", { name: "OK" }).focus();
     await page.keyboard.press("Enter");
     await expect(line).toBeHidden();
-    expect(await top(card)).toBe(cardTop);
+    // The list, not a card: a card lifts by itself under the pointer.
+    expect(await top(list)).toBe(listTop);
     await expect
       .poll(() => sent, { timeout: 30_000 })
       .toEqual([{ v: 1, app: "bitvid", surface: "feed", metric: "view" }]);
