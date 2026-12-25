@@ -58,7 +58,8 @@ import {
   registerWatchHistoryFeed,
 } from "./feedEngine/index.js";
 import watchHistoryService from "./watchHistoryService.js";
-import { removeFilesAfterDelete } from "./app/filesAfterDelete.js";
+import { FILE_NOTES } from "./app/fileNotes.js";
+import { removeUnusedFiles } from "./services/sharedFiles.js";
 import storageService from "./services/storageService.js";
 import { storageSyncService } from "./services/storageSyncService.js";
 import { createWalletSyncService } from "./services/walletSyncService.js";
@@ -5153,12 +5154,14 @@ class Application {
       this.showStatus("");
     }
 
-    const fileNote = await removeFilesAfterDelete({
+    const stays = await removeUnusedFiles({
+      isTaken: deleteDetail?.result?.confirmed === true,
       client: this.nostrService.nostrClient,
-      video: { url, thumbnail },
       pubkey: this.pubkey,
-      detail: deleteDetail,
+      files: { url, thumbnail },
+      deleted: deleteDetail,
     });
+    const fileNote = FILE_NOTES[stays];
     if (fileNote) {
       this.showStatus(fileNote, { autoHideMs: 12000, showSpinner: false });
     }

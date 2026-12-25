@@ -1,11 +1,6 @@
 import { devLogger } from "../utils/logger.js";
-import r2Service from "../services/r2Service.js";
-import blossomService, {
-  blobSha256FromUrl,
-} from "../services/blossomService.js";
-import { getActiveSigner } from "../nostrClientRegistry.js";
 import { readRelayPublishSummary } from "../nostrPublish.js";
-import { filesThatMayGo } from "../services/sharedFiles.js";
+import { removeUnusedFiles } from "../services/sharedFiles.js";
 
 export default class EditModalController {
   constructor({ services, state, ui, callbacks, helpers }) {
@@ -138,48 +133,23 @@ export default class EditModalController {
   /**
    * Removes a film or picture that was genuinely replaced (old and new are both
    * there and differ) from the person's storage, once a relay has taken the edit
-   * and unless something else of theirs uses it. The film also takes its .torrent. Never fails the edit.
+   * and unless something else of theirs uses it. Never fails the edit.
    */
   async removeReplacedFiles({ before, after, pubkey, isTaken }) {
-    try {
-      const replaced = [];
-      if (after.urlEdited && before?.url && after.url && before.url !== after.url) {
-        replaced.push({ url: before.url });
-      }
-      if (before?.thumbnail && after.thumbnail && before.thumbnail !== after.thumbnail) {
-        replaced.push({ thumbnail: before.thumbnail });
-      }
-      if (!replaced.length) {
-        return;
-      }
-
-      const addressOf = ({ url, thumbnail }) => url || thumbnail;
-      const { free } = await filesThatMayGo({
+    const files = {};
+    if (after.urlEdited && before?.url && after.url && before.url !== after.url) {
+      files.url = before.url;
+    }
+    if (before?.thumbnail && after.thumbnail && before.thumbnail !== after.thumbnail) {
+      files.thumbnail = before.thumbnail;
+    }
+    if (files.url || files.thumbnail) {
+      await removeUnusedFiles({
         isTaken,
         client: this.services.nostrService.nostrClient,
         pubkey,
-        urls: replaced.map(addressOf),
+        files,
       });
-      const unused = replaced.filter((entry) => free.has(addressOf(entry)));
-      if (!unused.length) {
-        return;
-      }
-
-      const cleanup = await r2Service.deleteVideoStorage({ videos: unused, pubkey });
-      if (cleanup?.deleted?.length) {
-        devLogger.log(`[edit] Removed ${cleanup.deleted.length} superseded storage object(s).`);
-      }
-
-      // Blossom files aren't R2/S3 keys: each goes from its own server (BUD-12).
-      const signer = getActiveSigner();
-      if (typeof signer?.signEvent !== "function") {
-        return;
-      }
-      for (const url of unused.map(addressOf).filter(blobSha256FromUrl)) {
-        await blossomService.deleteByUrl({ url, signer: (draft) => signer.signEvent(draft) });
-      }
-    } catch (error) {
-      devLogger.warn("[edit] Storage cleanup failed (edit still succeeded):", error);
     }
   }
 }

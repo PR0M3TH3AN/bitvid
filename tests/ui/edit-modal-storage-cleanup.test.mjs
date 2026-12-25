@@ -23,6 +23,7 @@ function makeController() {
     calls.push(args);
     return { deleted: ["x"], failed: [], skipped: false, reason: "" };
   };
+  r2Service.resolveConnection = async () => ({ publicBaseUrl: BASE });
   // One relay took the edit, and says that nothing else uses the file.
   const edited = {};
   attachRelayPublishSummary(edited, { accepted: [{ url: "wss://relay.example" }], failed: [] });

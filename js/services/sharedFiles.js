@@ -1,17 +1,23 @@
 // js/services/sharedFiles.js
 //
 // Two videos can use the same file: the same film uploaded twice gets the same
-// address, and so does the same picture on a Blossom server. Before a replaced
-// or deleted video's file is removed from the person's storage, this looks
-// whether a relay has taken the change, and whether anything else of theirs
-// still names the file.
+// address. Before a replaced or deleted video's file is removed from the
+// person's storage, this looks whether a relay has taken the change, and
+// whether anything else of theirs still names the file.
 //
 // A removed file can't be brought back, one that stays can still be removed
 // under "My Videos". So when bitvid can't be sure, the file stays.
+//
+// Files on a Blossom server always stay: their address is the same in every
+// app, so a post or an article elsewhere may show them too.
 
 import { askEveryRelay } from "../nostr/askEveryRelay.js";
 import { getDTagValueFromTags } from "../nostr/nip71.js";
-import { blobSha256FromUrl } from "./blossomService.js";
+import { devLogger } from "../utils/logger.js";
+import { safeEncodeNpub } from "../utils/nostrHelpers.js";
+import { collectVideoStorageKeys } from "../utils/storagePointer.js";
+import r2Service from "./r2Service.js";
+import storageService from "./storageService.js";
 
 const VIDEO_KIND = 30078;
 const PROFILE_KIND = 0;
@@ -30,39 +36,44 @@ function decoded(text) {
 
 /** What to look for: the address without its ending, so that a film's torrent counts too. */
 function traceOf(url) {
-  const sha256 = blobSha256FromUrl(url);
-  if (sha256) {
-    return `/${sha256}`;
-  }
   const bare = decoded(url.trim().split(/[?#]/)[0]);
   return `${bare.replace(/\.[^/.]+$/, "")}.`.toLowerCase();
 }
 
+/** Until October 2025 bitvid wrote a private video's magnet link backwards. */
+function backwards(magnet) {
+  return typeof magnet === "string" ? [...magnet].reverse().join("") : "";
+}
+
 function readEntry(event) {
-  let content = {};
+  let content = null;
   try {
-    content = JSON.parse(event.content) || {};
+    content = JSON.parse(event.content || "{}");
   } catch {
-    // Not readable as a video. Its text is still searched.
+    // Sealed or broken: it may name the file.
   }
+  const isReadable = Boolean(content) && typeof content === "object";
+  content = isReadable ? content : {};
   return {
+    isReadable,
     id: event.id,
     address: getDTagValueFromTags(event.tags) || event.id,
     root: content.videoRootId || "",
     at: event.created_at || 0,
     deleted: content.deleted === true,
-    text: `${event.content} ${JSON.stringify(event.tags || [])}`,
+    text: `${event.content} ${JSON.stringify(event.tags || [])} ${backwards(content.magnet)}`,
   };
 }
 
 function readVideo(video) {
   return {
+    isReadable: true,
     id: video.id,
     address: getDTagValueFromTags(video.tags) || video.id,
     root: video.videoRootId || "",
     at: video.created_at || 0,
     deleted: video.deleted === true,
-    text: JSON.stringify(video),
+    text: `${JSON.stringify(video)} ${backwards(video.rawMagnet || video.magnet)}`,
   };
 }
 
@@ -136,9 +147,15 @@ export async function filesThatMayGo({ isTaken, client, pubkey, urls, deleted = 
     newest.set(address, Math.max(at, newest.get(address) ?? 0));
   }
   const isGone = goneAfter(deleted);
-  const texts = entries
-    .filter((entry) => entry.at === newest.get(entry.address) && !entry.deleted && !isGone(entry))
-    .map(({ text }) => decoded(decoded(text)).replaceAll("\\/", "/").toLowerCase());
+  const current = entries.filter(
+    (entry) => entry.at === newest.get(entry.address) && !entry.deleted && !isGone(entry),
+  );
+  if (current.some(({ isReadable }) => !isReadable)) {
+    return unsure;
+  }
+  const texts = current.map(({ text }) =>
+    decoded(decoded(text)).replaceAll("\\/", "/").toLowerCase(),
+  );
 
   const free = new Set(
     urls.filter((url) => {
@@ -147,4 +164,61 @@ export async function filesThatMayGo({ isTaken, client, pubkey, urls, deleted = 
     }),
   );
   return { free, stays: urls.every((url) => free.has(url)) ? "" : "shared" };
+}
+
+/** The address below which this person's storage serves its files. */
+async function storageAddress(pubkey) {
+  const settings = await r2Service.resolveConnection(safeEncodeNpub(pubkey) || "");
+  if (settings) {
+    return settings.publicBaseUrl || settings.baseDomain || "";
+  }
+  // A locked S3 connection isn't handed out, but its address is known.
+  const connections = await storageService.listConnections(pubkey);
+  const chosen = connections.find(({ meta }) => meta?.defaultForUploads) || connections[0];
+  return chosen?.meta?.publicBaseUrl || chosen?.meta?.baseDomain || "";
+}
+
+/**
+ * Removes a video's film (with its torrent) and picture from the person's
+ * storage, if they may go. Never throws: the edit or delete itself is done.
+ *
+ * @param {object} args - as for `filesThatMayGo`, with instead of `urls`:
+ * @param {{url?: string, thumbnail?: string}} args.files
+ * @returns {Promise<""|"not-taken"|"unsure"|"shared"|"locked"|"failed">} why a
+ *   file is still there, or "" when none of theirs is.
+ */
+export async function removeUnusedFiles({ files, pubkey, ...change }) {
+  let isTheirs = false;
+  try {
+    const publicBaseUrl = await storageAddress(pubkey);
+    const theirs = [{ url: files.url }, { thumbnail: files.thumbnail }].filter(
+      (file) => collectVideoStorageKeys({ videos: [file], publicBaseUrl }).length > 0,
+    );
+    if (!theirs.length) {
+      return "";
+    }
+    isTheirs = true;
+
+    const addressOf = ({ url, thumbnail }) => url || thumbnail;
+    const { free, stays } = await filesThatMayGo({
+      ...change,
+      pubkey,
+      urls: theirs.map(addressOf),
+    });
+    const unused = theirs.filter((file) => free.has(addressOf(file)));
+    if (unused.length) {
+      const cleanup = await r2Service.deleteVideoStorage({ videos: unused, pubkey });
+      devLogger.log("[files] Storage cleanup:", cleanup);
+      if (cleanup.skipped && !storageService.isUnlocked(pubkey)) {
+        return "locked";
+      }
+      if (cleanup.skipped || cleanup.failed.length) {
+        return "failed";
+      }
+    }
+    return stays;
+  } catch (error) {
+    devLogger.warn("[files] Storage cleanup failed:", error);
+    return isTheirs ? "failed" : "";
+  }
 }

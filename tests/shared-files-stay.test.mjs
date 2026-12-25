@@ -8,16 +8,18 @@ globalThis.__BITVID_DISABLE_NETWORK_IMPORTS__ = true;
 const { default: EditModalController } = await import("../js/ui/editModalController.js");
 const { default: r2Service } = await import("../js/services/r2Service.js");
 const { default: blossomService } = await import("../js/services/blossomService.js");
+const { default: storageService } = await import("../js/services/storageService.js");
+const { removeUnusedFiles } = await import("../js/services/sharedFiles.js");
 const { attachRelayPublishSummary } = await import("../js/nostrPublish.js");
 const { setActiveSigner } = await import("../js/nostrClientRegistry.js");
-const { removeFilesAfterDelete, FILE_NOTES } = await import("../js/app/filesAfterDelete.js");
 
 const ME = "a".repeat(64);
 const BASE = "https://files.example";
 const FILM = `${BASE}/u/me/hash/film.mp4`;
 const NEW_FILM = `${BASE}/u/me/other/film.mp4`;
-const PICTURE = `https://blossom.example/${"b".repeat(64)}.jpg`;
-const NEW_PICTURE = `https://blossom.example/${"c".repeat(64)}.jpg`;
+const PICTURE = `${BASE}/u/me/uploads/picture-1.jpg`;
+const NEW_PICTURE = `${BASE}/u/me/uploads/picture-2.jpg`;
+const ON_BLOSSOM = `https://blossom.example/${"b".repeat(64)}.jpg`;
 
 const entry = (root, at, content, { kind = 30078, tags = [] } = {}) => ({
   id: `${root}-${at}`,
@@ -57,6 +59,8 @@ beforeEach(() => {
   removed = [];
   setActiveSigner({ type: "nsec", pubkey: ME, signEvent: async (draft) => draft });
   r2Service.resolveConnection = async () => ({ publicBaseUrl: BASE });
+  storageService.isUnlocked = () => true;
+  storageService.listConnections = async () => [];
   r2Service.deleteVideoStorage = async ({ videos }) => {
     removed.push(...videos.map(({ url, thumbnail }) => url || thumbnail));
     return { deleted: ["x"], failed: [], skipped: false, reason: "" };
@@ -101,7 +105,31 @@ test("a replaced file that nothing uses any more is removed", async () => {
   // The second relay still holds the version before the edit.
   await edit({ ...newFilm, relays: [[now], [old]], own: [{ id: "x", pubkey: ME, created_at: 20, tags: now.tags, url: NEW_FILM }] });
   await edit({ ...newPicture, relays: [[old, now]] });
-  assert.deepEqual(removed, [FILM, PICTURE, `blossom:${PICTURE}`]);
+  assert.deepEqual(removed, [FILM, PICTURE]);
+});
+
+test("a replaced file on a Blossom server always stays: other apps may show it too", async () => {
+  await edit({ before: { thumbnail: ON_BLOSSOM }, after: { thumbnail: NEW_PICTURE }, relays: [[now]] });
+  await edit({ before: { url: ON_BLOSSOM }, after: { url: NEW_FILM }, relays: [[now]] });
+  assert.deepEqual(removed, []);
+});
+
+test("an entry that can't be read may name the file, so it stays", async () => {
+  const sealed = { ...entry("two", 5, {}), content: "AZ3k9x==?iv=q1" };
+  await edit({ ...newFilm, relays: [[now, sealed]] });
+  await edit({ ...newFilm, relays: [[now, { ...sealed, content: '"AZ3k9x"' }]] });
+  assert.deepEqual(removed, []);
+  // A newer version that can be read, without the file, settles it.
+  await edit({ ...newFilm, relays: [[now, sealed, entry("two", 6, { url: `${BASE}/u/me/two/film.mp4` })]] });
+  assert.deepEqual(removed, [FILM]);
+});
+
+test("a private video's magnet link that bitvid once wrote backwards counts too", async () => {
+  const magnet = `magnet:?xt=urn:btih:1&ws=${encodeURIComponent(FILM)}`;
+  const before = entry("two", 5, { isPrivate: true, magnet: [...magnet].reverse().join("") });
+  await edit({ ...newFilm, relays: [[now, before]] });
+  await edit({ ...newFilm, relays: [[now]], own: [{ id: "two", pubkey: ME, created_at: 5, tags: [["d", "two"]], magnet: JSON.parse(before.content).magnet }] });
+  assert.deepEqual(removed, []);
 });
 
 test("no relay has taken the edit: the old file stays, and the page says so", async () => {
@@ -116,12 +144,12 @@ test("another video that uses the film or the picture keeps it", async () => {
   assert.deepEqual(removed, []);
 });
 
-test("so do a magnet link, a media tag, another ending of the picture, and the person's profile", async () => {
+test("so do a magnet link, a media tag, a description, and the person's profile", async () => {
   const uses = [
     [newFilm, entry("two", 5, { magnet: `magnet:?xt=urn:btih:1&ws=${encodeURIComponent(FILM)}` })],
     [newFilm, entry("two", 5, { magnet: `magnet:?xt=urn:btih:1&xs=${encodeURIComponent(FILM.replace(".mp4", ".torrent"))}` })],
     [newFilm, entry("two", 5, {}, { tags: [["imeta", `url ${FILM}`]] })],
-    [newPicture, entry("two", 5, { thumbnail: PICTURE.replace(".jpg", ".png") })],
+    [newPicture, entry("two", 5, { description: `Poster: ${PICTURE}` })],
     [newPicture, profile({ picture: PICTURE })],
   ];
   for (const [what, other] of uses) {
@@ -161,12 +189,13 @@ test("one of the person's relays doesn't answer: the file stays", async () => {
   assert.deepEqual(removed, []);
 });
 
-const wipe = ({ confirmed = true, video = { url: FILM, thumbnail: "" }, ...world }) =>
-  removeFilesAfterDelete({
+const wipe = ({ isTaken = true, files = { url: FILM, thumbnail: "" }, ...world }) =>
+  removeUnusedFiles({
+    isTaken,
     client: makeClient(world),
-    video,
     pubkey: ME,
-    detail: { videoRootId: "one", result: { confirmed, reverts: [{ targetId: "one-10" }] } },
+    files,
+    deleted: { videoRootId: "one", result: { reverts: [{ targetId: "one-10" }] } },
   });
 
 test("Delete All takes the film along, also while a relay still shows the deleted video", async () => {
@@ -174,19 +203,40 @@ test("Delete All takes the film along, also while a relay still shows the delete
   assert.deepEqual(removed, [FILM]);
 });
 
-test("Delete All leaves a file alone that another video uses, or while it can't tell, and says so", async () => {
-  assert.equal(await wipe({ relays: [[entry("two", 5, { url: FILM })]] }), FILE_NOTES.shared);
-  assert.equal(await wipe({ relays: ["silent"] }), FILE_NOTES.unsure);
-  assert.equal(await wipe({ relays: [[]], confirmed: false }), "", "the video is still up");
+test("Delete All leaves a file alone that another video uses, or while it can't tell", async () => {
+  assert.equal(await wipe({ relays: [[entry("two", 5, { url: FILM })]] }), "shared");
+  assert.equal(await wipe({ relays: ["silent"] }), "unsure");
+  assert.equal(await wipe({ relays: [[]], isTaken: false }), "not-taken");
   assert.deepEqual(removed, []);
 });
 
-test("Delete All says nothing about a film that isn't in the person's storage", async () => {
-  assert.equal(await wipe({ relays: ["silent"], video: { url: "https://elsewhere.example/a.mp4" } }), "");
+test("Delete All says nothing about a file that isn't in the person's storage", async () => {
+  assert.equal(await wipe({ relays: ["silent"], files: { url: "https://elsewhere.example/a.mp4", thumbnail: ON_BLOSSOM } }), "");
   assert.deepEqual(removed, []);
 });
 
-test("Delete All tells about locked storage", async () => {
-  r2Service.deleteVideoStorage = async () => ({ skipped: true, reason: "storage-locked", deleted: [] });
-  assert.equal(await wipe({ relays: [[]] }), FILE_NOTES.locked);
+test("a removal that fails is told, whatever went wrong", async () => {
+  const answers = [
+    async () => ({ deleted: [], failed: [{ key: "film.mp4" }], skipped: false, reason: "" }),
+    async () => ({ deleted: ["film.mp4"], failed: [{ key: "film.torrent" }], skipped: false, reason: "" }),
+    async () => ({ deleted: [], failed: [], skipped: true, reason: "client-error" }),
+    async () => {
+      throw new Error("no network");
+    },
+  ];
+  for (const answer of answers) {
+    r2Service.deleteVideoStorage = answer;
+    assert.equal(await wipe({ relays: [[]] }), "failed");
+  }
+});
+
+test("locked storage is told, on Cloudflare and on any other S3 storage", async () => {
+  storageService.isUnlocked = () => false;
+  r2Service.deleteVideoStorage = async () => ({ deleted: [], failed: [], skipped: true, reason: "storage-locked" });
+  assert.equal(await wipe({ relays: [[]] }), "locked");
+  // A locked S3 connection isn't handed out at all.
+  r2Service.resolveConnection = async () => null;
+  storageService.listConnections = async () => [{ provider: "s3", meta: { publicBaseUrl: BASE } }];
+  r2Service.deleteVideoStorage = async () => ({ deleted: [], failed: [], skipped: true, reason: "no-connection" });
+  assert.equal(await wipe({ relays: [[]] }), "locked");
 });
