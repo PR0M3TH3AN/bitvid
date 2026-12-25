@@ -71,7 +71,7 @@ test("no relay has confirmed the delete: the file stays, and the page says so", 
   assert.deepEqual(removed, []);
   assert.deepEqual(said, [
     "Deleting. Please wait.",
-    "No relay has confirmed the delete yet, so your video and its file are still up. Try again in a bit.",
+    "Sent, but no relay has confirmed it yet. Until one does, your video and its file stay up. Try again in a bit.",
   ]);
 });
 

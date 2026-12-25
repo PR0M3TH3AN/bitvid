@@ -29,7 +29,7 @@ const [ANNA, BEN, CARA] = ["1", "2", "3"].map((digit) => digit.repeat(64));
 const [ONE, TWO, THREE] = ["one", "two", "three"].map((n) => `wss://${n}.example`);
 const OLD = 1700000000;
 
-let relays; // url -> { up, events, picky }
+let relays; // url -> { up, events, picky, neverConfirms }
 let manager;
 let topics;
 const saved = {};
@@ -74,6 +74,8 @@ const pool = {
   publish: (urls, event) =>
     urls.map(async (url) => {
       if (!relays[url]?.up) throw new Error("connection failed");
+      // What the page's library says when a relay never answers.
+      if (relays[url].neverConfirms) throw new Error("publish timed out");
       hold(url, event);
       return "ok";
     }),
@@ -565,4 +567,28 @@ test("a second block before the first is saved still gets the question", async (
     await answerWith(null);
     assert.deepEqual(await saving, { ok: true, onDevice: true });
   }
+});
+
+test("no relay confirms the save: a waiting block stays waiting, and is saved later", async () => {
+  relays[THREE].up = false;
+  wasHereBefore();
+  const saving = userBlocks.addBlock(ANNA, ME);
+  await answerWith(null);
+  await saving;
+
+  relays[THREE].up = true;
+  Object.values(relays).forEach((relay) => { relay.neverConfirms = true; });
+  await assert.rejects(userBlocks.publishBlockList(ME), { name: "RelayPublishError" });
+
+  Object.values(relays).forEach((relay) => { relay.neverConfirms = false; });
+  newVisit();
+  await userBlocks.loadBlocks(ME);
+  assert.equal(userBlocks.isBlocked(ANNA), true);
+  await later(() => peopleAt(ONE, 10000)?.length === 1);
+});
+
+test("no relay confirms the save: a new subscription isn't shown as saved", async () => {
+  Object.values(relays).forEach((relay) => { relay.neverConfirms = true; });
+  await assert.rejects(manager.addChannel(ANNA, ME), { name: "RelayPublishError" });
+  assert.equal(manager.isSubscribed(ANNA), false);
 });

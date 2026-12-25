@@ -1,5 +1,5 @@
 import { devLogger } from "../utils/logger.js";
-import { readRelayPublishSummary } from "../nostrPublish.js";
+import { readRelayPublishSummary, SENT_UNCONFIRMED } from "../nostrPublish.js";
 import { removeUnusedFiles } from "../services/sharedFiles.js";
 
 export default class EditModalController {
@@ -98,9 +98,7 @@ export default class EditModalController {
       const tally = readRelayPublishSummary(editedEvent);
       const isTaken = tally?.accepted > 0;
       if (tally?.unconfirmed === true && !isTaken) {
-        this.ui.showSuccess(
-          "Video update sent, but no relay has confirmed it yet — it may take a moment to propagate.",
-        );
+        this.ui.showSuccess(SENT_UNCONFIRMED);
       } else {
         this.ui.showSuccess("Video updated successfully!");
       }
