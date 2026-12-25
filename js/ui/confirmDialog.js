@@ -38,7 +38,7 @@ export function showConfirm(message, options = {}) {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
     overlay.className =
-      "bv-modal modal-always-on-top items-start justify-center md:items-center";
+      "bv-modal modal-always-on-top modal-question";
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
 
@@ -47,7 +47,7 @@ export function showConfirm(message, options = {}) {
     overlay.appendChild(backdrop);
 
     const sheet = document.createElement("div");
-    sheet.className = "modal-sheet w-full max-w-md flex flex-col";
+    sheet.className = "modal-sheet flex flex-col";
     sheet.tabIndex = -1;
     overlay.appendChild(sheet);
 
@@ -64,14 +64,15 @@ export function showConfirm(message, options = {}) {
     const body = document.createElement("div");
     body.className = "p-5";
     const text = document.createElement("p");
-    text.className = "text-sm text-muted-strong whitespace-pre-line";
+    // A file's path has no spaces, so it may break anywhere.
+    text.className = "text-min-16 text-text whitespace-pre-line break-words";
     text.textContent = String(message || "");
     body.appendChild(text);
     sheet.appendChild(body);
 
     const footer = document.createElement("div");
     footer.className =
-      "flex items-center justify-end gap-3 border-t border-border/60 p-4";
+      "flex flex-wrap items-center justify-end gap-3 border-t border-border/60 p-4";
     const cancelBtn = makeButton(cancelLabel, { ghost: true });
     const confirmBtn = makeButton(confirmLabel, { danger });
     footer.appendChild(cancelBtn);

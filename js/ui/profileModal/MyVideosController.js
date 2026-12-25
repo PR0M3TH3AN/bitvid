@@ -23,6 +23,9 @@ const MIRROR_REASON_TEXT = {
   invalid: "This video can't be mirrored.",
 };
 
+/** Every path begins with the person's own long key, which tells them nothing. */
+const shortPath = (key) => key.replace(/^u\/npub1[^/]+\//, "");
+const JUST_PUT_MS = 24 * 60 * 60 * 1000;
 const UNUSED_NOTE =
   "Files in your storage that nothing on bitvid uses. You can delete them to make room.";
 const UNSURE_NOTE =
@@ -236,7 +239,12 @@ export class MyVideosController {
     for (const entry of missing) {
       this.markRowMissing(entry.video);
     }
-    if (!orphanKeys.length) {
+    // A file that was only just put there may belong to a video that isn't
+    // published yet, so it isn't offered. Without a date nobody can tell.
+    const putAt = new Map((listing.files || []).map((file) => [file.key, file.putAt]));
+    const settled = orphanKeys.filter((key) => !(Date.now() - putAt.get(key) < JUST_PUT_MS));
+    const dated = settled.every((key) => Number.isFinite(putAt.get(key)));
+    if (!settled.length) {
       return;
     }
 
@@ -246,7 +254,7 @@ export class MyVideosController {
     if (run !== this.reconcileRun) {
       return;
     }
-    this.renderOrphans(orphanKeys.filter((key) => !names(key)), { sure });
+    this.renderOrphans(settled.filter((key) => !names(key)), { sure: sure && dated });
   }
 
   markRowMissing(video) {
@@ -296,8 +304,8 @@ export class MyVideosController {
       "card flex items-center justify-between gap-3 p-3 border border-border/60";
 
     const label = document.createElement("span");
-    label.className = "truncate text-2xs text-muted font-mono";
-    label.textContent = key;
+    label.className = "min-w-0 break-all text-min-14 text-text font-mono";
+    label.textContent = shortPath(key);
     label.title = key;
 
     const del = this.buildActionButton("Delete file", () => {
@@ -315,7 +323,7 @@ export class MyVideosController {
       return;
     }
     if (
-      !(await showConfirm(`${DELETE_FILE_QUESTION}\n\n${key}`, {
+      !(await showConfirm(`${DELETE_FILE_QUESTION}\n\n${shortPath(key)}`, {
         confirmLabel: "Delete file",
         cancelLabel: "Keep it",
         danger: true,
