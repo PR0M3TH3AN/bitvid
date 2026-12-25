@@ -1,0 +1,142 @@
+// "My Videos" offers a file as unused only when nothing of the person's names
+// it: on every one of their relays, not only among the videos the page loaded.
+import "./test-helpers/setup-localstorage.mjs";
+import test, { beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { JSDOM } from "jsdom";
+
+globalThis.__BITVID_DISABLE_NETWORK_IMPORTS__ = true;
+const { window } = new JSDOM("<!DOCTYPE html><body></body>", { url: "http://localhost/" });
+for (const name of ["document", "HTMLElement", "HTMLInputElement", "HTMLButtonElement"]) {
+  globalThis[name] = window[name];
+}
+const { MyVideosController } = await import("../js/ui/profileModal/MyVideosController.js");
+const { nostrClient } = await import("../js/nostrClientFacade.js");
+const page = await readFile(new URL("../components/profile-modal.html", import.meta.url), "utf8");
+
+const ME = "a".repeat(64);
+const BASE = "https://files.example";
+const FILM = "u/me/two/film.mp4";
+const UNUSED = ["u/me/old/film.mp4", "u/me/old/film.torrent"];
+const SAFE = /^Files in your bucket that no current video references — safe to remove/;
+const UNSURE =
+  "bitvid couldn't check all your relays, so some of these may still be in use. Try again in a bit.";
+
+const entry = (content, kind = 30078) => ({
+  id: JSON.stringify(content),
+  kind,
+  pubkey: ME,
+  created_at: 5,
+  tags: [["t", "video"], ["d", "two"]],
+  content: JSON.stringify({ videoRootId: "two", ...content }),
+});
+
+let answer;
+beforeEach(() => {
+  document.body.innerHTML = page;
+  nostrClient.allEvents.clear();
+  nostrClient.getDeletePublishRelays = () => ["wss://one.example", "wss://two.example"];
+});
+
+/** `relays`: what each of the two holds, or "silent". */
+function makePane({ relays, keys = [...UNUSED, FILM], base = BASE }) {
+  answer = Promise.resolve();
+  nostrClient.pool = {
+    ensureRelay: async (url) => {
+      await answer;
+      const held = relays[url.includes("one") ? 0 : 1];
+      if (held === "silent") throw new Error("unreachable");
+      return {
+        subscribe(filters, { onevent, oneose }) {
+          held.filter(({ kind }) => filters.some(({ kinds }) => kinds.includes(kind))).forEach(onevent);
+          oneose();
+          return { close() {} };
+        },
+      };
+    },
+  };
+  const pane = new MyVideosController({
+    services: {
+      r2Service: {
+        resolveConnection: async () => ({ publicBaseUrl: base }),
+        listVideoStorageObjects: async () => ({ ok: true, keys }),
+      },
+    },
+    normalizeHexPubkey: (value) => value,
+    getActivePubkey: () => ME,
+    safeEncodeNpub: () => "npub1me",
+  });
+  pane.cacheDomReferences();
+  return pane;
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+function shown() {
+  const section = document.getElementById("profileMyVideosOrphans");
+  if (section.classList.contains("hidden")) {
+    return null;
+  }
+  return {
+    files: [...section.querySelectorAll("li span")].map((label) => label.textContent),
+    note: section.querySelector("p").textContent.trim(),
+    deleteAll: !document.getElementById("profileMyVideosOrphanDeleteAll").classList.contains("hidden"),
+  };
+}
+async function offered(world) {
+  await makePane(world).populate();
+  await settle();
+  return shown();
+}
+
+test("a film, a magnet link's film and the profile picture on any relay are never offered", async () => {
+  const uses = [
+    entry({ url: `${BASE}/${FILM}` }),
+    entry({ magnet: `magnet:?xt=urn:btih:1&ws=${encodeURIComponent(`${BASE}/${FILM}`)}` }),
+    entry({ picture: `${BASE}/${FILM}` }, 0),
+  ];
+  for (const use of uses) {
+    const { files, note, deleteAll } = await offered({ relays: [[], [use]], base: `${BASE}/` });
+    assert.deepEqual(files, UNUSED);
+    assert.match(note, SAFE);
+    assert.equal(deleteAll, true);
+  }
+});
+
+test("a relay that doesn't answer: the page says so, and there is no Delete all", async () => {
+  const { files, note, deleteAll } = await offered({ relays: [[], "silent"] });
+  assert.deepEqual(files, [...UNUSED, FILM]);
+  assert.equal(note, UNSURE);
+  assert.equal(deleteAll, false);
+});
+
+test("what another relay names is left out then, too", async () => {
+  const { files } = await offered({ relays: [[entry({ url: `${BASE}/${FILM}` })], "silent"] });
+  assert.deepEqual(files, UNUSED);
+});
+
+test("without the storage's address nothing can be compared: no Delete all", async () => {
+  const { note, deleteAll } = await offered({ relays: [[], []], base: "" });
+  assert.equal(note, UNSURE);
+  assert.equal(deleteAll, false);
+});
+
+test("nothing is offered while the check runs, and an earlier check doesn't count", async () => {
+  const pane = makePane({ relays: [[], []] });
+  await pane.populate();
+  await settle();
+  assert.ok(shown());
+
+  let release;
+  answer = new Promise((resolve) => {
+    release = resolve;
+  });
+  await pane.populate();
+  await settle();
+  assert.equal(shown(), null, "the old list is gone while the relays are asked again");
+  pane.getPubkey = () => "";
+  await pane.populate();
+  release();
+  await settle();
+  assert.equal(shown(), null, "signed out in the meantime");
+});

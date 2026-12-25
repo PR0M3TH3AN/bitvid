@@ -6,6 +6,7 @@ import { classifyVideoHealth, isUrlUnderBase } from "./myVideosHealth.js";
 import { reconcileStorage } from "./myVideosReconcile.js";
 import { FEATURE_NIP71_MIRROR } from "../../constants.js";
 import { nip71MirrorService } from "../../services/nip71MirrorService.js";
+import { findFilesInUse } from "../../services/sharedFiles.js";
 import { showConfirm } from "../confirmDialog.js";
 import {
   isMirrorEnabled,
@@ -21,6 +22,11 @@ const MIRROR_REASON_TEXT = {
   "no-url": "Needs a hosted (HTTPS) URL to appear on other apps.",
   invalid: "This video can't be mirrored.",
 };
+
+const UNUSED_NOTE =
+  "Files in your bucket that no current video references — safe to remove to reclaim space.";
+const UNSURE_NOTE =
+  "bitvid couldn't check all your relays, so some of these may still be in use. Try again in a bit.";
 
 // Maps a health severity to a status-pill style, mirroring
 // ProfileRelayController.applyStatusPill so the look stays consistent.
@@ -51,7 +57,9 @@ export class MyVideosController {
     this.refreshBtn = null;
     this.orphansSection = null;
     this.orphanListEl = null;
+    this.orphanNoteEl = null;
     this.orphanDeleteAllBtn = null;
+    this.reconcileRun = 0;
     this.orphanKeys = [];
     this.autoShareRow = null;
     this.autoShareInput = null;
@@ -70,6 +78,8 @@ export class MyVideosController {
       document.getElementById("profileMyVideosOrphans") || null;
     this.orphanListEl =
       document.getElementById("profileMyVideosOrphanList") || null;
+    this.orphanNoteEl =
+      document.getElementById("profileMyVideosOrphanNote") || null;
     this.orphanDeleteAllBtn =
       document.getElementById("profileMyVideosOrphanDeleteAll") || null;
     this.autoShareRow =
@@ -156,6 +166,8 @@ export class MyVideosController {
     if (!pubkey) {
       this.renderRows([]);
       this.setSummary("");
+      this.reconcileRun += 1;
+      this.renderOrphans([]);
       return;
     }
 
@@ -191,6 +203,10 @@ export class MyVideosController {
   }
 
   async runReconciliation(rows, pubkey) {
+    // Nothing is offered while the check runs, and only the latest check counts.
+    this.reconcileRun += 1;
+    const run = this.reconcileRun;
+    this.renderOrphans([]);
     const r2Service = this.mainController.services?.r2Service;
     if (!r2Service || typeof r2Service.listVideoStorageObjects !== "function") {
       this.renderOrphans([]);
@@ -201,13 +217,11 @@ export class MyVideosController {
       listing = await r2Service.listVideoStorageObjects({ pubkey });
     } catch (err) {
       devLogger.warn("[myVideos] listVideoStorageObjects failed:", err);
-      this.renderOrphans([]);
       return;
     }
-    if (!listing || !listing.ok) {
+    if (run !== this.reconcileRun || !listing || !listing.ok) {
       // Locked storage etc. — nothing to reconcile against; leave note-side
-      // health as-is and hide the orphan section.
-      this.renderOrphans([]);
+      // health as-is and the orphan section hidden.
       return;
     }
     const { missing, orphanKeys } = reconcileStorage({
@@ -218,7 +232,21 @@ export class MyVideosController {
     for (const entry of missing) {
       this.markRowMissing(entry.video);
     }
-    this.renderOrphans(orphanKeys);
+    if (!orphanKeys.length) {
+      return;
+    }
+
+    // The rows are only the videos this page has loaded, and only their film and
+    // picture. Before a file is called unused, every relay of theirs is asked.
+    const { sure, names } = await findFilesInUse({ client: nostrClient, pubkey });
+    if (run !== this.reconcileRun) {
+      return;
+    }
+    const base = this.publicBaseUrl.replace(/\/+$/, "");
+    this.renderOrphans(
+      orphanKeys.filter((key) => !names(`${base}/${key}`)),
+      { sure: sure && Boolean(base) },
+    );
   }
 
   markRowMissing(video) {
@@ -238,7 +266,7 @@ export class MyVideosController {
     }
   }
 
-  renderOrphans(keys) {
+  renderOrphans(keys, { sure = true } = {}) {
     const list = Array.isArray(keys) ? keys : [];
     this.orphanKeys = list;
     if (this.orphansSection instanceof HTMLElement) {
@@ -248,7 +276,10 @@ export class MyVideosController {
       this.orphanDeleteAllBtn.textContent =
         list.length > 1 ? `Delete all (${list.length})` : "Delete all";
       // Only worth a bulk action when there's more than one file.
-      this.orphanDeleteAllBtn.classList.toggle("hidden", list.length < 2);
+      this.orphanDeleteAllBtn.classList.toggle("hidden", !sure || list.length < 2);
+    }
+    if (this.orphanNoteEl instanceof HTMLElement) {
+      this.orphanNoteEl.textContent = sure ? UNUSED_NOTE : UNSURE_NOTE;
     }
     if (!(this.orphanListEl instanceof HTMLElement)) {
       return;
