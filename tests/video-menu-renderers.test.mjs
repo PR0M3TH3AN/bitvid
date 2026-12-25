@@ -223,9 +223,8 @@ test('createVideoSettingsMenuPanel - edit and conditional actions', () => {
   assert.ok(editBtn, 'Edit button should exist');
   assert.equal(editBtn.dataset.index, '5');
 
-  const revertBtn = findButtonByAction(panel, 'revert');
-  assert.ok(revertBtn, 'Revert button should exist');
-  assert.equal(revertBtn.dataset.variant, 'critical');
+  // Away while it is rebuilt, whatever a caller asks for.
+  assert.equal(findButtonByAction(panel, 'revert'), null);
 
   const deleteBtn = findButtonByAction(panel, 'delete');
   assert.ok(deleteBtn, 'Delete button should exist');

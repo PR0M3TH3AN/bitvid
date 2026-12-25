@@ -543,7 +543,6 @@ export function createVideoSettingsMenuPanel({
   const normalizedIndex = Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0;
   const perms = {
     canEdit: capabilities?.canEdit === true,
-    canRevert: capabilities?.canRevert === true,
     canDelete: capabilities?.canDelete === true,
   };
 
@@ -558,18 +557,6 @@ export function createVideoSettingsMenuPanel({
       eventId: metadata.id,
     },
   });
-
-  if (perms.canRevert) {
-    appendMenuAction(doc, list, {
-      text: "Revert",
-      action: "revert",
-      variant: "critical",
-      dataset: {
-        index: String(normalizedIndex),
-        eventId: metadata.id,
-      },
-    });
-  }
 
   if (perms.canDelete) {
     appendMenuAction(doc, list, {

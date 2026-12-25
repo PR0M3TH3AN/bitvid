@@ -26,12 +26,16 @@
 
 ## Usage totals
 
-On bitvid.network, bitvid-beta.vercel.app and unstable.bitvid.network the
+On bitvid.network, beta.bitvid.network, bitvid-beta.vercel.app and
+unstable.bitvid.network a line above the public lists, or under the playing
+video, says once that bitvid counts, with **Turn off** and **OK**. Nothing is
+counted until it was in view for five seconds or was answered. It is remembered
+in this browser as `bitvid:usage-notice:shown`. Later the
 **Share anonymous usage totals** checkbox lives in **Profile → Safety**
 and **More → Docs**. Uncheck it to turn off BitPulse counts for this site
 in this browser. Preferences are separate on each site. BitPulse distinguishes
-release channels by the request origin. Global Privacy Control and Do Not
-Track also disable counting.
+release channels by the request origin. Under Global Privacy Control or Do Not
+Track nothing is counted, unless the visitor turns the checkbox on for that site.
 
 The public feeds and public player count 10 and 30 visible seconds at most once
 per surface per page load. The player must be playing. The request to BitPulse
