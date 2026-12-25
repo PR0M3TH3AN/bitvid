@@ -5,6 +5,7 @@
   const hosts = {
     "https://bitvid.network": ["bitvid", "feed", "player"],
     "https://bitvid-beta.vercel.app": ["bitvid", "feed", "player"],
+    "https://beta.bitvid.network": ["bitvid", "feed", "player"],
     "https://unstable.bitvid.network": ["bitvid", "feed", "player"],
   };
   // Daily counts this address may send: name -> [app, times a page, words, words].

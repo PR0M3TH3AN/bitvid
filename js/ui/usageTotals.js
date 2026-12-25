@@ -2,6 +2,15 @@
 import { FEATURE_USAGE_TOTALS, FEED_TYPES } from "../constants.js";
 import { isLockdownMode } from "../config.js";
 import { getCurrentVideo } from "../state/appState.js";
+import { createUsageNotice } from "./usageNotice.js";
+
+// The addresses the counting script knows as bitvid's own.
+export const COUNTING_ORIGINS = [
+  "https://bitvid.network",
+  "https://beta.bitvid.network",
+  "https://bitvid-beta.vercel.app",
+  "https://unstable.bitvid.network",
+];
 
 const feeds = new Map([
   [FEED_TYPES.RECENT, "recentInfoTrigger"],
@@ -44,7 +53,7 @@ export function publicSurface(doc, location, video) {
 if (
   typeof window !== "undefined" && FEATURE_USAGE_TOTALS && !isLockdownMode &&
   window === window.top &&
-  ["https://bitvid.network", "https://bitvid-beta.vercel.app", "https://unstable.bitvid.network"].includes(location.origin) &&
+  COUNTING_ORIGINS.includes(location.origin) &&
   !window.__bitvidTest__
 ) {
   await import("../../vendor/bitpulse-usage.js");
@@ -52,7 +61,15 @@ if (
   if (typeof window.BitPulseUsage?.bind === "function") startUsage(window.BitPulseUsage);
 }
 
-function startUsage(client) {
+export function startUsage(client) {
+  const surfaceNow = () => publicSurface(document, location, getCurrentVideo());
+  let counter;
+  const notice = createUsageNotice({
+    enabled: () => counter?.enabled() === true,
+    turnOff: () => counter?.setEnabled(false),
+    surface: surfaceNow,
+  });
+
   customElements.define("bitvid-usage-preference", class extends HTMLElement {
     connectedCallback() {
       if (!this.closest("#profilePaneSafety, #docsContent")) return;
@@ -64,13 +81,17 @@ function startUsage(client) {
       label.append(input, "Share anonymous usage totals");
       const description = document.createElement("p");
       description.className = "text-xs text-muted";
-      description.textContent = "Count public feed and player views after 10 and 30 visible seconds. This preference applies to this site in this browser. No account or video IDs are sent.";
+      description.textContent = "Count public feed and player views after 10 and 30 visible seconds. This preference applies to this site in this browser. No account or video IDs are sent. Only daily totals are saved, by BitPulse, our own counter. Cloudflare handles the connection, including your IP.";
       // Filled, shown and hidden by the script, when the browser asks sites not to count.
       const note = document.createElement("p");
       note.className = "text-xs text-muted";
       note.hidden = true;
       this.replaceChildren(label, description, note);
       this.unbind = client.bind(input, { app: "bitvid", note });
+      // After the script's own listener, which has saved the press by then.
+      input.addEventListener("change", () => {
+        if (input.checked) notice.toldBesideSwitch();
+      });
     }
 
     disconnectedCallback() {
@@ -79,10 +100,10 @@ function startUsage(client) {
   });
 
   let surface = "feed";
-  const counter = client.install({
+  counter = client.install({
     app: "bitvid",
     surface,
-    eligible: () => publicSurface(document, location, getCurrentVideo()) === surface,
+    eligible: () => notice.told() && surfaceNow() === surface,
   });
 
   // Switch eligibility with playback without adding anything to the player.

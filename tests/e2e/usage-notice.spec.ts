@@ -1,0 +1,131 @@
+import { test, expect } from "./helpers/instrumentedTest";
+import { finalizeEvent, getPublicKey } from "nostr-tools";
+
+// The line appears only at bitvid's own addresses, so the local build is served
+// under one of them here. Every other request, relays included, stays inside
+// the test, and the counting requests are caught.
+const ORIGIN = "https://beta.bitvid.network";
+const COLLECTOR = "https://collect.relay.bitblocks.network/";
+const TEST_SK = Uint8Array.from(Buffer.from("7b".repeat(32), "hex"));
+
+const videoEvent = finalizeEvent(
+  {
+    kind: 30078,
+    created_at: Math.floor(Date.now() / 1000) - 60,
+    tags: [
+      ["d", "usage-notice"],
+      ["t", "video"],
+      ["title", "A video in the list"],
+      ["s", "nostr:usage-notice"],
+      ["url", "https://media.example/video.mp4"],
+    ],
+    content: JSON.stringify({
+      version: 3,
+      title: "A video in the list",
+      videoRootId: "usage-notice",
+      mode: "live",
+      isPrivate: false,
+      deleted: false,
+      url: "https://media.example/video.mp4",
+    }),
+  },
+  TEST_SK,
+);
+const AUTHOR = getPublicKey(TEST_SK);
+
+function wantsVideo(filter: any) {
+  return (
+    filter?.kinds?.includes(30078) &&
+    (!filter.authors || filter.authors.includes(AUTHOR)) &&
+    (!filter.ids || filter.ids.includes(videoEvent.id)) &&
+    (!filter["#t"] || filter["#t"].includes("video")) &&
+    !filter["#d"]
+  );
+}
+
+async function openSite(page: any, baseURL: string) {
+  const sent: any[] = [];
+  await page.addInitScript(() => localStorage.setItem("hasSeenDisclaimer", "true"));
+  await page.routeWebSocket(/.*/, (socket: any) => {
+    socket.onMessage((message: any) => {
+      const [type, id, ...filters] = JSON.parse(String(message));
+      if (type !== "REQ") return;
+      if (filters.some(wantsVideo)) socket.send(JSON.stringify(["EVENT", id, videoEvent]));
+      socket.send(JSON.stringify(["EOSE", id]));
+    });
+  });
+  await page.route(/^https:\/\//, async (route: any) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.url().startsWith(COLLECTOR)) {
+      if (request.method() === "POST") sent.push(request.postDataJSON());
+      return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
+    }
+    if (url.origin === ORIGIN) {
+      const response = await route.fetch({ url: `${baseURL}${url.pathname}${url.search}` });
+      return route.fulfill({ response });
+    }
+    if (url.host === "media.example") {
+      return route.fulfill({
+        status: 200,
+        headers: { "access-control-allow-origin": "*", "content-type": "video/mp4" },
+        body: "",
+      });
+    }
+    // Libraries the pages load from elsewhere.
+    if (["script", "stylesheet", "font"].includes(request.resourceType())) return route.continue();
+    return route.abort();
+  });
+  await page.goto(`${ORIGIN}/`);
+  return sent;
+}
+
+test.use({ serviceWorkers: "block" });
+
+for (const [name, viewport] of [
+  ["phone", { width: 375, height: 812 }],
+  ["computer", { width: 1280, height: 720 }],
+] as const) {
+  test(`the line about counting is in sight once and covers nothing (${name})`, async ({
+    page,
+    baseURL,
+  }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const sent = await openSite(page, baseURL!);
+    const line = page.locator("#usageNotice");
+    await expect(line).toBeVisible({ timeout: 60_000 });
+    await expect(line).toBeInViewport({ ratio: 1 });
+    await testInfo.attach(`usage-notice-${name}`, {
+      body: await page.screenshot({ path: testInfo.outputPath(`usage-notice-${name}.png`) }),
+      contentType: "image/png",
+    });
+
+    const covered = await line.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return [...document.querySelectorAll("button, a, input, video, [data-testid='video-card']")]
+        .filter((other) => !element.contains(other) && !other.contains(element))
+        .filter((other) => {
+          const b = other.getBoundingClientRect();
+          return (
+            b.width > 0 && b.height > 0 && getComputedStyle(other).visibility === "visible" &&
+            b.left < box.right && b.right > box.left && b.top < box.bottom && b.bottom > box.top
+          );
+        })
+        .map((other) => other.id || other.outerHTML.slice(0, 80));
+    });
+    expect(covered).toEqual([]);
+    expect(sent).toEqual([]);
+
+    await line.getByRole("button", { name: "OK" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(line).toHaveCount(0);
+    await expect
+      .poll(() => sent, { timeout: 30_000 })
+      .toEqual([{ v: 1, app: "bitvid", surface: "feed", metric: "view" }]);
+
+    await page.reload();
+    await expect(page.locator('#videoList [data-testid="video-card"]').first()).toBeVisible({ timeout: 60_000 });
+    await page.waitForTimeout(2_000);
+    await expect(line).toHaveCount(0);
+  });
+}

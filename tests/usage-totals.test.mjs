@@ -127,8 +127,8 @@ function measure(origin, surface, optOut = false) {
   }
 }
 
-test("all three canonical sites send identical public milestones and honor site opt-out", () => {
-  for (const origin of ["https://bitvid.network", "https://bitvid-beta.vercel.app", "https://unstable.bitvid.network"]) {
+test("all four canonical addresses send identical public milestones and honor site opt-out", () => {
+  for (const origin of ["https://bitvid.network", "https://beta.bitvid.network", "https://bitvid-beta.vercel.app", "https://unstable.bitvid.network"]) {
     for (const surface of ["feed", "player"]) {
       assert.deepEqual(measure(origin, surface), ["view", "active30"].map((metric) => ({
         url: "https://collect.relay.bitblocks.network/v1/totals",
@@ -142,7 +142,7 @@ test("all three canonical sites send identical public milestones and honor site 
 });
 
 test("unknown previews and lookalikes cannot submit public counter requests", () => {
-  for (const origin of ["https://bitvid-preview.vercel.app", "https://unstable.bitvid.network.invalid", "http://bitvid.network"]) {
+  for (const origin of ["https://bitvid.netlify.app", "https://bitvid-preview.vercel.app", "https://unstable.bitvid.network.invalid", "http://bitvid.network"]) {
     assert.deepEqual(measure(origin, "feed"), []);
   }
 });
