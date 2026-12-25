@@ -316,7 +316,8 @@ export async function deleteStorageKeys(ctx, { keys = [], npub = "", pubkey = ""
 /**
  * List the object keys under a user's storage prefix (u/<npub>/). `ctx` is the
  * R2Service instance (resolveConnection / makeR2Client / makeS3Client /
- * listObjects). Unlock-gated; returns { ok, reason, keys }.
+ * listObjects). Unlock-gated; returns { ok, reason, keys, files }, where `files`
+ * also has the time each one was put there.
  */
 export async function listVideoStorageObjects(
   ctx,
@@ -328,12 +329,12 @@ export async function listVideoStorageObjects(
   }
   const { s3, bucket, resolvedNpub } = resolved;
   try {
-    const keys = await ctx.listObjects({
+    const files = await ctx.listObjects({
       s3,
       bucket,
       prefix: resolvedNpub ? `u/${resolvedNpub}/` : "",
     });
-    return { ok: true, keys };
+    return { ok: true, keys: files.map(({ key }) => key), files };
   } catch (err) {
     devLogger.warn("[R2Service] listVideoStorageObjects: list failed:", err);
     return { ok: false, reason: "list-error", keys: [] };

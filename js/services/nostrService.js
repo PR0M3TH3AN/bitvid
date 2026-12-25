@@ -18,6 +18,7 @@ import {
 } from "../directMessagesStore.js";
 import { writeMessages } from "../storage/dmDb.js";
 import { DmNotificationManager } from "./dmNotificationManager.js";
+import { listPages } from "../nostr/listPages.js";
 import { getDmDecryptWorkerQueueSize } from "../nostr/dmDecryptWorkerClient.js";
 import {
   getVideosMap as getStoredVideosMap,
@@ -1969,7 +1970,11 @@ export class NostrService {
         this.nostrClient.relays.map(async (url) => {
           try {
             this.log(`[nostrService] Querying relay: ${url}`);
-            const events = await this.nostrClient.pool.list([url], [filter]);
+            const events = await listPages(
+              (pageFilter) => this.nostrClient.pool.list([url], [pageFilter]),
+              filter,
+              { mostPages: options?.everyPage ? 40 : 1 },
+            );
             this.log(`[nostrService] Relay ${url} returned ${events.length} events.`);
             for (const evt of events) {
               if (evt && evt.id) {

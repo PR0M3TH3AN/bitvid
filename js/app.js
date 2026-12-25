@@ -58,7 +58,8 @@ import {
   registerWatchHistoryFeed,
 } from "./feedEngine/index.js";
 import watchHistoryService from "./watchHistoryService.js";
-import r2Service from "./services/r2Service.js";
+import { FILE_NOTES } from "./app/fileNotes.js";
+import { removeUnusedFiles } from "./services/sharedFiles.js";
 import storageService from "./services/storageService.js";
 import { storageSyncService } from "./services/storageSyncService.js";
 import { createWalletSyncService } from "./services/walletSyncService.js";
@@ -5091,10 +5092,13 @@ class Application {
     }
 
     this.deleteModal.setBusy(true, "Deleting…");
+    // The delete empties the page's own copy, so keep the file's address.
+    const { url, thumbnail } = targetVideo;
+    let deleteDetail = null;
     this.showStatus("Deleting. Please wait.", { showSpinner: true });
 
     try {
-      const deleteDetail = await this.nostrService.handleFullDeleteVideo({
+      deleteDetail = await this.nostrService.handleFullDeleteVideo({
         videoRootId: rootId,
         video: targetVideo,
         pubkey: this.pubkey,
@@ -5102,54 +5106,18 @@ class Application {
       });
 
       // #49 conservative delete semantics: only claim "deleted" when at least
-      // one relay ACKed something. Until then the video may still be up, so its
-      // file stays too: a second try takes both.
-      const isTaken = anyRelayAcceptedInSummaries(
-        [
-          ...(deleteDetail?.result?.reverts || []),
-          ...(deleteDetail?.result?.deletes || []),
-        ].map((entry) => entry?.summary),
-      );
-
-      // Best-effort: remove the underlying R2/S3 object(s) now that the note(s)
-      // are gone, so the file isn't left publicly downloadable. This never
-      // blocks the delete — failures are logged only.
-      let storageLockedRemnant = false;
-      try {
-        const cleanup = isTaken
-          ? await r2Service.deleteVideoStorage({ videos: [targetVideo], pubkey: this.pubkey })
-          : null;
-        if (cleanup?.deleted?.length) {
-          devLogger.log(
-            `[delete] Removed ${cleanup.deleted.length} storage object(s) for the deleted video.`
-          );
-        } else if (cleanup?.skipped) {
-          devLogger.log(`[delete] Storage cleanup skipped: ${cleanup.reason}.`);
-          // The note is gone but the hosted file is still publicly downloadable
-          // because storage is locked. Warn the user so they can unlock and
-          // delete again (or remove it from their bucket manually).
-          if (cleanup.reason === "storage-locked") {
-            storageLockedRemnant = true;
-          }
-        }
-      } catch (cleanupErr) {
-        devLogger.warn(
-          "[delete] Storage cleanup failed (note deletion still succeeded):",
-          cleanupErr
-        );
-      }
-
-      if (isTaken) {
+      // one relay ACKed something. An all-timeout run (tombstones + kind-5 sent
+      // but unconfirmed) must not read as a confirmed delete — the video may
+      // linger on relays until they catch up.
+      const deleteSummaries = [
+        ...(deleteDetail?.result?.reverts || []),
+        ...(deleteDetail?.result?.deletes || []),
+      ].map((entry) => entry?.summary);
+      if (anyRelayAcceptedInSummaries(deleteSummaries)) {
         this.showSuccess("All versions deleted successfully!");
       } else {
         this.showError(
           "No relay has confirmed the delete yet, so your video and its file are still up. Try again in a bit.",
-        );
-      }
-      if (storageLockedRemnant) {
-        this.showStatus(
-          "Heads up: the hosted file is still in your storage bucket because storage is locked. Unlock storage and delete again, or remove it from your bucket manually.",
-          { autoHideMs: 12000, showSpinner: false }
         );
       }
       this.deleteModal.close();
@@ -5157,11 +5125,24 @@ class Application {
     } catch (err) {
       devLogger.error("Failed to delete all versions:", err);
       this.showError("Failed to delete all versions. Please try again.");
+      return;
     } finally {
       if (this.deleteModal) {
         this.deleteModal.setBusy(false);
       }
       this.showStatus("");
+    }
+
+    const stays = await removeUnusedFiles({
+      isTaken: deleteDetail?.result?.confirmed === true,
+      client: this.nostrService.nostrClient,
+      pubkey: this.pubkey,
+      files: { url, thumbnail },
+      deleted: deleteDetail,
+    });
+    const fileNote = FILE_NOTES[stays];
+    if (fileNote) {
+      this.showStatus(fileNote, { autoHideMs: 12000, showSpinner: false });
     }
   }
 

@@ -646,6 +646,26 @@ for (const _ of [0]) {
     });
   });
 
+  test('on a phone the menu stays where it is when signing in finishes', async () => {
+    const controller = createController();
+    await controller.load();
+    applyDesignSystemAttributes(document);
+    const view = () => document.querySelector('[data-profile-layout]').dataset.mobileView;
+
+    await controller.show('account');
+    assert.equal(view(), 'menu');
+    await controller.handleAuthLogin({ pubkey: defaultActorHex });
+    await waitForAnimationFrame(window, 2);
+    assert.equal(view(), 'menu');
+
+    // Somebody who has opened a page stays on it.
+    controller.selectPane('relays');
+    await controller.handleAuthLogin({ pubkey: defaultActorHex });
+    await waitForAnimationFrame(window, 2);
+    assert.equal(view(), 'pane');
+    controller.hide({ silent: true });
+  });
+
   test('wallet URI input masks persisted values and restores on focus', async (t) => {
     const controller = createController();
     await controller.load();

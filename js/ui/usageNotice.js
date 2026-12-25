@@ -90,7 +90,7 @@ export function createUsageNotice({ enabled, turnOff, surface, listOpen }) {
 
   function build() {
     const element = document.createElement("aside");
-    element.className = "mb-4 flex flex-wrap items-center gap-3 text-sm text-muted";
+    element.className = "mb-4 flex flex-wrap items-center gap-3 text-min-14 text-text";
     element.dataset.usageNotice = "";
     element.setAttribute("aria-label", "Usage totals");
     const text = document.createElement("p");

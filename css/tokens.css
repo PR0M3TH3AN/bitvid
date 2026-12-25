@@ -81,6 +81,7 @@
   --blur-thumbnail-blur: 18px;
   --modal-nav-backdrop-blur: 6px;
   --popularity-modal-max-width: 28rem;
+  --question-max-width: 28rem;
   --popularity-modal-chart-height: 130px;
 
   --app-header-centerline-offset: calc(
@@ -441,6 +442,9 @@
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-base: 1rem;
+  /* The page's own rem is smaller than 16px. These two never go below their size. */
+  --font-size-min-14: max(0.875rem, 14px);
+  --font-size-min-16: max(1rem, 16px);
   --font-size-lg: 1.125rem;
   --font-size-xl: 1.5rem;
   --font-size-2xl: 2rem;

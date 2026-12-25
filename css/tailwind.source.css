@@ -1587,6 +1587,26 @@
     }
   }
 
+  /* A yes-or-no question is a box only as tall as its text, on a phone too. */
+  .bv-modal.modal-question {
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-lg);
+  }
+
+  .modal-question > .modal-sheet {
+    inline-size: 100%;
+    block-size: auto;
+    min-block-size: 0;
+    max-width: var(--question-max-width);
+    max-height: calc(100vh - 2 * var(--space-lg));
+    max-height: calc(100dvh - 2 * var(--space-lg));
+    padding: 0;
+    border: 1px solid var(--color-border-translucent);
+    border-radius: var(--radius-modal-xl);
+    overflow: auto;
+  }
+
   .modal-header {
     @apply flex items-start justify-between gap-md px-8 pb-4 pt-7;
     background: transparent;
