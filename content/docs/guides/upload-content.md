@@ -41,7 +41,7 @@ When publishing a video, you can configure the following:
 
 - **Enable Comments:** Toggle to allow or disable comments on your video.
 - **NSFW:** Mark content as "Not Safe For Work" (e.g., artistic nudity, sensitive topics).
-- **For Kids:** Mark content as specifically made for children.
+- **For Kids:** Mark content as specifically made for children. The For Kids page shows only creators bitvid has approved; everywhere else your video appears as usual.
 
 ### Advanced Options (NIP-71)
 

@@ -25,7 +25,7 @@ class KidsView {
     if (infoTrigger) {
       attachFeedInfoPopover(
         infoTrigger,
-        "Kid-friendly videos filtered for younger audiences."
+        "Videos marked for kids, from creators bitvid has approved."
       );
     }
   }
@@ -102,7 +102,7 @@ class KidsView {
 
     const copy = this.document.createElement("p");
     copy.className = "mt-2 text-sm text-muted";
-    copy.textContent = "Check back soon for new kid-friendly videos.";
+    copy.textContent = "Only creators bitvid has approved are shown here. Check back soon.";
 
     card.appendChild(title);
     card.appendChild(copy);
