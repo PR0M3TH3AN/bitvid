@@ -44,6 +44,17 @@ import {
   computeIncrementalSinceWithOverlap,
   selectNewestListEvent,
 } from "./nostr/listEventOrdering.js";
+import { nextReplaceableCreatedAt } from "./nostr/replaceableCreatedAt.js";
+import { getApplication } from "./applicationContext.js";
+import { OwnList, LIST_NOT_SAVED } from "./ownList.js";
+import { askAboutEarlierList } from "./ui/firstListQuestion.js";
+import {
+  looksEncrypted,
+  otherMutesInTags,
+  otherMutesInText,
+  loadUnsaved,
+  storeUnsaved,
+} from "./userBlocksKept.js";
 
 export const USER_BLOCK_EVENTS = Object.freeze({
   CHANGE: "change",
@@ -295,11 +306,6 @@ function sanitizeMuteTags(values, ownerPubkey, options = {}) {
   }
 
   return sanitized;
-}
-
-function serializeBlockListTagMatrix(values, ownerPubkey, options = {}) {
-  const tags = sanitizeMuteTags(values, ownerPubkey, options);
-  return JSON.stringify(tags);
 }
 
 function extractPubkeysFromTags(tags, ownerPubkey = null, options = {}) {
@@ -671,6 +677,24 @@ class UserBlockListManager {
     this.blockedPubkeys = new Set();
     this._privateBlocks = new Set();
     this._publicMutes = new Set();
+    this.ownList = new OwnList({
+      name: "blocks",
+      filters: (pubkey) => [
+        { kinds: [KIND_MUTE_LIST], authors: [pubkey] },
+        { kinds: [30002], authors: [pubkey], "#d": [BLOCK_LIST_IDENTIFIER] },
+      ],
+      matches: isUserBlockListEvent,
+    });
+    // The newest events read so far, so that an older one that comes in later
+    // (another relay, a slower read) never takes their place.
+    this._readStandard = null;
+    this._readLegacy = null;
+    // Muted words, topics and threads from other apps. bitvid doesn't use them,
+    // but the list is shared, so they go back in with every save.
+    this._otherPublicMutes = [];
+    this._otherPrivateMutes = [];
+    // Blocked here, but not saved to the relays yet.
+    this._unsaved = { block: new Set(), mute: new Set() };
     this.activePubkey = null;
     this.blockEventId = null;
     this.blockEventCreatedAt = null;
@@ -698,6 +722,7 @@ class UserBlockListManager {
 
   reset() {
     this.stopBlockListSubscription();
+    this._forgetRead();
     this.blockedPubkeys.clear();
     this._privateBlocks.clear();
     this._publicMutes.clear();
@@ -714,6 +739,16 @@ class UserBlockListManager {
     this.decryptRetryAttempt = 0;
     this.loadPromise = null;
     this.loadingPubkey = null;
+  }
+
+  /** What was read belongs to one person; never carry it over to another. */
+  _forgetRead() {
+    this.ownList.forget();
+    this._readStandard = null;
+    this._readLegacy = null;
+    this._otherPublicMutes = [];
+    this._otherPrivateMutes = [];
+    this._unsaved = { block: new Set(), mute: new Set() };
   }
 
   stopBlockListSubscription() {
@@ -900,6 +935,9 @@ class UserBlockListManager {
 
   async loadBlocksInternal(userPubkey, options = {}) {
     const normalized = normalizeHex(userPubkey);
+    if (this.activePubkey !== normalized) {
+      this._forgetRead();
+    }
     this.activePubkey = normalized;
 
     if (!normalized) {
@@ -991,7 +1029,22 @@ class UserBlockListManager {
       });
     }
 
+    const keptHere = loadUnsaved(normalized);
+    keptHere.block.forEach((key) => this._unsaved.block.add(key));
+    keptHere.mute.forEach((key) => this._unsaved.mute.add(key));
+    if (this._addUnsaved(this._privateBlocks, this._publicMutes)) {
+      this.blockedPubkeys = new Set([...this._privateBlocks, ...this._publicMutes]);
+      this.emitter.emit(USER_BLOCK_EVENTS.CHANGE, {
+        action: "sync",
+        blockedPubkeys: Array.from(this.blockedPubkeys),
+        source: "local",
+      });
+    }
+
     const applySets = (privateSet, publicSet, meta = {}) => {
+      this._addUnsaved(privateSet, publicSet);
+      options?.keep?.blocked.forEach((key) => privateSet.add(key));
+      options?.keep?.muted.forEach((key) => publicSet.add(key));
       this._privateBlocks = privateSet;
       this._publicMutes = publicSet;
       this.blockedPubkeys = new Set([...privateSet, ...publicSet]);
@@ -1284,11 +1337,13 @@ class UserBlockListManager {
         // Separate by logic (Block vs Mute)
         // Legacy Block: Kind 10000 with d=user-blocks OR Kind 30002
         const legacyBlockEvents = validEvents
-          .filter((e) => isTaggedBlockListEvent(e) || e.kind === 30002);
+          .filter((e) => isTaggedBlockListEvent(e) || e.kind === 30002)
+          .concat(this._readLegacy || []);
 
         // Standard Mute: Kind 10000 WITHOUT d=user-blocks
         const standardMuteEvents = validEvents
-          .filter((e) => e.kind === KIND_MUTE_LIST && !isTaggedBlockListEvent(e));
+          .filter((e) => e.kind === KIND_MUTE_LIST && !isTaggedBlockListEvent(e))
+          .concat(this._readStandard || []);
 
         const newestLegacy = selectNewestListEvent(legacyBlockEvents, {
           preferredKinds: [KIND_MUTE_LIST, 30002],
@@ -1347,6 +1402,7 @@ class UserBlockListManager {
             !isLegacyBlockFormat &&
             looksLikeJsonPayload(trimmedContent)
           ) {
+            meta.text = trimmedContent;
             return parseBlockListPlaintext(trimmedContent, normalized, {
               limit: MAX_BLOCKLIST_ENTRIES,
             });
@@ -1364,6 +1420,7 @@ class UserBlockListManager {
               // NIP-51 allows descriptive plaintext in content for standard
               // mute lists. If decryptors are unavailable and encryption was
               // not explicitly indicated, keep public tags and continue.
+              meta.unread = looksEncrypted(trimmedContent);
               return [];
             }
             if (permissionError) {
@@ -1465,8 +1522,10 @@ class UserBlockListManager {
           }
 
           if (!decryptedText) {
+            meta.unread = looksEncrypted(trimmedContent);
             return [];
           }
+          meta.text = decryptedText;
 
           return parseBlockListPlaintext(decryptedText, normalized, {
             limit: MAX_BLOCKLIST_ENTRIES,
@@ -1536,6 +1595,7 @@ class UserBlockListManager {
         }
 
         if (decryptionError) {
+          this.ownList.doubt();
           if (decryptionError.code === "user-blocklist-permission-required") {
             const signerStatus =
               decryptionError.signerStatus || resolveSignerStatus();
@@ -1640,6 +1700,16 @@ class UserBlockListManager {
             ? "empty-events"
             : "applied-merge";
 
+        this._readStandard = newestStandard;
+        this._readLegacy = newestLegacy;
+        this._otherPublicMutes = otherMutesInTags(newestStandard?.tags);
+        this._otherPrivateMutes = otherMutesInText(decryptMeta.standard.text);
+        if (decryptMeta.standard.unread || decryptMeta.legacy.unread) {
+          this.ownList.doubt();
+        } else if (source !== "fast-standard") {
+          // The first read asks three relays only; another may hold a newer one.
+          this.ownList.confirm(normalized);
+        }
         applySets(nextPrivateBlocks, nextPublicMutes, {
           source,
           reason: effectiveReason,
@@ -1659,6 +1729,11 @@ class UserBlockListManager {
            });
         }
       };
+
+      if (Array.isArray(options?.events)) {
+        await applyEvents(options.events, { source: "every-relay" });
+        return;
+      }
 
       // Anchor the fetch to the service's current state to prevent desync.
       // If we have cached data, we ask for updates since that timestamp.
@@ -1757,6 +1832,9 @@ class UserBlockListManager {
             // Re-apply merged results to catch any legacy blocks
             await applyEvents(combined, { source: "incremental-merge" });
           }
+          if (this.activePubkey === normalized) {
+            await this._finishLater(normalized);
+          }
         })
         .catch((legacyError) => {
           devLogger.warn("[UserBlockList] Legacy fetch failed:", legacyError);
@@ -1834,6 +1912,76 @@ class UserBlockListManager {
     return this.modifyList("unmute", targetPubkey, userPubkey);
   }
 
+  _addUnsaved(privateSet, publicSet) {
+    this._unsaved.block.forEach((key) => privateSet.add(key));
+    this._unsaved.mute.forEach((key) => publicSet.add(key));
+    return this._unsaved.block.size + this._unsaved.mute.size > 0;
+  }
+
+  /** Before a change is saved: make sure it goes on top of the real list. */
+  _settleList(actorHex, question = null) {
+    return this.ownList.settle(actorHex, {
+      hasCopy: () => Boolean(this._readStandard || this._readLegacy),
+      read: async (events) => {
+        await this.loadPromise?.catch(() => null);
+        await this.loadBlocks(actorHex, { events });
+        return this.ownList.settledFor === actorHex;
+      },
+      question,
+    });
+  }
+
+  /**
+   * After a load: add an older list that turned up since "No, start now", and
+   * save what was only blocked on this device so far. Never asks anything.
+   */
+  async _finishLater(actorHex) {
+    if (isSessionActor(nostrClient)) {
+      return;
+    }
+    const olderList = {
+      knownId: () => this._readStandard?.id,
+      add: async (events) => {
+        const keep = {
+          blocked: new Set(this._privateBlocks),
+          muted: new Set(this._publicMutes),
+        };
+        const words = [this._otherPublicMutes, this._otherPrivateMutes];
+        const newest = this._readStandard;
+        this._readStandard = null;
+        this.ownList.settledFor = null;
+        await this.loadBlocks(actorHex, { events, keep });
+        const wasRead = this.ownList.settledFor === actorHex;
+        this._otherPublicMutes = otherMutesInTags([...words[0], ...this._otherPublicMutes]);
+        this._otherPrivateMutes = otherMutesInTags([...words[1], ...this._otherPrivateMutes]);
+        if (newest) {
+          this._readStandard = newest;
+          this.blockEventId = newest.id;
+          this.blockEventCreatedAt = Math.max(
+            newest.created_at,
+            this.blockEventCreatedAt || 0,
+          );
+        }
+        this.ownList.confirm(actorHex);
+        return wasRead;
+      },
+      save: () => this.publishBlockList(actorHex),
+    };
+    if (this.ownList.settledFor === actorHex) {
+      await this.ownList.joinOlder(actorHex, olderList);
+    }
+
+    if (this._unsaved.block.size + this._unsaved.mute.size === 0) {
+      return;
+    }
+    try {
+      await this._settleList(actorHex);
+      await this.publishBlockList(actorHex);
+    } catch (error) {
+      devLogger.warn("[UserBlockList] Still only blocked on this device.", error);
+    }
+  }
+
   async modifyList(action, targetPubkey, userPubkey) {
     const actorHex = normalizeHex(userPubkey);
     if (!actorHex) {
@@ -1855,38 +2003,49 @@ class UserBlockListManager {
 
     await this.ensureLoaded(actorHex);
 
-    const snapshotPrivate = new Set(this._privateBlocks);
-    const snapshotPublic = new Set(this._publicMutes);
-    const snapshotUnion = new Set(this.blockedPubkeys);
-
-    let changed = false;
-
-    if (action === "block") {
-      if (this._privateBlocks.has(targetHex)) {
-        return { ok: true, already: true };
+    const adding = action === "block" || action === "mute";
+    const change = () => {
+      if (action === "block") {
+        this._privateBlocks.add(targetHex);
+      } else if (action === "mute") {
+        this._publicMutes.add(targetHex);
+      } else {
+        this._publicMutes.delete(targetHex);
+        this._unsaved.mute.delete(targetHex);
+        if (action === "unblock") {
+          this._privateBlocks.delete(targetHex);
+          this._unsaved.block.delete(targetHex);
+        }
       }
-      this._privateBlocks.add(targetHex);
-      changed = true;
-    } else if (action === "unblock") {
-      const inPrivate = this._privateBlocks.delete(targetHex);
-      const inPublic = this._publicMutes.delete(targetHex);
-      changed = inPrivate || inPublic;
-    } else if (action === "mute") {
-      if (this._publicMutes.has(targetHex)) {
-        return { ok: true, already: true };
-      }
-      this._publicMutes.add(targetHex);
-      changed = true;
-    } else if (action === "unmute") {
-      const inPublic = this._publicMutes.delete(targetHex);
-      changed = inPublic;
-    }
+      this.blockedPubkeys = new Set([...this._privateBlocks, ...this._publicMutes]);
+    };
+    const place = () => ({
+      blocked: this._privateBlocks.has(targetHex),
+      muted: this._publicMutes.has(targetHex),
+    });
+    const announce = () =>
+      this.emitter.emit(USER_BLOCK_EVENTS.CHANGE, {
+        action,
+        targetPubkey: targetHex,
+        actorPubkey: actorHex,
+      });
 
-    if (!changed) {
+    let before = place();
+    const already = {
+      block: before.blocked,
+      mute: before.muted,
+      unmute: !before.muted,
+      unblock: !before.blocked && !before.muted,
+    };
+    if (already[action] !== false) {
       return { ok: true, already: true };
     }
 
-    this.blockedPubkeys = new Set([...this._privateBlocks, ...this._publicMutes]);
+    const unsavedBefore = {
+      block: new Set(this._unsaved.block),
+      mute: new Set(this._unsaved.mute),
+    };
+    change();
 
     const loggedInPubkey = normalizeHex(nostrClient?.pubkey);
     const sessionPubkey = normalizeHex(nostrClient?.sessionActor?.pubkey);
@@ -1895,26 +2054,51 @@ class UserBlockListManager {
 
     if (isSessionActor) {
       this._saveLocal(actorHex);
-      this.emitter.emit(USER_BLOCK_EVENTS.CHANGE, {
-        action,
-        targetPubkey: targetHex,
-        actorPubkey: actorHex,
-      });
+      announce();
+      return { ok: true };
+    }
+
+    const wasOnlyHere =
+      !adding &&
+      (unsavedBefore.block.has(targetHex) || unsavedBefore.mute.has(targetHex));
+    if (wasOnlyHere && this.ownList.settledFor !== actorHex) {
+      storeUnsaved(actorHex, this._unsaved);
+      announce();
       return { ok: true };
     }
 
     try {
+      if (adding && this.ownList.settledFor !== actorHex) {
+        // Hidden at once; asking the relays can take a while.
+        this._unsaved[action].add(targetHex);
+        storeUnsaved(actorHex, this._unsaved);
+        announce();
+      }
+      await this._settleList(actorHex, () => askAboutEarlierList("blocks"));
+      const now = place();
+      before = adding ? before : now;
+      change();
       await this.publishBlockList(actorHex);
-      this.emitter.emit(USER_BLOCK_EVENTS.CHANGE, {
-        action,
-        targetPubkey: targetHex,
-        actorPubkey: actorHex,
-      });
+      announce();
       return { ok: true };
     } catch (err) {
-      this._privateBlocks = snapshotPrivate;
-      this._publicMutes = snapshotPublic;
-      this.blockedPubkeys = snapshotUnion;
+      if (this.activePubkey !== actorHex) {
+        throw err;
+      }
+      if (adding && err?.code === LIST_NOT_SAVED) {
+        this._unsaved[action].add(targetHex);
+        storeUnsaved(actorHex, this._unsaved);
+        getApplication()?.showError?.(
+          "Blocked on this device. bitvid saves it to your relays later.",
+        );
+        return { ok: true, onDevice: true };
+      }
+      this._unsaved = unsavedBefore;
+      storeUnsaved(actorHex, this._unsaved);
+      this._privateBlocks[before.blocked ? "add" : "delete"](targetHex);
+      this._publicMutes[before.muted ? "add" : "delete"](targetHex);
+      this.blockedPubkeys = new Set([...this._privateBlocks, ...this._publicMutes]);
+      announce();
       throw err;
     }
   }
@@ -1978,9 +2162,11 @@ class UserBlockListManager {
     // Encrypt private blocks
     const privateBlockArray = Array.from(this._privateBlocks);
     const sanitizedPrivateTags = sanitizeMuteTags(privateBlockArray, normalized);
-    const plaintext = serializeBlockListTagMatrix(sanitizedPrivateTags, normalized, {
-      logDiscarded: false,
-    });
+    const plaintext = JSON.stringify([
+      ...sanitizedPrivateTags,
+      ...this._otherPrivateMutes,
+    ]);
+    const unsavedNow = [...this._unsaved.block, ...this._unsaved.mute];
 
     const encryptors = [];
     const registerEncryptor = (scheme, handler) => {
@@ -2004,8 +2190,8 @@ class UserBlockListManager {
     const seenSchemes = new Set();
     const encryptionErrors = [];
 
-    // Only attempt encryption if we have private blocks
-    if (privateBlockArray.length > 0) {
+    // Only attempt encryption if we have something private
+    if (privateBlockArray.length + this._otherPrivateMutes.length > 0) {
       if (!encryptors.length) {
         const err = new Error(
           "An encryption-capable signer is required to update private blocks."
@@ -2055,9 +2241,10 @@ class UserBlockListManager {
 
     const event = buildMuteListEvent({
       pubkey: normalized,
-      created_at: Math.floor(Date.now() / 1000),
+      created_at: nextReplaceableCreatedAt(this.blockEventCreatedAt),
       content: cipherText,
       pTags,
+      additionalTags: this._otherPublicMutes,
       encrypted: !!encryptionTagValue,
       encryptionTag: encryptionTagValue,
     });
@@ -2066,7 +2253,7 @@ class UserBlockListManager {
 
     const publishResults = await publishEventToRelays(
       nostrClient.pool,
-      nostrClient.relays,
+      this.ownList.targets(normalized, nostrClient.relays),
       signedEvent
     );
 
@@ -2103,6 +2290,14 @@ class UserBlockListManager {
       ? signedEvent.created_at
       : event.created_at;
     this.lastPublishedCreatedAt = this.blockEventCreatedAt;
+    this._readStandard = signedEvent;
+    this._readLegacy = null;
+    this.ownList.confirm(normalized);
+    unsavedNow.forEach((key) => {
+      this._unsaved.block.delete(key);
+      this._unsaved.mute.delete(key);
+    });
+    storeUnsaved(normalized, this._unsaved);
     onStatus?.({ status: "published", event: signedEvent });
 
     try {

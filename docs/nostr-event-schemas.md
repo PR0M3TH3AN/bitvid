@@ -313,6 +313,21 @@ bitvid now uses the standard NIP-51 Mute List (kind 10000 without a `d` tag) to 
 
 The legacy `d=user-blocks` list is still read for backward compatibility but is no longer updated. New updates merge both legacy and standard lists into the standard Kind 10000 event.
 
+Other apps keep muted words, topics and threads in the same event. bitvid doesn't use them, but puts them back with every save, public ones as tags and private ones in the encrypted content.
+
+### Before a person's own list is saved
+
+Subscriptions, blocks and topics are replaceable events: a save replaces the whole list. `js/ownList.js` holds the rule for all three, before the first save in a session:
+
+1. Every relay of the person is asked (`js/nostr/askEveryRelay.js`). Only a relay's own end of list counts as an answer. If the relays name others in the person's relay list, those are asked too.
+2. If a list turns up, it is read first and the change goes on top. If it can't be read, nothing is saved.
+3. If every relay answered and there is none, this is the first list, and it is saved.
+4. If some stayed silent and there is none, the relays that answered are asked for anything at all by this account. When at least two answer and hold nothing, apart from what this visit sent, the account is new and its list is started.
+5. Otherwise bitvid asks whether there was one before ("Yes, try again" / "No, start now"). For topics it doesn't ask; the change isn't saved.
+6. When a list was started with 4 or 5, the silent relays aren't written to until they have answered. If one of them holds an older list, both are put together.
+
+An account blocked while the relays can't tell is hidden on the device at once and saved later.
+
 ### Operator checklist
 
 Operators should monitor the rollout as follows:
