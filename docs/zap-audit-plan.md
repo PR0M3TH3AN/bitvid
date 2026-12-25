@@ -13,7 +13,7 @@ Pre-launch priority #3. The zap flow feels clunky and errors on send.
   `buildZapRequest` (kind 9734, comment in `content`) → `lnurl.requestInvoice`
   (`nostr=` zapRequest + optional `comment=` param) → `wallet.sendPayment` (NWC,
   `nwcClient.js`) → `zapReceiptValidator` (kind 9735).
-- **Fee split**: `PLATFORM_FEE_PERCENT` (instance-config, currently 30) →
+- **Fee split**: `PLATFORM_FEE_PERCENT` (instance-config, currently 8) →
   `platformShare = floor(amount*fee/100)`, `creatorShare = amount - platformShare`;
   platform address via `platformAddress.js` / `PLATFORM_LUD16_OVERRIDE`.
 
@@ -94,7 +94,7 @@ Pre-launch priority #3. The zap flow feels clunky and errors on send.
   holistic `resetZapForm`. Unified to `resetZapForm({amount:"",comment:""})` so amount +
   comment reset consistently after a send. (`js/ui/zapController.js`)
 - **Fee-fallback is no-bypass (verified).** `resolvePlatformFeePercent` falls back to
-  the configured `PLATFORM_FEE_PERCENT` (30) on an unparseable override — a junk override
+  the configured `PLATFORM_FEE_PERCENT` (8) on an unparseable override — a junk override
   can't silently disable the fee. (Stale test that expected 0 corrected.)
 - **3a popover** — FIXED separately (see TODO 3a); the in-modal zap dialog now portals
   to `#uiOverlay` so it positions `bottom-end` under the button.
