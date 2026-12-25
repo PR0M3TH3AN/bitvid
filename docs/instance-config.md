@@ -120,6 +120,14 @@ can be injected at build time.
 
 ### Moderation + admin messaging
 
+- **Accounts and file hosts that are never shown** (`js/neverShown.js`)
+  - **What it does:** Notes by these accounts, and videos whose file or picture
+    lies on one of these hosts, are dropped as they arrive from a relay. The site's
+    lists and a visitor's settings don't change that.
+  - **How to add one:** The SHA-256 hash, in hex, of the account's lower-case hex
+    key or of the lower-case host name. A host covers its subdomains.
+
+
 - **`ADMIN_DM_IMAGE_URL`**
   - **What it does:** Image URL embedded in automated moderation DMs.
   - **Why change it:** Customize the visual header or point to your own hosted

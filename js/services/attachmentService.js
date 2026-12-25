@@ -1,5 +1,6 @@
 import { bytesToHex, sha256 } from "../../vendor/crypto-helpers.bundle.min.js";
 import { devLogger, userLogger } from "../utils/logger.js";
+import { isNeverShownAddress } from "../neverShown.js";
 
 const ATTACHMENT_CACHE_LIMIT = 20;
 const AES_GCM_IV_BYTES = 12;
@@ -281,6 +282,9 @@ export async function downloadAttachment({
 } = {}) {
   if (!url) {
     throw new Error("Attachment URL missing.");
+  }
+  if (isNeverShownAddress(url)) {
+    throw new Error("Attachment isn't available.");
   }
 
   const cached = expectedHash ? getCacheEntry(expectedHash) : null;

@@ -5,6 +5,7 @@
 
 import { NIP71_KINDS } from "./nostr/nip71IngestAdapter.js";
 import { readVideoEvent } from "./nostr/readVideoEvent.js";
+import { isNeverShownVideo } from "./neverShown.js";
 
 // Two filters for one author: native video notes (kind 30078, tagged "video")
 // and their NIP-71 videos (kinds 21/22/34235/34236).
@@ -80,7 +81,9 @@ export function loadCachedChannelVideos(pubkey) {
   const pk = normPubkey(pubkey);
   if (!pk) return [];
   const entry = readChannelCacheMap()[pk];
-  return entry && Array.isArray(entry.videos) ? entry.videos : [];
+  return entry && Array.isArray(entry.videos)
+    ? entry.videos.filter((video) => !isNeverShownVideo(video))
+    : [];
 }
 
 export function saveCachedChannelVideos(pubkey, videos) {

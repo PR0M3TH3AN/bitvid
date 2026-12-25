@@ -14,6 +14,12 @@ import {
   detachHls,
   isHlsUrl,
 } from "../services/hlsPlayback.js";
+import {
+  NOT_AVAILABLE_MESSAGE,
+  isNeverShownAddress,
+  isNeverShownVideo,
+  wasNeverShown,
+} from "../neverShown.js";
 import { isAdultHeldBack } from "./heldBackVideo.js";
 
 const NOT_LOADED_MESSAGE = "This video couldn't be loaded. Try again.";
@@ -634,6 +640,10 @@ export function createPlaybackCoordinator(deps) {
      * and falls back to WebTorrent when needed.
      */
     async playVideoWithFallback(options = {}) {
+      if (isNeverShownAddress([options?.url, options?.magnet])) {
+        this.showError(NOT_AVAILABLE_MESSAGE);
+        return { source: null, error: new Error("not available") };
+      }
       const playbackStrategyService = this.playbackStrategyService;
       if (!playbackStrategyService) {
         this.showError("Playback strategy service is not available.");
@@ -773,6 +783,10 @@ export function createPlaybackCoordinator(deps) {
       }
       // The lookup returns nothing for a video it holds back, so ask what is known.
       const known = video || nostrClient?.allEvents?.get(eventId) || null;
+      if (wasNeverShown(eventId) || isNeverShownVideo(known)) {
+        this.showError(NOT_AVAILABLE_MESSAGE);
+        return;
+      }
       if (isAdultHeldBack(known, { viewerPubkey: nostrClient?.pubkey })) {
         this.showError(NOT_ALLOWED_MESSAGE);
         return;

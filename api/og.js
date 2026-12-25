@@ -33,6 +33,7 @@ import {
 import { DEFAULT_WHITELIST_MODE_ENABLED } from "../config/instance-config.js";
 import { DEFAULT_RELAY_URLS } from "../js/nostr/toolkit.js";
 import { ADMIN_LIST_IDENTIFIERS } from "../js/nostrEventSchemas.js";
+import { isNeverShownEvent } from "../js/neverShown.js";
 
 useWebSocketImplementation(WebSocket);
 
@@ -232,6 +233,11 @@ export default async function handler(req, res) {
           blacklist,
         };
       }
+    }
+
+    if (isNeverShownEvent(videoEvent)) {
+      renderFallback("not-available");
+      return;
     }
 
     const video = parseVideoEvent(videoEvent);
