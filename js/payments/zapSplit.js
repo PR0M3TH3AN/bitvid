@@ -20,6 +20,7 @@ import {
   parsePercentValue,
   resolvePlatformFeePercent,
 } from "./platformFee.js";
+import { PLATFORM_SHARE_HELD_MESSAGE, isFailedReceipt } from "./zapSplitRules.js";
 import { HEX64_REGEX } from "../utils/hex.js";
 import { buildVideoAddressPointer } from "../utils/videoPointer.js";
 
@@ -587,17 +588,32 @@ export async function splitAndZap(
   }
 
   if (platformShare > 0) {
-    receipts.push(
-      await processShare({
+    // bitvid is only paid once the creator has been. Without this a failed
+    // creator payment still sent the platform its share, so the whole of what
+    // left the tipper's wallet went to bitvid.
+    if (receipts.some(isFailedReceipt)) {
+      receipts.push({
         recipientType: "platform",
         address: platformAddress,
-        amountSats: platformShare,
-        comment: note,
-        videoEvent,
-        wallet,
-        deps,
-      })
-    );
+        amount: platformShare,
+        payment: null,
+        zapRequest: null,
+        status: "error",
+        error: new Error(PLATFORM_SHARE_HELD_MESSAGE),
+      });
+    } else {
+      receipts.push(
+        await processShare({
+          recipientType: "platform",
+          address: platformAddress,
+          amountSats: platformShare,
+          comment: note,
+          videoEvent,
+          wallet,
+          deps,
+        })
+      );
+    }
   }
 
   return {

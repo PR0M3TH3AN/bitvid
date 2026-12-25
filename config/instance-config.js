@@ -179,17 +179,17 @@ export const MAX_WALLET_DEFAULT_ZAP = 100000000;
  * you want to keep a fractional cut—e.g., `2.5` represents a 2.5% fee. The
  * default of `0` disables the fee so creators receive the full payment.
  */
-export const PLATFORM_FEE_PERCENT = 30;
+export const PLATFORM_FEE_PERCENT = 8;
 
 /**
- * Lightning address to fall back to when authors omit their own `lud16`.
+ * Lightning address that receives the platform's own share of a tip.
  *
- * Supply a string like `"tips@example.com"` to force a deployment-wide
- * fallback Lightning address. When `PLATFORM_FEE_PERCENT` is greater than 0,
- * this override also acts as the Lightning target for the platform’s split.
- * Leave the value as `null` to respect the creator’s metadata and rely on the
- * Super Admin profile publishing a `lud16` so bitvid still knows where to route
- * fees when they are enabled.
+ * Supply a string like `"tips@example.com"`, or leave the value as `null` to
+ * use the `lud16` on the Super Admin profile. Only the share set by
+ * `PLATFORM_FEE_PERCENT` is sent here.
+ *
+ * This is never a stand-in for a creator's address. When a creator has not
+ * published one, the tip is refused and nothing is paid.
  */
 // coinos: Nostr-native, publishes NIP-57 zap receipts, reliable routing,
 // 1-sat minimum. Replaced adammalin@strike.me, whose LNURL was flaky and never

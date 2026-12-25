@@ -596,7 +596,7 @@ export class ZapController {
     }
     const message = typeof text === "string" ? text : "";
     this.modalZapSplitSummary.textContent =
-      message || "Enter an amount to view the split.";
+      message || "Enter an amount to see who gets what.";
   }
 
   setZapStatus(message, tone = "neutral") {

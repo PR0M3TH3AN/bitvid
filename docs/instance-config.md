@@ -114,7 +114,7 @@ can be injected at build time.
     hide it.
 
 - **`TIP_JAR_URL`**
-  - **What it does:** Destination for the sidebar “Tip Jar” link.
+  - **What it does:** Destination for the sidebar “Tip bitvid” link.
   - **Why change it:** Surface a Lightning tipping page, or set to `null`/empty
     to remove the link.
 
@@ -186,11 +186,11 @@ can be injected at build time.
     platform operations.
 
 - **`PLATFORM_LUD16_OVERRIDE`**
-  - **What it does:** Lightning address used when creators omit their `lud16`,
-    and the destination for the platform split when a fee is enabled.
+  - **What it does:** Lightning address that receives the platform's own share
+    of a tip when a fee is enabled. It never stands in for a creator's address:
+    a tip to a creator without one is refused and nothing is paid.
   - **Why change it:** Provide the Lightning address that should receive
-    platform fees or default tips. Leave `null` to rely on the Super Admin’s
-    profile `lud16`.
+    platform fees. Leave `null` to rely on the Super Admin’s profile `lud16`.
 
 ### Theme overrides
 

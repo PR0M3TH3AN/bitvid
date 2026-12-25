@@ -16,6 +16,11 @@ import {
   validateInvoiceAmount,
 } from "../payments/zapSharedState.js";
 import {
+  assertRetriedSharePaid,
+  describeZapSplit,
+  resolveSharesForAddresses,
+} from "../payments/zapSplitRules.js";
+import {
   resolveLightningAddress,
   fetchPayServiceData,
   requestInvoice,
@@ -27,8 +32,6 @@ import {
   sendPayment as sendPaymentDefault,
   resetWalletClient as resetWalletClientDefault,
 } from "../payments/nwcClient.js";
-
-const DEFAULT_SPLIT_SUMMARY = "Enter an amount to view the split.";
 
 export default class ZapController {
   constructor({
@@ -132,7 +135,7 @@ export default class ZapController {
         comment: "",
       });
       this.videoModal.setZapPending(false);
-      this.videoModal.setZapSplitSummary(DEFAULT_SPLIT_SUMMARY);
+      this.videoModal.setZapSplitSummary(describeZapSplit());
     }
   }
 
@@ -475,38 +478,27 @@ export default class ZapController {
     }
 
     const amount = Math.max(0, Math.round(Number(this.modalZapAmountValue || 0)));
-    if (!amount) {
-      this.videoModal.setZapSplitSummary(DEFAULT_SPLIT_SUMMARY);
-      return;
-    }
-
-    const shares = calculateZapShares(amount);
-    const parts = [];
-    const lightningAddress = this.getCurrentVideo()?.lightningAddress || "";
-    const creatorEntry = getCachedLightningEntry(lightningAddress);
-    const creatorMin = formatMinRequirement(creatorEntry?.metadata);
-    let creatorText = `Creator: ${shares.creatorShare} sats`;
-    if (Number.isFinite(creatorMin) && creatorMin > 0) {
-      creatorText += ` (min ${creatorMin})`;
-    }
-    parts.push(creatorText);
-
-    if (shares.platformShare > 0) {
-      const platformEntry = getCachedLightningEntry(
-        getCachedPlatformLightningAddress()
-      );
-      const platformMin = formatMinRequirement(platformEntry?.metadata);
-      let platformText = `Platform: ${shares.platformShare} sats`;
-      if (Number.isFinite(platformMin) && platformMin > 0) {
-        platformText += ` (min ${platformMin})`;
-      }
-      parts.push(platformText);
-    }
-
-    this.videoModal.setZapSplitSummary(parts.join(" • "));
+    const creatorAddress = this.getCurrentVideo()?.lightningAddress || "";
+    const platformAddress = getCachedPlatformLightningAddress();
+    this.videoModal.setZapSplitSummary(
+      describeZapSplit({
+        shares: calculateZapShares(amount),
+        creatorAddress,
+        platformAddress,
+        creatorMin: formatMinRequirement(
+          getCachedLightningEntry(creatorAddress)?.metadata
+        ),
+        platformMin: formatMinRequirement(
+          getCachedLightningEntry(platformAddress)?.metadata
+        ),
+      })
+    );
   }
 
   async preloadLightningMetadata() {
+    const platformAddress = await this.loadPlatformAddress();
+    this.updateSplitSummary();
+
     const lightningAddress = this.getCurrentVideo()?.lightningAddress || "";
     if (lightningAddress) {
       try {
@@ -541,26 +533,29 @@ export default class ZapController {
     }
 
     const shares = calculateZapShares(amount);
-    if (shares.platformShare > 0) {
-      let platformAddress = getCachedPlatformLightningAddress();
-      if (!platformAddress) {
-        try {
-          platformAddress = await getPlatformLightningAddress({
-            forceRefresh: false,
-          });
-          setCachedPlatformLightningAddress(platformAddress || "");
-        } catch (error) {
-          devLogger.warn("[zap] Failed to load platform Lightning address:", error);
-        }
-      }
-      if (platformAddress) {
-        try {
-          await fetchLightningMetadata(platformAddress);
-        } catch (error) {
-          devLogger.warn("[zap] Failed to preload platform metadata:", error);
-        }
+    if (shares.platformShare > 0 && platformAddress) {
+      try {
+        await fetchLightningMetadata(platformAddress);
+      } catch (error) {
+        devLogger.warn("[zap] Failed to preload platform metadata:", error);
       }
     }
+  }
+
+  // Known before the tipper sends, so the summary can say when a channel is
+  // paid at bitvid's own address.
+  async loadPlatformAddress() {
+    if (!getCachedPlatformLightningAddress()) {
+      try {
+        const address = await getPlatformLightningAddress({
+          forceRefresh: false,
+        });
+        setCachedPlatformLightningAddress(address || "");
+      } catch (error) {
+        devLogger.warn("[zap] Failed to load platform Lightning address:", error);
+      }
+    }
+    return getCachedPlatformLightningAddress();
   }
 
   getWalletSettingsOrPrompt() {
@@ -824,7 +819,13 @@ export default class ZapController {
       throw new Error("This creator has not configured a Lightning address yet.");
     }
 
-    const shares = calculateZapShares(amount, overrideFee);
+    const shares = resolveSharesForAddresses(
+      calculateZapShares(amount, overrideFee),
+      {
+        creatorAddress: lightningAddress,
+        platformAddress: getCachedPlatformLightningAddress(),
+      },
+    );
     if (!shares.total) {
       throw new Error("Enter a zap amount greater than zero.");
     }
@@ -1042,7 +1043,7 @@ export default class ZapController {
     const aggregatedReceipts = [];
     const aggregatedTracker = [];
 
-    for (const share of shares) {
+    for (const [index, share] of shares.entries()) {
       const overrideFee = share.type === "platform" ? 100 : 0;
       try {
         const attempt = await this.runZapAttempt({
@@ -1055,6 +1056,7 @@ export default class ZapController {
           this.videoModal?.setZapStatus("", "neutral");
           return null;
         }
+        assertRetriedSharePaid(attempt);
         if (Array.isArray(attempt?.result?.receipts)) {
           aggregatedReceipts.push(...attempt.result.receipts);
         } else if (Array.isArray(attempt?.shareTracker)) {
@@ -1089,10 +1091,22 @@ export default class ZapController {
           },
           error
         );
-        if (tracker.length) {
-          aggregatedTracker.push(...tracker);
+        if (isZapAllowanceExhaustedError(error)) {
+          throw error;
         }
-        throw error;
+        // Keep this part and the ones after it. Starting over would pay a part
+        // that already went through a second time.
+        this.videoModal?.renderZapReceipts(
+          [...aggregatedReceipts, { ...share, status: "error", error }],
+          { partial: true }
+        );
+        this.markRetryPending(shares.slice(index), retryState?.comment || comment);
+        const message = `${
+          error?.message || "Retry failed."
+        } Press Send again to retry what is left.`;
+        this.videoModal?.setZapStatus(message, "warning");
+        this.notifyError(message);
+        return null;
       }
     }
 
