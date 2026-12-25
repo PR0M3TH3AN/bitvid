@@ -63,6 +63,10 @@ export async function showVideoChange(
   detail = {},
   { subscriptions = null, refreshChannelGrid = null, root = globalThis.document } = {},
 ) {
+  // No relay has taken the delete: the video is still up, and stays in sight.
+  if (detail?.result?.confirmed === false) {
+    return;
+  }
   const service = app.nostrService;
   const reason = "video-changed";
   const running = app.loadVideosPromise;

@@ -5160,8 +5160,8 @@ class Application {
       if (anyRelayAcceptedInSummaries(deleteSummaries)) {
         this.showSuccess("All versions deleted successfully!");
       } else {
-        this.showSuccess(
-          "Delete request sent, but no relay has confirmed it yet — the video may reappear until relays catch up. Check again in a bit.",
+        this.showError(
+          "No relay has confirmed the delete yet, so your video may still be up. Try again in a bit.",
         );
       }
       if (storageLockedRemnant) {

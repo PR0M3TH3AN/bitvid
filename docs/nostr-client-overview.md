@@ -82,10 +82,10 @@ The `deleteAllVersions` method attempts to physically remove data from relays (N
 1.  **Hydration**: Fetches the full history to identify every Event ID (`e` tags) and Address (`a` tags).
 2.  **Tombstone**: Publishes a "Soft Delete" event to ensure immediate hiding.
 3.  **Pruning**: Publishes a Kind 5 (Deletion) event listing *all* historical IDs. Relays respecting NIP-09 will delete the data.
-4.  **Local Guard**: A local tombstone is recorded to prevent the client from re-displaying cached versions.
+4.  **Local Guard**: Once at least one relay has taken the marker or the Kind 5 event, a local tombstone is recorded to prevent the client from re-displaying cached versions. When no relay has confirmed either, nothing is marked: the video stays in sight, and the page says that it may still be up.
 
 ### What the page shows
-`js/app/listAfterChange.js` listens for `videos:deleted` and `videos:edited`. It takes a deleted card away, or shows the edited version, from the page's own copy at once. Then it draws the open lists again, and once more after a load that was still running. It doesn't wait for a relay to send the change back.
+`js/app/listAfterChange.js` listens for `videos:deleted` and `videos:edited`. It takes a deleted card away, or shows the edited version, from the page's own copy at once. Then it draws the open lists again, and once more after a load that was still running. It doesn't wait for a relay to send the change back, but a delete that no relay has confirmed changes nothing.
 
 ## Direct Messages
 

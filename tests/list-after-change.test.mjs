@@ -46,10 +46,13 @@ function makePage() {
   client.ensureActiveSignerForPubkey = async () => null;
   client.populateNip71MetadataForVideos = async () => {};
   client.subscribeVideos = () => ({ unsub() {} });
+  const relay = { answer: () => "ok" };
   client.pool = {
-    publish: () => ({
+    publish: (_urls, sent) => ({
       on(type, handler) {
-        if (type === "ok") handler();
+        const answer = relay.answer(sent);
+        if (type === "ok" && answer === "ok") handler();
+        if (type === "failed" && answer !== "ok") handler(new Error(answer));
         return true;
       },
     }),
@@ -114,6 +117,7 @@ function makePage() {
   return {
     app,
     client,
+    relay,
     service,
     titles,
     settled: () => Promise.all(changes),
@@ -133,6 +137,51 @@ test("a deleted video leaves at once, right after the list was loaded, though no
   assert.deepEqual(page.titles(), ["Stays"], "gone as soon as the delete was accepted");
   await page.settled();
   assert.deepEqual(page.titles(), ["Stays"]);
+});
+
+test("a delete that no relay confirms leaves the video in sight, and can be tried again", async () => {
+  const page = makePage();
+  await page.app.loadVideos();
+  page.relay.answer = () => "publish timeout";
+  const { document } = new JSDOM(
+    `<div data-video-card data-video-id="${"2".repeat(64)}"></div>`,
+  ).window;
+  page.app.elsewhere = { root: document };
+  const cards = () => document.querySelectorAll("[data-video-card]").length;
+
+  const { result } = await page.remove();
+  await page.settled();
+  assert.equal(cards(), 1, "the card on a channel page stays too");
+  assert.equal(result.confirmed, false);
+  assert.deepEqual(page.titles(), ["Old title", "Stays"]);
+  await page.app.loadVideos(true);
+  assert.deepEqual(page.titles(), ["Old title", "Stays"], "also after the list is loaded again");
+  assert.equal(page.client.tombstones.size, 0);
+
+  page.relay.answer = () => "ok";
+  assert.equal((await page.remove()).result.confirmed, true);
+  await page.settled();
+  assert.deepEqual(page.titles(), ["Stays"]);
+  assert.equal(cards(), 0);
+});
+
+test("one relay that takes either half of the delete is enough", async () => {
+  for (const takenKind of [30078, 5]) {
+    const page = makePage();
+    await page.app.loadVideos();
+    page.relay.answer = ({ kind }) => (kind === takenKind ? "ok" : "publish timeout");
+    assert.equal((await page.remove()).result.confirmed, true, `kind ${takenKind}`);
+    await page.settled();
+    assert.deepEqual(page.titles(), ["Stays"], `kind ${takenKind}`);
+  }
+});
+
+test("a delete that every relay refuses changes nothing", async () => {
+  const page = makePage();
+  await page.app.loadVideos();
+  page.relay.answer = () => "blocked";
+  await assert.rejects(page.remove());
+  assert.deepEqual(page.service.getFilteredActiveVideos().map((v) => v.title).sort(), ["Old title", "Stays"]);
 });
 
 test("a list that was asked for before the delete does not bring the card back", async () => {
