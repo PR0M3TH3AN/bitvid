@@ -11,6 +11,8 @@ const { window } = new JSDOM("<!DOCTYPE html><body></body>", { url: "http://loca
 for (const name of ["document", "HTMLElement", "HTMLInputElement", "HTMLButtonElement"]) {
   globalThis[name] = window[name];
 }
+// Browsers have this; jsdom doesn't.
+globalThis.CSS ??= { escape: (text) => text };
 const { MyVideosController } = await import("../js/ui/profileModal/MyVideosController.js");
 const { nostrClient } = await import("../js/nostrClientFacade.js");
 const page = await readFile(new URL("../components/profile-modal.html", import.meta.url), "utf8");
@@ -19,7 +21,8 @@ const ME = "a".repeat(64);
 const BASE = "https://files.example";
 const FILM = "u/me/two/film.mp4";
 const UNUSED = ["u/me/old/film.mp4", "u/me/old/film.torrent"];
-const SAFE = /^Files in your bucket that no current video references — safe to remove/;
+const SAFE =
+  /^Files in your storage that none of your videos uses, and your profile doesn't either\. Deleting them frees space\.$/;
 const UNSURE =
   "bitvid couldn't check all your relays, so some of these may still be in use. Try again in a bit.";
 
@@ -139,4 +142,32 @@ test("nothing is offered while the check runs, and an earlier check doesn't coun
   release();
   await settle();
   assert.equal(shown(), null, "signed out in the meantime");
+});
+
+test("the pane loads all of the person's videos, not only the newest page", async () => {
+  const { NostrService } = await import("../js/services/nostrService.js");
+  const service = new NostrService({ logger: () => {} });
+  const many = Array.from({ length: 12 }, (_, i) => ({
+    ...entry({ title: `Video ${i}`, videoRootId: `v${i}`, url: `${BASE}/u/me/${i}/film.mp4`, version: 3 }),
+    id: `id${i}`,
+    created_at: 100 + i,
+    tags: [["t", "video"], ["d", `v${i}`]],
+  }));
+  const pane = makePane({ relays: [[], []] });
+  nostrClient.relays = ["wss://one.example"];
+  nostrClient.saveLocalData = () => {};
+  service.nostrClient = nostrClient;
+  // A relay that never gives more than five at once.
+  nostrClient.pool.list = async (_urls, [{ until = Infinity }]) =>
+    many.filter(({ created_at }) => created_at <= until).reverse().slice(0, 5);
+  pane.mainController.services.nostrService = service;
+
+  await pane.populate({ forceFetch: true });
+  await settle();
+  assert.equal(document.querySelectorAll("#profileMyVideosList > li").length, 12);
+
+  // Everywhere else one page stays enough.
+  nostrClient.allEvents.clear();
+  await service.fetchVideosByAuthors([ME]);
+  assert.equal(nostrClient.allEvents.size, 5);
 });

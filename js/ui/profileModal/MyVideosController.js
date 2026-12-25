@@ -24,9 +24,12 @@ const MIRROR_REASON_TEXT = {
 };
 
 const UNUSED_NOTE =
-  "Files in your bucket that no current video references — safe to remove to reclaim space.";
+  "Files in your storage that none of your videos uses, and your profile doesn't either. Deleting them frees space.";
 const UNSURE_NOTE =
   "bitvid couldn't check all your relays, so some of these may still be in use. Try again in a bit.";
+
+const DELETE_FILE_QUESTION =
+  "Delete this file for good? If one of your videos or your profile still uses it, it stops working there.";
 
 // Maps a health severity to a status-pill style, mirroring
 // ProfileRelayController.applyStatusPill so the look stays consistent.
@@ -180,7 +183,8 @@ export class MyVideosController {
       const nostrService = this.mainController.services?.nostrService;
       if (forceFetch && nostrService?.fetchVideosByAuthors) {
         try {
-          await nostrService.fetchVideosByAuthors([pubkey]);
+          // All of them, not only the newest page.
+          await nostrService.fetchVideosByAuthors([pubkey], { everyPage: true });
         } catch (err) {
           devLogger.warn("[myVideos] fetchVideosByAuthors failed:", err);
         }
@@ -315,8 +319,9 @@ export class MyVideosController {
       return;
     }
     if (
-      !(await showConfirm(`Permanently delete this file from your bucket?\n\n${key}`, {
-        confirmLabel: "Delete",
+      !(await showConfirm(`${DELETE_FILE_QUESTION}\n\n${key}`, {
+        confirmLabel: "Delete file",
+        cancelLabel: "Keep it",
         danger: true,
       }))
     ) {
@@ -331,7 +336,7 @@ export class MyVideosController {
       return;
     }
     if (result?.ok && result.deleted?.length) {
-      this.mainController.showSuccess?.("Removed the orphaned file from your bucket.");
+      this.mainController.showSuccess?.("Removed the file from your storage.");
       void this.populate({ forceFetch: false });
     } else if (result?.reason === "storage-locked") {
       this.mainController.showError?.("Unlock storage first, then delete the file.");
@@ -340,9 +345,8 @@ export class MyVideosController {
     }
   }
 
-  // Bulk "delete all orphans" — one call removes every listed orphaned object (each is
-  // already confirmed safe by reconcileStorage: no live note references it, under the
-  // user's prefix only). deleteStorageKeys takes the whole key array at once.
+  // "Delete all": one call removes every listed file. The button is only there when
+  // every relay of theirs has answered and nothing names any of the files. deleteStorageKeys takes the whole key array at once.
   async handleDeleteAllOrphans() {
     const r2Service = this.mainController.services?.r2Service;
     const keys = Array.isArray(this.orphanKeys) ? this.orphanKeys.slice() : [];
@@ -351,8 +355,8 @@ export class MyVideosController {
     }
     if (
       !(await showConfirm(
-        `Permanently delete all ${keys.length} orphaned files from your bucket?`,
-        { confirmLabel: "Delete all", danger: true },
+        `Delete all ${keys.length} files for good? None of your videos uses them, and your profile doesn't either.`,
+        { confirmLabel: "Delete all", cancelLabel: "Keep them", danger: true },
       ))
     ) {
       return;
@@ -379,7 +383,7 @@ export class MyVideosController {
       this.mainController.showSuccess?.(
         failed > 0
           ? `Removed ${deleted} files (${failed} could not be deleted).`
-          : `Removed all ${deleted} orphaned files from your bucket.`,
+          : `Removed all ${deleted} files from your storage.`,
       );
       void this.populate({ forceFetch: false });
     } else if (result?.reason === "storage-locked") {
