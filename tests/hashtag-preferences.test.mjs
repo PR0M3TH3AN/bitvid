@@ -1,3 +1,4 @@
+import { endWithResult } from "./test-helpers/end-with-result.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { waitFor } from "./test-helpers/wait-for.mjs";
@@ -87,13 +88,12 @@ test.beforeEach(async () => {
   }
 });
 
+endWithResult();
 test.after(() => {
   restoreNostrClient();
   restoreRelayManager();
   window.nostr = originalWindowNostr;
   clearActiveSigner();
-  // Without a code of its own, so that a failed test still counts.
-  setTimeout(() => process.exit(), 100);
 });
 
 test(
