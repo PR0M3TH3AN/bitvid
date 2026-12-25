@@ -5110,7 +5110,7 @@ class Application {
         this.showSuccess("All versions deleted successfully!");
       } else {
         this.showSuccess(
-          `${SENT_UNCONFIRMED} Until one does, your video and its file stay up. Try again in a bit.`,
+          `${SENT_UNCONFIRMED} Your video may still be up, and its file stays in your storage. Try again in a bit.`,
         );
       }
       this.deleteModal.close();

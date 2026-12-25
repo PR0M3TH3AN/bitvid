@@ -129,6 +129,19 @@ async function remove() {
 
 const steps = { upload, edit, delete: remove };
 
+test("delete: both relays say no to every part of it", async () => {
+  const second = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await new Promise((resolve) => second.once("listening", resolve));
+  relay.listeners("connection").forEach((listener) => second.on("connection", listener));
+  const url = `ws://127.0.0.1:${second.address().port}`;
+  nostrClient.relays = nostrClient.writeRelays = [RELAY, url];
+  answer = () => [false, "blocked: not here"];
+  assert.deepEqual(await remove(), ["error: Failed to delete all versions. Please try again."]);
+  assert.equal(got.length, 2, "both were asked");
+  second.clients.forEach((socket) => socket.terminate());
+  second.close();
+});
+
 for (const [name, run] of Object.entries(steps)) {
   test(`${name}: the relay takes it and never answers`, async () => {
     answer = () => null;
