@@ -96,6 +96,7 @@ export class ConnectionManager {
     this.relayReconnectTimer = null;
     this.relayReconnectAttempt = 0;
     this.countRequestCounter = 0;
+    this.onReconnected = null;
   }
 
   async ensurePool() {
@@ -187,8 +188,20 @@ export class ConnectionManager {
     return shared;
   }
 
+  /** The end of an answer also comes when the connection was refused. */
+  isRelayConnected(url) {
+    const states = this.pool?.listConnectionStatus?.();
+    if (!states) {
+      return true;
+    }
+    const plain = (value) => new URL(value).href.replace(/\/+$/, "");
+    return [...states].some(([known, connected]) => connected && plain(known) === plain(url));
+  }
+
   async connectToRelays() {
-    const relayTargets = this.getHealthyRelays(this.relays);
+    const healthy = this.getHealthyRelays(this.relays);
+    // With every relay on hold, trying them is all there is to do.
+    const relayTargets = healthy.length ? healthy : this.relays;
     if (!relayTargets.length) {
       return [];
     }
@@ -202,13 +215,13 @@ export class ConnectionManager {
               resolve({ url, success: false });
             }, RELAY_CONNECT_TIMEOUT_MS);
 
-            const succeed = () => {
+            const finish = (success) => {
               clearTimeout(timeout);
               sub.unsub();
-              resolve({ url, success: true });
+              resolve({ url, success, refused: !success });
             };
-            sub.on("event", succeed);
-            sub.on("eose", succeed);
+            sub.on("event", () => finish(true));
+            sub.on("eose", () => finish(this.isRelayConnected(url)));
           })
       )
     );
@@ -216,7 +229,7 @@ export class ConnectionManager {
     for (const result of results) {
       if (result.success) {
         this.clearRelayBackoff(result.url);
-      } else {
+      } else if (!result.refused) {
         this.markRelayUnreachable(result.url, LONG_TIMEOUT_MS, {
           reason: "connect-timeout",
         });
@@ -279,6 +292,8 @@ export class ConnectionManager {
         const successful = results.some((result) => result.success);
         if (successful) {
           this.resetRelayReconnectState();
+          // The lists opened while nothing was connected ask again.
+          this.onReconnected?.();
           return;
         }
       } catch (error) {

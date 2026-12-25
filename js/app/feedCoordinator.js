@@ -1164,6 +1164,11 @@ export function createFeedCoordinator(deps) {
             initialRefreshPromise = promise;
           }
         },
+        onAnswered: () => {
+          if (isCurrentLoad() && this.latestListIsEmpty) {
+            void refreshMethod({ reason: "answered", fallbackVideos: [] });
+          }
+        },
       });
 
       if (!isCurrentLoad()) return;
@@ -1935,6 +1940,12 @@ export function createFeedCoordinator(deps) {
         }
       }
 
+      // A list with a sentence of its own, such as an empty playlist, isn't waiting.
+      this.latestListIsEmpty = !videos.length && !metadata?.emptyStateMessage;
+      if (this.latestListIsEmpty && this.nostrService?.isWaitingForRelays?.()) {
+        this.videoListView.showLoading("Fetching videos\u2026");
+        return;
+      }
       if (!videos.length && noRelayConnected(nostrClient?.pool)) {
         metadata = { ...metadata, noRelayConnected: true };
       }

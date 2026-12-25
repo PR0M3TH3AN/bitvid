@@ -441,7 +441,8 @@ export class NostrClient {
    * For a detailed architectural overview, see `docs/nostr-client-overview.md`.
    */
   constructor() {
-    this.connectionManager = new ConnectionManager(this);
+    this.connectionManager = new ConnectionManager();
+    this.connectionManager.onReconnected = () => this.getSubscriptionManager().handleReconnect();
     this.signerManager = new SignerManager(this);
     this.relayBatchFetcher = new RelayBatchFetcher(this);
 
@@ -3830,7 +3831,10 @@ export class NostrClient {
       label: "subscribeVideos",
       filters: [filter],
       onEvent: (event) => buffer.push(event),
-      onEose: () => buffer.handleEose(),
+      onEose: async () => {
+        await buffer.handleEose();
+        options.onEose?.();
+      },
     });
 
     // Preserve the legacy subscription contract: callers hold the return value

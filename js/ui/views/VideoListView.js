@@ -10,7 +10,7 @@ import { userLogger } from "../../utils/logger.js";
 
 const NO_VIDEOS = "No public videos available yet. Be the first to upload one!";
 const NO_RELAY =
-  "bitvid can't reach any of its relays right now, so it has no videos to show. Check your internet connection, then reload the page.";
+  "bitvid can't connect right now, so it has no videos to show. Check your internet connection, then reload the page.";
 
 export class VideoListView {
   constructor(options = {}) {
@@ -269,6 +269,7 @@ export class VideoListView {
     if (typeof markup === "string") {
       this.teardownHealthBadgeObservers();
       this.container.innerHTML = markup;
+      this.lastRenderedVideoSignature = null;
     }
   }
 

@@ -30,6 +30,35 @@ test("with every other server shut, the videos of the reachable relay are there"
   expect(code).toEqual([]);
 });
 
+test("a relay that connects after five seconds: the waiting picture, then the videos by themselves", async ({
+  page, seedEvent, clearRelay, gotoApp,
+}, testInfo) => {
+  await shutOtherServers(page);
+  await clearRelay();
+  await seedEvent({ title: "Came late", url: "https://films.example/came-late.mp4" });
+  await page.routeWebSocket(/^ws:/, async (socket) => {
+    await new Promise((resolve) => setTimeout(resolve, 5500));
+    socket.connectToServer();
+  });
+  // Notes every sentence the list shows on the way.
+  await page.addInitScript(() => {
+    const seen: string[] = ((window as any).__listSaid = []);
+    new MutationObserver(() => {
+      const text = document.getElementById("videoList")?.textContent || "";
+      for (const words of ["Fetching", "can't connect", "Be the first to upload one!"]) {
+        if (text.includes(words) && !seen.includes(words)) seen.push(words);
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.setViewportSize({ width: 375, height: 740 });
+  const opened = gotoApp("/");
+  await page.locator("#videoList").getByText(/Fetching/).first().waitFor({ timeout: 60_000 });
+  await page.screenshot({ path: testInfo.outputPath("late-relay-waiting-phone.png") });
+  await opened;
+  await expect(page.locator("#videoList").getByText("Came late").first()).toBeVisible({ timeout: 60_000 });
+  expect(await page.evaluate(() => (window as any).__listSaid)).toEqual(["Fetching"]);
+});
+
 test("with no relay reachable either, the page opens and says it", async ({ page }, testInfo) => {
   const code = await shutOtherServers(page);
   await page.addInitScript((relay) => {
@@ -42,7 +71,7 @@ test("with no relay reachable either, the page opens and says it", async ({ page
   await page.goto(`/?__test__=1&__testRelays__=${encodeURIComponent(UNREACHABLE)}`);
   await expect(
     page.getByText(
-      "bitvid can't reach any of its relays right now, so it has no videos to show. Check your internet connection, then reload the page.",
+      "bitvid can't connect right now, so it has no videos to show. Check your internet connection, then reload the page.",
     ),
   ).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: testInfo.outputPath("no-relay-phone.png") });

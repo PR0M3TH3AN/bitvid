@@ -175,7 +175,7 @@ test("an empty list says that no relay can be reached, and only then", async () 
     await app.renderVideoList({ videos: [], metadata: {} });
     return view.container.textContent.trim();
   };
-  const NOBODY = /^bitvid can't reach any of its relays right now, .* Check your internet connection, then reload the page\.$/;
+  const NOBODY = /^bitvid can't connect right now, .* Check your internet connection, then reload the page\.$/;
   const EMPTY = /^No public videos available yet/;
   assert.match(await words([]), NOBODY);
   assert.match(await words([["wss://one.example", true]]), EMPTY);
