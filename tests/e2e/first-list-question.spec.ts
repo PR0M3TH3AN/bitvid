@@ -13,6 +13,9 @@ for (const [name, width, height] of [["phone", 375, 740], ["computer", 1280, 800
   test(`the question before a first list, on a ${name}`, async ({
     page, relay, gotoApp, loginAs, setTestRelays, seedRawEvent, clearRelay, testPubkey,
   }, testInfo) => {
+    // bitvid adds public relays to the person's own. Here none of them can be
+    // reached: with two answers it would know that the account is new.
+    await page.routeWebSocket(/^wss:/, (socket) => socket.close());
     await clearRelay();
     await seedRawEvent(
       finalizeEvent(
