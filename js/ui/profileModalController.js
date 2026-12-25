@@ -5516,11 +5516,11 @@ export class ProfileModalController {
     this.profileSwitcherSelectionPubkey = null;
     this.renderSavedProfiles();
 
-    try {
-      await this.refreshAdminPaneState();
-    } catch (error) {
-      userLogger.warn("Failed to refresh admin pane after logout:", error);
-    }
+    // No refresh here: it waits for the moderation lists from the relays, and
+    // everything below would stay on screen until they answer.
+    this.runIdentityResetStep("admin-pane", () =>
+      this.adminController.renderer.hideAdminPane(this.adminController),
+    );
 
     if (
       this.subscriptionsService &&
@@ -5570,10 +5570,10 @@ export class ProfileModalController {
       }
     }
 
+    // `detail.pubkey` only says whose profile this is. It never chooses the
+    // account: the answer may arrive after a sign-out or a switch.
     if (detail?.activeProfilePubkey !== undefined) {
       this.setActivePubkey(detail.activeProfilePubkey);
-    } else if (detail?.pubkey) {
-      this.setActivePubkey(detail.pubkey);
     }
 
     this.renderSavedProfiles();
