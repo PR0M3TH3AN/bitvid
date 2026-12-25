@@ -1,6 +1,7 @@
 import { ENSURE_PRESENCE_REBROADCAST_COOLDOWN_SECONDS } from "../config.js";
 import {
   publishEventToRelays,
+  assertAnyRelayAccepted,
   assertAnyRelayAcceptedOrUnconfirmed,
   summarizePublishResults,
 } from "../nostrPublish.js";
@@ -343,6 +344,8 @@ export async function signAndPublishEvent({
     devLogLabel = logName,
     rejectionLogLevel = "error",
     relaysOverride = null,
+    // For callers that tell the person when no relay has confirmed it yet.
+    silenceIsFine = false,
   } = options;
 
   const normalizedEventPubkey =
@@ -469,10 +472,12 @@ export async function signAndPublishEvent({
 
   let publishSummary;
   try {
-    // #49: an all-timeout publish (sent, nothing rejected) is treated as an
-    // unconfirmed soft success — summary.unconfirmed=true — instead of a false
-    // "failed to publish". Explicit relay rejections still throw below.
-    publishSummary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, { context });
+    // #49: sent and nothing rejected is an unconfirmed publish
+    // (summary.unconfirmed=true), not a false "failed to publish", where the
+    // caller says so. Explicit relay rejections still throw below.
+    publishSummary = (
+      silenceIsFine ? assertAnyRelayAcceptedOrUnconfirmed : assertAnyRelayAccepted
+    )(publishResults, { context });
   } catch (publishError) {
     if (publishError?.relayFailures?.length) {
       const logLevel = rejectionLogLevel === "warn" ? "warn" : "error";
@@ -1340,9 +1345,7 @@ export async function rebroadcastEvent({ client, eventId, options = {} }) {
   const publishResults = await publishEventToRelays(client?.pool, relays, rawEvent);
 
   try {
-    // #49: rebroadcast re-publishes an existing event, so an all-timeout is a
-    // safe unconfirmed success; only explicit rejections fall to the catch.
-    const summary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, {
+    const summary = assertAnyRelayAccepted(publishResults, {
       context: "rebroadcast",
     });
     return {

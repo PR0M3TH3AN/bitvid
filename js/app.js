@@ -94,10 +94,10 @@ import { buildDmRelayListEvent, buildShareEvent } from "./nostrEventSchemas.js";
 import {
   publishEventToRelays,
   assertAnyRelayAccepted,
-  assertAnyRelayAcceptedOrUnconfirmed,
   describePublishOutcome,
   readRelayPublishSummary,
   anyRelayAcceptedInSummaries,
+  SENT_UNCONFIRMED,
 } from "./nostrPublish.js";
 import {
   getActiveSigner,
@@ -3233,18 +3233,11 @@ class Application {
       signedEvent,
     );
 
-    // An all-timeout (unconfirmed) publish of the replaceable DM relay list is a
-    // soft success — sent + almost always persisted; don't error/revert. Explicit
-    // rejections still throw.
-    const publishSummary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, {
+    // Saved only once a relay says so; silence isn't enough.
+    const publishSummary = assertAnyRelayAccepted(publishResults, {
       context: "dm relay hints update",
       message: "No relays accepted the DM relay list.",
     });
-    if (publishSummary.unconfirmed) {
-      userLogger.warn(
-        "[Application] DM relay list not acknowledged by any relay within the timeout; treating as optimistic success (reconciles on next load).",
-      );
-    }
 
     if (publishSummary.failed.length) {
       publishSummary.failed.forEach(({ url, error: relayError }) => {
@@ -5116,8 +5109,8 @@ class Application {
       if (anyRelayAcceptedInSummaries(deleteSummaries)) {
         this.showSuccess("All versions deleted successfully!");
       } else {
-        this.showError(
-          "No relay has confirmed the delete yet, so your video and its file are still up. Try again in a bit.",
+        this.showSuccess(
+          `${SENT_UNCONFIRMED} Your video may still be up, and its file stays in your storage. Try again in a bit.`,
         );
       }
       this.deleteModal.close();

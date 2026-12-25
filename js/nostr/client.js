@@ -2864,6 +2864,7 @@ export class NostrClient {
           context: "video note",
           logName: "Video note",
           devLogLabel: "video note",
+          silenceIsFine: true,
           resolveActiveSigner: (p) => this.signerManager.resolveActiveSigner(p),
         },
       );
@@ -2967,6 +2968,7 @@ export class NostrClient {
         context: "edited video note",
         logName: "Edited video note",
         devLogLabel: "edited video note",
+        silenceIsFine: true,
         resolveActiveSigner: (p) => this.signerManager.resolveActiveSigner(p),
       });
 
