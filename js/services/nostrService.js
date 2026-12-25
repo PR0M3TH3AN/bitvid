@@ -1,6 +1,7 @@
 import { nostrClient } from "../nostrClientFacade.js";
 import { convertEventToVideo, isAudioOnlyVideoObject } from "../nostr/index.js";
 import { accessControl } from "../accessControl.js";
+import { isNeverShownVideo } from "../neverShown.js";
 import { ALLOW_NSFW_CONTENT } from "../config.js";
 import { devLogger, userLogger } from "../utils/logger.js";
 import { LRUCache } from "../utils/lruCache.js";
@@ -1518,6 +1519,7 @@ export class NostrService {
 
   isVideoUnavailable(video) {
     return video?.deleted === true || video?.invalid === true ||
+      isNeverShownVideo(video) ||
       (typeof this.nostrClient?.isOlderThanTombstone === "function" &&
         this.nostrClient.isOlderThanTombstone(video));
   }

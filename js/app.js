@@ -14,6 +14,7 @@ import {
   ENABLE_NIP17_RELAY_WARNING,
 } from "./config.js";
 import { accessControl } from "./accessControl.js";
+import { isNeverShownAccount } from "./neverShown.js";
 import { extractBtihFromMagnet, safeDecodeMagnet } from "./magnetUtils.js";
 import { deriveTorrentPlaybackConfig } from "./playbackUtils.js";
 import {
@@ -844,6 +845,7 @@ class Application {
   isAuthorBlocked(pubkey) {
     try {
       const normalized = this.normalizeHexPubkey(pubkey);
+      if (isNeverShownAccount(normalized)) return true;
       if (userBlocks && typeof userBlocks.isBlocked === "function") {
         if (normalized && userBlocks.isBlocked(normalized)) {
           return true;

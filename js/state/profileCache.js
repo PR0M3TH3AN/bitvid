@@ -2,6 +2,7 @@ import { CACHE_POLICIES, STORAGE_TIERS } from "../nostr/cachePolicies.js";
 import { NOTE_TYPES } from "../nostrEventSchemas.js";
 import { userLogger } from "../utils/logger.js";
 import { sanitizeProfileMediaUrl } from "../utils/profileMedia.js";
+import { isNeverShownAccount } from "../neverShown.js";
 
 const PROFILE_CACHE_VERSION = 1;
 const STORAGE_KEY_PREFIX = "bitvid:profile:";
@@ -166,6 +167,9 @@ class ProfileCache {
   }
 
   getProfile(pubkey) {
+    if (isNeverShownAccount(pubkey)) {
+      return null;
+    }
     const data = this.getProfileData(pubkey, "profile");
     return data && data.profile ? data.profile : null;
   }

@@ -1,4 +1,5 @@
 import { devLogger, userLogger } from "../utils/logger.js";
+import { isNeverShownAddress } from "../neverShown.js";
 
 const DB_NAME = "bitvid-link-previews";
 const DB_VERSION = 1;
@@ -160,14 +161,17 @@ export class LinkPreviewService {
 
   async getPreview(url, { signal } = {}) {
     const normalized = normalizeUrl(url);
-    if (!normalized) {
+    if (!normalized || isNeverShownAddress(normalized)) {
       return null;
     }
     const cached = await this.getCachedPreview(normalized);
     if (cached) {
-      return cached;
+      return isNeverShownAddress(cached.image) ? null : cached;
     }
     const preview = await this.fetchPreview(normalized, { signal });
+    if (isNeverShownAddress(preview?.image)) {
+      return null;
+    }
     if (preview) {
       await this.setCachedPreview(normalized, preview);
     }

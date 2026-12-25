@@ -16,6 +16,7 @@
 import { deriveTitleFromEvent } from "../videoEventUtils.js";
 import { extractBtihFromMagnet, extractMagnetHints } from "../magnetShared.js";
 import { devLogger } from "../utils/logger.js";
+import { isNeverShownEvent } from "../neverShown.js";
 import {
   getStoragePointerFromTags,
   resolveInfoJsonUrl,
@@ -1541,6 +1542,10 @@ export function isAudioOnlyVideoObject(video) {
 
 export function convertEventToVideo(event = {}) {
   const safeTrim = (value) => (typeof value === "string" ? value.trim() : "");
+
+  if (isNeverShownEvent({ ...event, kind: event.kind ?? 30078 })) {
+    return { id: event.id, invalid: true, reason: "not available" };
+  }
 
   const rawContent = typeof event.content === "string" ? event.content : "";
   const tags = Array.isArray(event.tags) ? event.tags : [];
