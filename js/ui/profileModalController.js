@@ -1314,7 +1314,8 @@ export class ProfileModalController {
       return;
     }
     try {
-      this.selectPane(this.getActivePane());
+      // On a phone the menu may be showing: it must not jump to a page by itself.
+      this.selectPane(this.getActivePane(), { keepMenuView: this.mobileViewState === "menu" });
     } catch (error) {
       userLogger.warn(
         "[profileModal] Failed to refresh the active pane for the current identity:",

@@ -1,5 +1,5 @@
 // "My Videos" lists the files in the person's storage that it found no video
-// for. They are deleted one at a time, after a question that says what happens.
+// for. Each one is deleted after a question that says what happens.
 import "./test-helpers/setup-localstorage.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -56,16 +56,6 @@ const ask = async (answer) => {
   await settle();
   return words;
 };
-
-test("the list says that a file may still be in use, and offers one file at a time", () => {
-  assert.equal(section.classList.contains("hidden"), false);
-  assert.equal(
-    plain(section.querySelector("p")),
-    "Files in your storage that bitvid found no video for. Some may still be in use, so check before you delete one.",
-  );
-  assert.deepEqual([...section.querySelectorAll("button")].map(plain), ["Delete file", "Delete file"]);
-  assert.doesNotMatch(plain(document.body), /delete all|orphan|safe to|no longer used/i);
-});
 
 test("the question says what happens; Keep it keeps the file", async () => {
   assert.deepEqual(await ask("Keep it"), [

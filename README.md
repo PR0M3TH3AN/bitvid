@@ -394,25 +394,27 @@ should be configured to use `dist`.
 
 #### Netlify cache policy for safe fast rollouts
 
-bitvid uses path-class cache rules so deployments propagate quickly without
-breaking long-term static asset caching:
+bitvid uses path-class cache rules so that nobody runs an old script in a new
+page after a deployment:
 
 - `index.html`, `embed.html`, and other `*.html` shell pages are served with
   `Cache-Control: no-cache, must-revalidate` so clients always revalidate the
   app entry document before booting a new session.
-- Hashed bundles under `/css/*` and `/js/*` are served with
-  `Cache-Control: public, max-age=31536000, immutable` so browsers and CDNs can
-  keep them for a year with zero revalidation churn.
+- Everything under `/css/*` and `/js/*` is served with
+  `Cache-Control: public, max-age=0, must-revalidate`. The build gives only a few
+  entry files a name that changes with their content; every other script keeps its
+  name, so the browser has to ask whether it is still current. An unchanged file
+  isn't sent again.
 - Service-worker-related files (`/sw.min.js`, `/site.webmanifest`) use short,
   revalidation-friendly cache controls (`max-age=0, must-revalidate`) so rollout
   metadata and worker updates are picked up promptly.
 
-This split is required for safe fast rollouts: HTML needs rapid update pickup,
-while fingerprinted static assets should remain aggressively cacheable for
-performance and cost control.
+Only a file whose name changes with its content may be kept for longer. Don't add
+a second rule for those next to `/js/*`: some hosts join the values of all rules
+that match a file. `tests/headers-ask-again.test.mjs` checks this.
 
 > Migration note: runtime `ASSET_VERSION` query-parameter mutation has been
-> removed. Static asset freshness now comes from build-time hashed filenames
+> removed. The entry files get build-time hashed filenames
 > recorded in `dist/asset-manifest.json` and rewritten into `dist/index.html`
 > / `dist/embed.html` during `npm run build`.
 

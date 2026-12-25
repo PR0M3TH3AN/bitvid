@@ -24,7 +24,7 @@ import {
 import { STANDARD_TIMEOUT_MS, MAX_BLOCKLIST_ENTRIES } from "./constants.js";
 import {
   publishEventToRelays,
-  assertAnyRelayAcceptedOrUnconfirmed,
+  assertAnyRelayAccepted,
 } from "./nostrPublish.js";
 import { profileCache } from "./state/profileCache.js";
 import { DEFAULT_RELAY_URLS, capReadRelays } from "./nostr/toolkit.js";
@@ -2268,18 +2268,10 @@ class UserBlockListManager {
       signedEvent
     );
 
-    // An all-timeout (unconfirmed) publish of this idempotent, replaceable mute
-    // list is treated as a soft success — the event was sent and almost always
-    // persists (it shows up after a refresh), so don't surface a spurious error /
-    // revert the optimistic state. Explicit rejections still throw.
-    const publishSummary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, {
+    // Saved only once a relay says so. After silence, blocks keep waiting.
+    const publishSummary = assertAnyRelayAccepted(publishResults, {
       context: "mute list",
     });
-    if (publishSummary.unconfirmed) {
-      userLogger.warn(
-        "[UserBlockList] Mute list not acknowledged by any relay within the timeout; treating as optimistic success (reconciles on next load).",
-      );
-    }
 
     if (publishSummary.failed.length) {
       publishSummary.failed.forEach(({ url, error: relayError }) => {
