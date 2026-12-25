@@ -7,6 +7,12 @@ import { devLogger, userLogger } from "./utils/logger.js";
 import { nostrToolsReady } from "./nostrToolsBootstrap.js";
 import { THEME_ACCENT_OVERRIDES } from "../config/instance-config.js";
 import { HEX64_REGEX } from "./utils/hex.js";
+import {
+  NOT_AVAILABLE_MESSAGE,
+  isNeverShownAccount,
+  isNeverShownVideo,
+  wasNeverShown,
+} from "./neverShown.js";
 
 // Set accent color from instance config
 try {
@@ -391,6 +397,16 @@ const startEmbed = async () => {
   }
 
   const video = resolved?.video || null;
+  const hint = resolved?.pointerHint;
+  if (
+    wasNeverShown(hint?.eventId) ||
+    isNeverShownAccount(hint?.pubkey) ||
+    wasNeverShown(video?.id) ||
+    isNeverShownVideo(video)
+  ) {
+    setStatus(NOT_AVAILABLE_MESSAGE, "error");
+    return;
+  }
   if (!video) {
     setStatus("Unable to resolve the requested video.", "error");
     return;

@@ -14,6 +14,12 @@ import {
   detachHls,
   isHlsUrl,
 } from "../services/hlsPlayback.js";
+import {
+  NOT_AVAILABLE_MESSAGE,
+  isNeverShownAddress,
+  isNeverShownVideo,
+  wasNeverShown,
+} from "../neverShown.js";
 
 /**
  * Normalize a deep-link / caller "force this playback source" value to the
@@ -103,6 +109,8 @@ export function createPlaybackCoordinator(deps) {
               .then((video) => {
                 if (video) {
                   this.playVideoByEventId(eventId, { relay, forcedSource });
+                } else if (wasNeverShown(eventId)) {
+                  this.showError(NOT_AVAILABLE_MESSAGE);
                 } else {
                   this.showError("No matching video found for that link.");
                 }
@@ -642,6 +650,10 @@ export function createPlaybackCoordinator(deps) {
      * and falls back to WebTorrent when needed.
      */
     async playVideoWithFallback(options = {}) {
+      if (isNeverShownAddress([options?.url, options?.magnet])) {
+        this.showError(NOT_AVAILABLE_MESSAGE);
+        return { source: null, error: new Error("not available") };
+      }
       const playbackStrategyService = this.playbackStrategyService;
       if (!playbackStrategyService) {
         this.showError("Playback strategy service is not available.");
@@ -775,6 +787,10 @@ export function createPlaybackCoordinator(deps) {
       let video = this.videosMap.get(eventId);
       if (!video) {
         video = await this.getOldEventById(eventId);
+      }
+      if (wasNeverShown(eventId) || isNeverShownVideo(video)) {
+        this.showError(NOT_AVAILABLE_MESSAGE);
+        return;
       }
       if (!video) {
         if (fallbackUrl || fallbackMagnetCandidate) {

@@ -126,6 +126,8 @@ Click a card to open the video modal and use the **Zap** button (lightning bolt 
 
 Operators can tune thresholds and lists from the Profile modal:
 
+- A built-in list of accounts and file hosts that are never shown (`js/neverShown.js`)
+  holds on every page and in embeds, whatever the site's lists or a visitor's settings say.
 - The **Moderation** tab manages blur and autoplay limits plus the relay-synced mute/ban lists.
 - Each video card’s **More** menu surfaces per-video actions powered by `videoMenuRenderers.js`, including:
   - **Repost** to boost the note as a kind 6 event.

@@ -159,6 +159,7 @@ bitvid will verify your credentials by attempting to list or upload a test file.
 While publication is decentralized and permissionless, individual bitvid instances (clients) may enforce moderation policies:
 
 - **Whitelists ("Invite-only"):** If the instance is in "whitelist mode", your videos will only appear in public feeds if your account has been approved by an admin. You can still share direct links, but discovery is restricted for users on strict instances.
+- **Built-in list:** A few accounts and file hosts are never shown on bitvid.
 - **Blacklists:** Violating community guidelines may result in your account being hidden from this instance.
 - **User Blocks:** Viewers can mute or block your content individually.
 

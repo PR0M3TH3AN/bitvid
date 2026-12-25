@@ -4,6 +4,7 @@ import { isDevMode } from "../config.js";
 import { nostrToolsReady } from "../nostrToolsBootstrap.js";
 import { devLogger, userLogger } from "../utils/logger.js";
 import { recordReq } from "./reqTelemetry.js";
+import { isNeverShownEvent } from "../neverShown.js";
 
 /**
  * The default relay set bitvid bootstraps with before loading a user's
@@ -509,6 +510,12 @@ export { isSimplePoolConstructor, unwrapSimplePool };
 export function shimLegacySimplePoolMethods(pool) {
   if (!pool || typeof pool !== "object" || pool[SIMPLE_POOL_SHIM_KEY]) {
     return pool || null;
+  }
+
+  // Every note from every relay passes here before anybody hears of it.
+  if (typeof pool.verifyEvent === "function") {
+    const verifyEvent = pool.verifyEvent;
+    pool.verifyEvent = (event) => !isNeverShownEvent(event) && verifyEvent(event);
   }
 
   const subscribeMap =
