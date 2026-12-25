@@ -3,11 +3,32 @@
  * bitvid asks whether there was a list before.
  */
 
+import type { Page } from "@playwright/test";
 import { test, expect } from "./helpers/bitvidTestFixture";
 import { finalizeEvent, getPublicKey, nip19 } from "nostr-tools";
 
 const CREATOR = Uint8Array.from(Buffer.from("d3".repeat(32), "hex"));
 const UNREACHABLE = "ws://127.0.0.1:59321";
+
+/** For a red run: which relays bitvid asks, what they say, what the button says. */
+async function whatThePageSees(page: Page, pubkey: string) {
+  const seen = await page
+    .evaluate(async (key) => {
+      const { subscriptions } = await import("/js/subscriptions.js" as string);
+      const { silent, answered, events } = await subscriptions.ownList.ask(key);
+      return {
+        button: document.querySelector("#subscribeToggleBtn")?.textContent?.trim(),
+        notices: [...document.querySelectorAll("#errorContainer, #statusContainer, #successContainer")]
+          .map((node) => node.textContent?.trim())
+          .filter(Boolean),
+        silent,
+        answered,
+        lists: events.length,
+      };
+    }, pubkey)
+    .catch((error) => ({ unreadable: String(error) }));
+  return JSON.stringify(seen);
+}
 
 for (const [name, width, height] of [["phone", 375, 740], ["computer", 1280, 800]] as const) {
   test(`the question before a first list, on a ${name}`, async ({
@@ -30,8 +51,13 @@ for (const [name, width, height] of [["phone", 375, 740], ["computer", 1280, 800
     );
     await page.setViewportSize({ width, height });
     await gotoApp("/");
-    await setTestRelays(page, [(relay as any).wsUrl, UNREACHABLE]);
+    const ownRelays = [(relay as any).wsUrl, UNREACHABLE];
+    await setTestRelays(page, ownRelays);
     await loginAs(page);
+    // Both relays have to be there after signing in, or there is nothing to ask.
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__bitvidTest__.nostrClient.writeRelays))
+      .toEqual(ownRelays);
     await page.evaluate((npub) => {
       location.hash = `#view=channel-profile&npub=${npub}`;
     }, nip19.npubEncode(getPublicKey(CREATOR)));
@@ -45,7 +71,9 @@ for (const [name, width, height] of [["phone", 375, 740], ["computer", 1280, 800
 
     await button.click();
     const question = page.getByRole("dialog").filter({ hasText: "Have you subscribed to anybody on bitvid before?" });
-    await expect(question).toBeVisible({ timeout: 60000 });
+    await question.waitFor({ timeout: 60000 }).catch(async (error) => {
+      throw new Error(`No question came. ${await whatThePageSees(page, testPubkey)}`, { cause: error });
+    });
     // The press shows at once, and can't be made twice.
     await expect(button).toHaveText("Subscribing…");
     await expect(button).toBeDisabled();
