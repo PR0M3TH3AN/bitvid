@@ -4301,7 +4301,9 @@ function renderSubscribeButton(channelHex) {
         ]);
         const message = permissionErrorCodes.has(err?.code)
           ? "Your Nostr extension must support NIP-04 to manage private lists."
-          : "Failed to update your subscriptions. Please try again.";
+          : err?.code === "subscriptions-not-loaded"
+            ? err.message
+            : "Failed to update your subscriptions. Please try again.";
         currentApp?.showError?.(message);
       }
     });

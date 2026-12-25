@@ -850,7 +850,11 @@ export function createFeedCoordinator(deps) {
         this.feedTelemetryState?.activeFeed === activeFeed &&
         ownsView(this, view, container);
       const normalizedReason = typeof reason === "string" ? reason : undefined;
-      const fallback = Array.isArray(fallbackVideos) ? fallbackVideos : [];
+      // The fallback has not been through the kids filters, so For Kids never uses it.
+      const fallback =
+        feedType !== FEED_TYPES.KIDS && Array.isArray(fallbackVideos)
+          ? fallbackVideos
+          : [];
       let runtime = {};
       let metadataModifier = (m) => m;
 

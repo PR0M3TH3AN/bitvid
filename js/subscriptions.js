@@ -59,6 +59,7 @@ import {
   computeIncrementalSinceWithOverlap,
   selectNewestListEvent,
 } from "./nostr/listEventOrdering.js";
+import { assertListLoaded, renderNotLoaded } from "./subscriptionsNotLoaded.js";
 
 const SUBSCRIPTION_SET_KIND =
   getNostrEventSchema(NOTE_TYPES.SUBSCRIPTION_LIST)?.kind ?? 30000;
@@ -456,9 +457,9 @@ class SubscriptionsManager {
           this.loaded = true;
           this.loadedFromCache = false;
           this.lastSuccessfulSyncAt = Date.now();
-        } else {
-           // We have data loaded, and relays returned nothing.
-           // This means no updates. We keep what we have.
+        } else if (this.dataReady || !this._pendingDecryptEvent) {
+           // Loaded, and nothing new from the relays: keep what we have. A list
+           // we found but couldn't read stays "not loaded", not "empty".
            devLogger.log("[SubscriptionsManager] No updates from relays.");
            this.uiReady = true;
            this.dataReady = true;
@@ -890,7 +891,7 @@ class SubscriptionsManager {
     if (!userPubkey) {
       throw new Error("No user pubkey => cannot toggleChannel.");
     }
-    await this.ensureLoaded(userPubkey);
+    assertListLoaded(await this.ensureLoaded(userPubkey));
     const isSubscribed = this.isSubscribed(channelHex) === true;
     try {
       if (isSubscribed) {
@@ -1216,7 +1217,7 @@ class SubscriptionsManager {
     if (!userPubkey) {
       throw new Error("No user pubkey => cannot addChannel.");
     }
-    await this.ensureLoaded(userPubkey);
+    assertListLoaded(await this.ensureLoaded(userPubkey));
     if (!normalizedChannel) {
       devLogger.warn("Attempted to subscribe to invalid pubkey", channelHex);
       return;
@@ -1246,7 +1247,7 @@ class SubscriptionsManager {
     if (!userPubkey) {
       throw new Error("No user pubkey => cannot removeChannel.");
     }
-    await this.ensureLoaded(userPubkey);
+    assertListLoaded(await this.ensureLoaded(userPubkey));
     if (!normalizedChannel) {
       devLogger.warn("Attempted to remove invalid pubkey from subscriptions", channelHex);
       return;
@@ -1514,15 +1515,10 @@ class SubscriptionsManager {
       return null;
     }
 
-    try {
-      await this.ensureLoaded(userPubkey);
-    } catch (error) {
-      userLogger.error(
-        "[SubscriptionsManager] Failed to load subscriptions while rendering feed:",
-        error,
-      );
+    if (container && !this.hasRenderedOnce) {
+      this._renderLoading(container, "Fetching subscriptions…");
     }
-
+    const loadResult = await this.ensureLoaded(userPubkey);
     const channelHexes = this.getSubscribedAuthors();
     if (!container) {
       this.lastRunOptions = {
@@ -1530,6 +1526,15 @@ class SubscriptionsManager {
         limit,
         containerId
       };
+      this.hasRenderedOnce = false;
+      return null;
+    }
+
+    if (!channelHexes.length && loadResult?.ok === false) {
+      renderNotLoaded(container, () => {
+        this.showSubscriptionVideos(userPubkey, containerId, { limit, reason });
+      });
+      this.lastRunOptions = { actorPubkey: userPubkey, limit, containerId };
       this.hasRenderedOnce = false;
       return null;
     }
