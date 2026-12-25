@@ -34,6 +34,10 @@ const { getDefaultPlatformFeePercent } = await import(
 );
 const { default: ZapController } = await import("../js/ui/zapController.js");
 
+const FEE = getDefaultPlatformFeePercent();
+const { creatorShare: CREATOR_SATS, platformShare: PLATFORM_SATS } =
+  calculateZapShares(1000);
+
 function walletThat(fails) {
   const paid = [];
   let current = "";
@@ -79,8 +83,8 @@ function tip(deps, lightningAddress, amountSats = 1000) {
   assert.deepEqual(
     receipts.map((r) => [r.recipientType, r.status, r.amount]),
     [
-      ["creator", "error", 700],
-      ["platform", "error", 300],
+      ["creator", "error", CREATOR_SATS],
+      ["platform", "error", PLATFORM_SATS],
     ]
   );
   assert.match(receipts[1].error.message, /creator's payment did not go through/);
@@ -99,9 +103,9 @@ for (const missing of ["", "   ", null, undefined]) {
   const addresses = { creatorAddress: CREATOR, platformAddress: PLATFORM };
   assert.equal(
     describeZapSplit({ shares, ...addresses }),
-    "Creator gets 700 sats • bitvid gets 300 sats"
+    `Creator gets ${CREATOR_SATS} sats • bitvid gets ${PLATFORM_SATS} sats`
   );
-  assert.match(describeZapSplit(), /bitvid gets 30% of a tip/);
+  assert.match(describeZapSplit(), new RegExp(`bitvid gets ${FEE}% of a tip`));
   assert.match(
     describeZapSplit({ shares, creatorAddress: " Platform@Example.com ", platformAddress: PLATFORM }),
     /^All 1000 sats go to bitvid\./
@@ -114,9 +118,8 @@ for (const missing of ["", "   ", null, undefined]) {
     new URL("../content/docs/community/how-tips-work.md", import.meta.url),
     "utf8"
   );
-  const fee = getDefaultPlatformFeePercent();
-  assert.ok(page.includes(`| bitvid | ${fee}% |`), "terms show bitvid's share");
-  assert.ok(page.includes(`| The creator | ${100 - fee}% |`), "terms show the creator's share");
+  assert.ok(page.includes(`| bitvid | ${FEE}% |`), "terms show bitvid's share");
+  assert.ok(page.includes(`| The creator | ${100 - FEE}% |`), "terms show the creator's share");
   const shares = calculateZapShares(1000);
   assert.ok(
     page.includes(

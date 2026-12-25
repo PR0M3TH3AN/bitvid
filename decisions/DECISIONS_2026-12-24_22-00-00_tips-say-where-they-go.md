@@ -5,4 +5,4 @@
 - **No fallback to the platform address.** The code already refused a tip to a creator without a Lightning address. The config comment and docs said it went to the platform; they now say what the code does, and a test holds it.
 - **One wording for both tip windows**, in `js/payments/zapSplitRules.js`. A channel paid at bitvid's own address says that the whole tip goes to bitvid.
 - **Terms page** `content/docs/community/how-tips-work.md`. A test fails if its percentages differ from `PLATFORM_FEE_PERCENT`.
-- Not changed: the 30% share itself.
+- **The share is 8%** (30% before), the owner's decision, 24 December 2026.

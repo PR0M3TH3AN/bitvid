@@ -6,10 +6,10 @@ These are the terms for sending and receiving tips on bitvid. Tips are paid in b
 
 | | Share of the tip |
 |---|---|
-| The creator | 70% |
-| bitvid | 30% |
+| The creator | 92% |
+| bitvid | 8% |
 
-For example, on a tip of 1,000 sats the creator gets 700 sats and bitvid gets 300 sats. Shares are rounded to whole sats, and the odd sat goes to the creator.
+For example, on a tip of 1,000 sats the creator gets 920 sats and bitvid gets 80 sats. Shares are rounded to whole sats, and the odd sat goes to the creator.
 
 The tip window shows both amounts before you press Send.
 

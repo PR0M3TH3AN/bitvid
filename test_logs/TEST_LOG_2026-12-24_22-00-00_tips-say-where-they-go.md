@@ -5,3 +5,5 @@
 - `npm run lint`: pass. `npm run build`: pass.
 - Built site in headless Chrome, relays blocked: the terms page opens, the tip window and menu show the new wording, no page errors. No real payment was made.
 - The full unit suite and the e2e tests are left to CI.
+- Share set to 8%: the five tip and config tests and lint pass again.
+- CI's `login-flows` "buttons hide after logout" failed. Run four times locally it fails 3 of 4 on this branch and 3 of 4 on main (69b89d70), so it is not from this change.

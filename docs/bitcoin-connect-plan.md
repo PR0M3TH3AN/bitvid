@@ -133,7 +133,7 @@ points converge immediately and everything downstream is untouched.
 - Re-run bitvid's `validateWalletUri` on the extracted string; don't trust the lib
   blindly. Keep the explicit "a wallet-connect URI can SPEND" warning on the
   encrypted-sync toggle.
-- Payment invariants unchanged: `PLATFORM_FEE_PERCENT=30` split, preimage
+- Payment invariants unchanged: `PLATFORM_FEE_PERCENT` split, preimage
   verification, and the "a pay_invoice timeout must NEVER auto-resend" rule all live
   in `js/payments/*` and are not touched.
 

@@ -179,7 +179,7 @@ export const MAX_WALLET_DEFAULT_ZAP = 100000000;
  * you want to keep a fractional cut—e.g., `2.5` represents a 2.5% fee. The
  * default of `0` disables the fee so creators receive the full payment.
  */
-export const PLATFORM_FEE_PERCENT = 30;
+export const PLATFORM_FEE_PERCENT = 8;
 
 /**
  * Lightning address that receives the platform's own share of a tip.
