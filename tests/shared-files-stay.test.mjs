@@ -202,6 +202,29 @@ test("somebody with many videos: the oldest one counts too, however few a relay 
   assert.deepEqual(removed, [FILM]);
 });
 
+test("asking ends: too many pages, or too long, and the file stays", async () => {
+  const many = (count) =>
+    Array.from({ length: count }, (_, i) => entry(`more-${i}`, 100 + i, { url: `${BASE}/u/me/${i}/film.mp4` }));
+  assert.equal(await wipe({ most: 2, relays: [many(39)] }), "");
+  assert.equal(await wipe({ most: 2, relays: [many(41)] }), "unsure");
+  const { now: clock } = Date;
+  let at = clock();
+  Date.now = () => (at += 5000);
+  try {
+    assert.equal(await wipe({ most: 2, relays: [many(20)] }), "unsure");
+  } finally {
+    Date.now = clock;
+  }
+  assert.deepEqual(removed, [FILM]);
+});
+
+test("the entries left behind after deletes don't use the pages up", async () => {
+  const gone = Array.from({ length: 60 }, (_, i) => entry(`gone-${i}`, 100 + i, { url: "", deleted: true }));
+  assert.equal(await wipe({ most: 2, relays: [[...gone, entry("two", 5, { url: FILM })]] }), "shared");
+  assert.equal(await wipe({ most: 2, relays: [gone] }), "");
+  assert.deepEqual(removed, [FILM]);
+});
+
 test("one of the person's relays doesn't answer: the file stays", async () => {
   await edit({ ...newFilm, relays: [[now], "silent"] });
   // It answers once and then falls silent.
