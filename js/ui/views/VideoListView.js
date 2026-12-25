@@ -439,7 +439,6 @@ export class VideoListView {
     const previouslyRenderedIds = new Set(this.renderedVideoIds);
     this.renderedVideoIds.clear();
 
-    const allEvents = this.utils.getAllEvents();
     const fragment = this.document?.createDocumentFragment?.();
     if (!fragment) {
       return displayVideos;
@@ -497,11 +496,6 @@ export class VideoListView {
           ? this.formatters.formatTimeAgo(fallbackTimestamp)
           : "";
 
-      let hasOlder = false;
-      if (canEdit && video.videoRootId) {
-        hasOlder = this.utils.hasOlderVersion(video, allEvents);
-      }
-
       const pointerInfo = this.utils.derivePointerInfo(video);
       if (pointerInfo) {
         this.utils.persistWatchHistoryMetadata(video, pointerInfo);
@@ -554,7 +548,8 @@ export class VideoListView {
         capabilities: {
           canEdit,
           canDelete,
-          canRevert: hasOlder,
+          // Away while it is rebuilt.
+          canRevert: false,
           canManageBlacklist,
         },
         helpers: {
