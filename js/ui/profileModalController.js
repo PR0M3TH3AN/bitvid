@@ -5516,11 +5516,11 @@ export class ProfileModalController {
     this.profileSwitcherSelectionPubkey = null;
     this.renderSavedProfiles();
 
-    try {
-      await this.refreshAdminPaneState();
-    } catch (error) {
-      userLogger.warn("Failed to refresh admin pane after logout:", error);
-    }
+    // No refresh here: it waits for the moderation lists from the relays, and
+    // everything below would stay on screen until they answer.
+    this.runIdentityResetStep("admin-pane", () =>
+      this.adminController.renderer.hideAdminPane(this.adminController),
+    );
 
     if (
       this.subscriptionsService &&

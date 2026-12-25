@@ -1571,6 +1571,39 @@ test('handleAuthLogin: a throwing DM reset does not skip the saved-profiles rese
   );
 });
 
+test('handleAuthLogout clears the panes without waiting for the moderation lists', async (t) => {
+  const controller = createController({
+    callbacks: { onAdminMutation: () => new Promise(() => {}) },
+  });
+  await controller.load();
+  t.after(() => {
+    try {
+      controller.hide({ silent: true });
+    } catch {}
+    resetRuntimeFlags();
+  });
+
+  controller.navButtons.admin.classList.remove('hidden');
+  controller.panes.admin.classList.remove('hidden');
+  const entry = document.createElement('li');
+  controller.adminModeratorList.appendChild(entry);
+  let subscriptionsCleared = 0;
+  controller.clearSubscriptionsList = () => {
+    subscriptionsCleared += 1;
+  };
+
+  const outcome = await Promise.race([
+    controller.handleAuthLogout({ activeProfilePubkey: null }),
+    new Promise((resolve) => setTimeout(resolve, 1000, 'still waiting')),
+  ]);
+
+  assert.equal(outcome, true);
+  assert.equal(subscriptionsCleared, 1);
+  assert.equal(controller.navButtons.admin.classList.contains('hidden'), true);
+  assert.equal(controller.panes.admin.classList.contains('hidden'), true);
+  assert.equal(controller.adminModeratorList.children.length, 0);
+});
+
 test('refreshOpenPanesForActiveIdentity re-runs the active pane only when the modal is open', async (t) => {
   const controller = createController();
   await controller.load();

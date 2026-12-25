@@ -19,6 +19,7 @@ import {
   createListCacheProbe,
   waitForListCaches,
 } from "./feedListCacheGate.js";
+import { clearSignedOutPage } from "./clearSignedOutPage.js";
 
 /**
  * Kick a background watch-history refresh after login, once the feed-driving
@@ -1014,17 +1015,26 @@ export function createAuthSessionCoordinator(deps) {
       // Deduplicate concurrent calls — the auth:logout event listener may
       // fire-and-forget this method while requestLogout() also awaits it.
       // Return the in-flight promise so both callers resolve together.
-      if (this._pendingLogoutPromise) {
-        return this._pendingLogoutPromise;
+      // Someone who signed in meanwhile and signs out again (another detail,
+      // with their pubkey) needs a cleanup of their own.
+      const pending = this._pendingLogout;
+      if (pending && (pending.detail === detail || !detail?.previousPubkey)) {
+        return pending.promise;
       }
 
       // Coordinator methods are bound to the Application instance, so
       // private coordinator helpers must be reached through the coordinator object.
-      this._pendingLogoutPromise = this._auth._executeAuthLogout(detail);
+      const current = {
+        detail,
+        promise: this._auth._executeAuthLogout(detail),
+      };
+      this._pendingLogout = current;
       try {
-        return await this._pendingLogoutPromise;
+        return await current.promise;
       } finally {
-        this._pendingLogoutPromise = null;
+        if (this._pendingLogout === current) {
+          this._pendingLogout = null;
+        }
       }
     },
 
@@ -1037,6 +1047,7 @@ export function createAuthSessionCoordinator(deps) {
         }
       }
 
+      clearSignedOutPage(this);
       this.resetViewLoggingState();
       this.pendingModalZapOpen = false;
 
@@ -1083,7 +1094,6 @@ export function createAuthSessionCoordinator(deps) {
         this.renderSavedProfiles();
       }
 
-      this.applyLoggedOutUiState();
       this.updateShareNostrAuthState({ reason: "auth-logout" });
       if (typeof this.refreshUnreadDmIndicator === "function") {
         void this.refreshUnreadDmIndicator({ reason: "auth-logout" });
@@ -1147,22 +1157,6 @@ export function createAuthSessionCoordinator(deps) {
           this.zapController.setVisibility(Boolean(this.currentVideo?.lightningAddress));
         } catch (error) {
           devLogger.warn("Failed to reset zap controller during logout:", error);
-        }
-      }
-
-      if (typeof this.nostrService?.stopDirectMessageSubscription === "function") {
-        try {
-          this.nostrService.stopDirectMessageSubscription();
-        } catch (error) {
-          devLogger.warn("Failed to stop DM subscription during logout:", error);
-        }
-      }
-
-      if (typeof this.nostrService?.clearDirectMessages === "function") {
-        try {
-          this.nostrService.clearDirectMessages({ emit: true });
-        } catch (error) {
-          devLogger.warn("Failed to clear cached DMs during logout:", error);
         }
       }
 

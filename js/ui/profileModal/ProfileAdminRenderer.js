@@ -42,6 +42,28 @@ export class ProfileAdminRenderer {
     toggleMessage(controller.blacklistEmpty, "Loading blacklist…");
   }
 
+  /** Signed out: nobody may edit the lists, so the pane goes without asking a relay. */
+  hideAdminPane(controller) {
+    const { navButtons, panes } = controller.mainController;
+    const adminNav = navButtons.admin;
+    const adminPane = panes.admin;
+    const wasActive =
+      adminNav instanceof HTMLElement && adminNav.dataset.state === "active";
+
+    if (adminNav instanceof HTMLElement) {
+      adminNav.classList.add("hidden");
+      adminNav.setAttribute("aria-selected", "false");
+    }
+    if (adminPane instanceof HTMLElement) {
+      adminPane.classList.add("hidden");
+      adminPane.setAttribute("aria-hidden", "true");
+    }
+    this.clearAdminLists(controller);
+    if (wasActive) {
+      controller.mainController.selectPane("account");
+    }
+  }
+
   clearAdminLists(controller) {
     this.storeAdminEmptyMessages(controller);
     if (controller.adminModeratorList) {
