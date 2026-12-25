@@ -71,7 +71,7 @@ test("no relay has confirmed the delete: the file stays, and the page says so", 
   assert.deepEqual(removed, []);
   assert.deepEqual(said, [
     "Deleting. Please wait.",
-    "No relay has confirmed the delete yet, so your video and its file are still up. Try again in a bit.",
+    "Sent, but no relay has confirmed it yet. Your video may still be up, and its file stays in your storage. Try again in a bit.",
   ]);
 });
 
@@ -97,7 +97,7 @@ test("the film can't be removed, or storage is locked: the page says so, last of
   });
   assert.equal(
     failed.said.at(-1),
-    "The video is deleted, but its file couldn't be removed from your storage. You can remove it under My Videos.",
+    "The video is deleted, but its file couldn't be removed from your storage. You can remove it under My Videos. If you uploaded it today, it's listed there tomorrow.",
   );
   const locked = await deleteAll(sent(yes, yes), {
     unlocked: false,
@@ -105,7 +105,7 @@ test("the film can't be removed, or storage is locked: the page says so, last of
   });
   assert.equal(
     locked.said.at(-1),
-    "The video is deleted, but its file is still in your storage, because that's locked. Unlock it, then remove the file under My Videos.",
+    "The video is deleted, but its file is still in your storage, because that's locked. Unlock it, then remove the file under My Videos. If you uploaded it today, it's listed there tomorrow.",
   );
 });
 

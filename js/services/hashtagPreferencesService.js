@@ -13,7 +13,7 @@ import {
 } from "../nostrEventSchemas.js";
 import {
   publishEventToRelays,
-  assertAnyRelayAcceptedOrUnconfirmed,
+  assertAnyRelayAccepted,
 } from "../nostrPublish.js";
 import { userLogger, devLogger } from "../utils/logger.js";
 import {
@@ -1542,17 +1542,10 @@ class HashtagPreferencesService {
       signedEvent,
     );
 
-    // All-timeout (unconfirmed) publish of the replaceable preferences list is a
-    // soft success — sent + almost always persisted; don't throw. Explicit
-    // rejections still throw.
-    const publishSummary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, {
+    // Saved only once a relay says so; silence isn't enough.
+    const publishSummary = assertAnyRelayAccepted(publishResults, {
       context: "hashtag-preferences",
     });
-    if (publishSummary.unconfirmed) {
-      userLogger.warn(
-        `${LOG_PREFIX} Preferences not acknowledged by any relay within the timeout; treating as optimistic success (reconciles on next load).`,
-      );
-    }
 
     if (publishSummary.failed?.length) {
       publishSummary.failed.forEach(({ url, error }) => {

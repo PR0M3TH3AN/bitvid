@@ -3,6 +3,13 @@ import { devLogger } from "./utils/logger.js";
 
 export const RELAY_PUBLISH_TIMEOUT_MS = 10_000;
 
+/** What the page says when a relay was sent something and nobody has answered. */
+export const SENT_UNCONFIRMED = "Sent, but no relay has confirmed it yet.";
+
+// Sent, no answer: our own words, and those of nostr-tools. Its "connection timed
+// out" is something else: that relay was never reached, so nothing was sent.
+const NO_ANSWER = /^publish (timeout|timed out)$/i;
+
 function normalizeReason(error) {
   if (error instanceof Error) {
     return error.message || "publish failed";
@@ -347,11 +354,7 @@ export function describePublishOutcome({
     // almost always persisted (it shows up after a refresh). Say exactly that:
     // neither a hard failure nor a fake "published to N relays".
     if (unconfirmed === true) {
-      return {
-        tone: "warning",
-        message:
-          "Video sent, but no relay has confirmed receiving it yet. It should appear shortly — refresh in a moment to double-check.",
-      };
+      return { tone: "warning", message: SENT_UNCONFIRMED };
     }
     return {
       tone: "error",
@@ -389,12 +392,9 @@ export function anyRelayAcceptedInSummaries(summaries = []) {
   });
 }
 
-// A RelayPublishError whose per-relay failures are ALL "publish timeout" means the
-// event was sent but not ACKed in the window — NOT that any relay rejected it. For
-// an idempotent, replaceable event this almost always persisted (users see it
-// after a refresh), so callers that publish such events can treat this as a soft
-// success instead of a hard error. An explicit rejection has a different reason
-// and returns false, so it still fails loudly.
+// A RelayPublishError whose per-relay failures are ALL "no answer" means the event
+// was sent but not ACKed in the window — NOT that any relay rejected it. An explicit
+// rejection, or a relay that was never reached, returns false and fails loudly.
 export function relayPublishFailuresAreAllTimeouts(error) {
   const failures = Array.isArray(error?.relayFailures) ? error.relayFailures : [];
   if (!failures.length) {
@@ -402,15 +402,14 @@ export function relayPublishFailuresAreAllTimeouts(error) {
   }
   return failures.every((failure) => {
     const reason = typeof failure?.reason === "string" ? failure.reason : "";
-    return /timeout/i.test(reason);
+    return NO_ANSWER.test(reason);
   });
 }
 
-// Like assertAnyRelayAccepted, but for idempotent/replaceable publishes: when the
-// only reason nothing was accepted is that every relay timed out (unconfirmed),
-// don't throw — return a summary flagged `{ unconfirmed: true }` so the caller can
-// treat it as an optimistic success (reconciles on next load). An explicit relay
-// rejection (or an empty/other failure set) still throws exactly as before.
+// Like assertAnyRelayAccepted, but when no relay has answered yet, don't throw:
+// return a summary flagged `{ unconfirmed: true }`. Only for callers that tell the
+// person so (upload, edit, delete). A list must not count as saved on silence. An
+// explicit relay rejection (or an empty/other failure set) still throws.
 export function assertAnyRelayAcceptedOrUnconfirmed(results = [], options = {}) {
   try {
     const summary = assertAnyRelayAccepted(results, options);
