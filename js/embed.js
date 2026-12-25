@@ -1,6 +1,9 @@
 import Application from "./app.js";
 import { nostrClient } from "./nostrClientFacade.js";
-import { convertEventToVideo, getDTagValueFromTags } from "./nostr/index.js";
+import { getDTagValueFromTags } from "./nostr/index.js";
+import { readVideoEvent } from "./nostr/readVideoEvent.js";
+import { accessControl } from "./accessControl.js";
+import { isHeldBack } from "./app/heldBackVideo.js";
 import { sanitizeRelayList } from "./nostr/nip46Client.js";
 import { resolveVideoPointer } from "./utils/videoPointer.js";
 import { devLogger, userLogger } from "./utils/logger.js";
@@ -189,6 +192,27 @@ const buildRelayList = (relays) => {
   return result;
 };
 
+const readPlayable = (rawEvent) => {
+  const video = readVideoEvent(rawEvent);
+  return video.invalid ? null : video;
+};
+
+// The site's block lists, already kept from an earlier visit or read now. A slow
+// relay must not keep the player closed, so the wait has an end.
+const LISTS_WAIT_MS = 5000;
+const listsReady = async () => {
+  if (accessControl.isHydrated()) {
+    accessControl.ensureReady();
+    return;
+  }
+  await Promise.race([
+    accessControl.waitForReady().catch((error) => {
+      devLogger.warn("[embed] Failed to read the block lists:", error);
+    }),
+    new Promise((resolve) => setTimeout(resolve, LISTS_WAIT_MS)),
+  ]);
+};
+
 const resolveEventFromPointer = async (pointer) => {
   const decoded = decodePointer(pointer);
   if (!decoded) {
@@ -208,7 +232,7 @@ const resolveEventFromPointer = async (pointer) => {
             relays: buildRelayList(relays),
           });
           if (raw) {
-            video = convertEventToVideo(raw);
+            video = readPlayable(raw);
           }
         } catch (error) {
           devLogger.warn("[embed] Failed to fetch nevent via relays:", error);
@@ -283,7 +307,7 @@ const resolveEventFromPointer = async (pointer) => {
       }
     }
 
-    const video = rawEvent ? convertEventToVideo(rawEvent) : null;
+    const video = rawEvent ? readPlayable(rawEvent) : null;
     diag?.emit("event-request", {
       type: "done",
       naddr: { kind, pubkey, identifier },
@@ -383,6 +407,7 @@ const startEmbed = async () => {
 
   await ensureNostrReady();
 
+  const lists = listsReady();
   let resolved = null;
   try {
     resolved = await resolveEventFromPointer(pointer);
@@ -392,7 +417,13 @@ const startEmbed = async () => {
 
   const video = resolved?.video || null;
   if (!video) {
-    setStatus("Unable to resolve the requested video.", "error");
+    setStatus("This video couldn't be loaded. Try again.", "error");
+    return;
+  }
+
+  await lists;
+  if (isHeldBack(video, { accessControl, viewerPubkey: nostrClient.pubkey })) {
+    setStatus("This content has been removed or is not allowed.", "error");
     return;
   }
 

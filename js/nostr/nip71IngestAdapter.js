@@ -166,8 +166,11 @@ export function buildVideoFromNip71Event(event = {}) {
       : "";
 
   // content-warning → isNsfw so the standard NSFW gate (ALLOW_NSFW_CONTENT) and
-  // blur thresholds apply to ingested content too.
-  const isNsfw = Boolean(trimString(metadata.contentWarning));
+  // blur thresholds apply to ingested content too. The reason is optional in
+  // NIP-36, so the tag alone is enough.
+  const isNsfw = (Array.isArray(event.tags) ? event.tags : []).some(
+    (tag) => Array.isArray(tag) && tag[0] === "content-warning",
+  );
 
   const hashtags = Array.isArray(metadata.hashtags)
     ? metadata.hashtags

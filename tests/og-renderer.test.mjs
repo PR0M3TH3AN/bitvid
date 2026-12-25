@@ -191,6 +191,25 @@ test("whitelist mode admits a listed author and rejects an unlisted one", () => 
   );
 });
 
+test("with every creator allowed, the block list must have been read", () => {
+  const open = { whitelistEnabled: false, blacklistRequired: true };
+  assert.equal(
+    isPubliclyShareable(publicVideo(), { ...open, blacklist: null }).reason,
+    "blacklist-unavailable"
+  );
+  assert.equal(
+    isPubliclyShareable(publicVideo(), { ...open, blacklist: new Set() }).allowed,
+    true
+  );
+  assert.equal(
+    isPubliclyShareable(publicVideo(), {
+      ...open,
+      blacklist: new Set([PUBKEY]),
+    }).reason,
+    "blacklisted"
+  );
+});
+
 test("gated videos render the generic site card, leaking no metadata", () => {
   const video = publicVideo();
   video.isPrivate = true;

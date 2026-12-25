@@ -106,8 +106,15 @@ Info JSON:               https://cdn.example.com/uploads/demo/video.info.json
 4. **Operator playbook**: If a deployment causes playback regressions, flip the relevant feature flags back to their default values in `js/constants.js` and redeploy. Capture the rollback steps in AGENTS.md and the PR description so the Main channel stays stable.
 5. **Deep dive**: See [`docs/playback-fallback.md`](docs/playback-fallback.md) for the call flow into `playbackService`, magnet normalization details, and fallback hand-off points.
 
+### Shared links
+
+- **Link format**: `/?v=<nevent>`. It opens videos put up through bitvid (kind `30078`) and videos from other Nostr apps (NIP-71 kinds `21`, `22`, `34235`, `34236`), the same ones the front page shows. Both forms are read by `js/nostr/readVideoEvent.js`.
+- **When a video doesn't open**: "This video couldn't be loaded. Try again." means no relay answered with a readable video; that answer isn't stored. "This content has been removed or is not allowed." is kept for deleted, blocked and adult videos.
+- **Picture and title in a chat**: `api/og.js` gives chat programs the video's own card and follows `DEFAULT_WHITELIST_MODE_ENABLED`, like the site. Adult, private, deleted and blocked videos get bitvid's general card, and so does every video while the block list can't be read.
+
 ### Embed player
 
+- **Same rules as the site**: blocked creators, blocked videos and adult videos don't play in the embedded player either (`js/app/heldBackVideo.js`).
 - **Embed URL format**: `/embed.html?pointer=<naddr-or-nevent>&playback=<url|torrent>`. The `pointer` can be a NIP-19 `naddr`/`nevent`, a `kind:pubkey:d` string, or a raw hex event id. The `playback` query param forces CDN (`url`) or WebTorrent (`torrent`) mode; omit it to let bitvid choose automatically.
 - **Same-origin requirement**: To reuse session-actor storage for view counters, the embed must be served from the same origin as the parent page (so the iframe can access the same storage bucket).
 - **Framing headers**: If you intend to embed across sites, ensure your hosting headers allow framing (e.g., Netlify `_headers` with `Content-Security-Policy: frame-ancestors *` or a narrowed allowlist).

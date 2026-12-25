@@ -14,6 +14,10 @@ import {
   detachHls,
   isHlsUrl,
 } from "../services/hlsPlayback.js";
+import { isAdultHeldBack } from "./heldBackVideo.js";
+
+const NOT_LOADED_MESSAGE = "This video couldn't be loaded. Try again.";
+const NOT_ALLOWED_MESSAGE = "This content has been removed or is not allowed.";
 
 /**
  * Normalize a deep-link / caller "force this playback source" value to the
@@ -93,25 +97,13 @@ export function createPlaybackCoordinator(deps) {
             Array.isArray(decoded.data.relays) && decoded.data.relays.length
               ? decoded.data.relays[0]
               : null;
-          // 1) check local map
-          let localMatch = this.videosMap.get(eventId);
-          if (localMatch) {
-            this.playVideoByEventId(eventId, { relay, forcedSource });
-          } else {
-            // 2) fallback => getOldEventById
-            this.getOldEventById(eventId)
-              .then((video) => {
-                if (video) {
-                  this.playVideoByEventId(eventId, { relay, forcedSource });
-                } else {
-                  this.showError("No matching video found for that link.");
-                }
-              })
-              .catch((err) => {
-                devLogger.error("Error fetching older event by ID:", err);
-                this.showError("Could not load videos for the share link.");
-              });
-          }
+          // Looks the video up, applies every rule and says what went wrong.
+          this.playVideoByEventId(eventId, { relay, forcedSource }).catch(
+            (err) => {
+              devLogger.error("Error opening the shared video:", err);
+              this.showError(NOT_LOADED_MESSAGE);
+            },
+          );
         }
       } catch (err) {
         devLogger.error("Error decoding nevent:", err);
@@ -768,13 +760,22 @@ export function createPlaybackCoordinator(deps) {
       this.pendingModeratedPlayback = null;
 
       if (this.blacklistedEventIds.has(eventId)) {
-        this.showError("This content has been removed or is not allowed.");
+        this.showError(NOT_ALLOWED_MESSAGE);
         return;
       }
 
       let video = this.videosMap.get(eventId);
-      if (!video) {
+      if (!video || video.invalid) {
         video = await this.getOldEventById(eventId);
+      }
+      if (video?.invalid) {
+        video = null;
+      }
+      // The lookup returns nothing for a video it holds back, so ask what is known.
+      const known = video || nostrClient?.allEvents?.get(eventId) || null;
+      if (isAdultHeldBack(known, { viewerPubkey: nostrClient?.pubkey })) {
+        this.showError(NOT_ALLOWED_MESSAGE);
+        return;
       }
       if (!video) {
         if (fallbackUrl || fallbackMagnetCandidate) {
@@ -786,7 +787,7 @@ export function createPlaybackCoordinator(deps) {
             trigger: hasTrigger ? hint.trigger : null,
           });
         }
-        this.showError("Video not found or has been removed.");
+        this.showError(known?.deleted ? NOT_ALLOWED_MESSAGE : NOT_LOADED_MESSAGE);
         return;
       }
 
@@ -813,11 +814,11 @@ export function createPlaybackCoordinator(deps) {
           inHexSet: accessControl.whitelistPubkeys?.has?.(video.pubkey),
         });
         if (accessControl.isBlacklisted(authorNpub)) {
-          this.showError("This content has been removed or is not allowed.");
+          this.showError(NOT_ALLOWED_MESSAGE);
         } else if (accessControl.whitelistMode()) {
           this.showError("This content is not from a whitelisted author.");
         } else {
-          this.showError("This content has been removed or is not allowed.");
+          this.showError(NOT_ALLOWED_MESSAGE);
         }
         return;
       }
