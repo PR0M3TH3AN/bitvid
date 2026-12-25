@@ -30,6 +30,8 @@ const client = makeS3Client({
   forcePathStyle: true,
 });
 const list = () => client.send(new library.ListObjectsV2Command({ Bucket: "films", Prefix: "u/" }));
+const { listObjects } = await import("../js/storage/s3-multipart.js");
+const { listVideoStorageObjects } = await import("../js/services/r2ServiceHelpers.js");
 const page = (files, before = "") =>
   `<?xml version="1.0" encoding="UTF-8"?>${before}<ListBucketResult><IsTruncated>false</IsTruncated>${files}</ListBucketResult>`;
 
@@ -48,6 +50,26 @@ test("a full page of 1000 files with special characters in their names is read",
   assert.deepEqual(Contents.map(({ Key }) => Key), Array.from({ length: 1000 }, (_, index) => name(index)));
   assert.equal(Contents[999].ETag, '"e999"');
   assert.equal(Contents[999].LastModified.toISOString(), "2026-12-25T10:00:00.000Z");
+});
+
+const quotes = (files, each) =>
+  page(Array.from({ length: files }, (_, index) =>
+    `<Contents><Key>${"&quot;".repeat(each)}</Key><ETag>&quot;e${index}&quot;</ETag></Contents>`).join(""));
+
+test("the fullest page there can be is read, and one above it is a failure, not an empty list", async () => {
+  // The page asks through the same code as "My Videos".
+  const ask = () =>
+    listVideoStorageObjects(
+      { ensureS3SdkLoaded, makeR2Client: () => client, makeS3Client: () => client, listObjects },
+      { npub: "npub1me", credentials: { provider: "cloudflare_r2", accountId: "sample", bucket: "films", accessKeyId: "sample", secretAccessKey: "sample" } },
+    );
+  answer = quotes(1000, 1024);
+  const full = await ask();
+  assert.equal(full.ok, true);
+  assert.equal(full.keys.length, 1000);
+  assert.equal(full.keys[999], '"'.repeat(1024));
+  answer = quotes(1010, 1024);
+  assert.deepEqual(await ask(), { ok: false, reason: "list-error", keys: [] });
 });
 
 test("an answer that defines special characters of its own is refused", async () => {

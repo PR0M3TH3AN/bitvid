@@ -209,3 +209,24 @@ test("the pane loads all of the person's videos, not only the newest page", asyn
   await service.fetchVideosByAuthors([ME]);
   assert.equal(nostrClient.allEvents.size, 5);
 });
+
+test("a list that can't be had is said, and never looks like an empty one", async () => {
+  const SAID = "bitvid couldn't show the files in your storage. Try again in a bit.";
+  const pane = makePane({ relays: [[], []] });
+  const { r2Service } = pane.mainController.services;
+  const works = r2Service.listVideoStorageObjects;
+  const ask = async (list) => {
+    r2Service.listVideoStorageObjects = list;
+    await pane.populate();
+    await settle();
+    return shown();
+  };
+  const failed = { files: [], note: SAID, deleteAll: false };
+  assert.deepEqual(await ask(async () => ({ ok: false, reason: "list-error", keys: [] })), failed);
+  assert.deepEqual(await ask(async () => ({ ok: false, reason: "client-error", keys: [] })), failed);
+  assert.deepEqual(await ask(async () => { throw new Error("offline"); }), failed);
+  assert.deepEqual((await ask(works)).files, [...UNUSED, FILM]);
+  // No storage of their own, or a locked one, is no failure.
+  assert.equal(await ask(async () => ({ ok: false, reason: "no-connection", keys: [] })), null);
+  assert.equal(await ask(async () => ({ ok: false, reason: "storage-locked", keys: [] })), null);
+});

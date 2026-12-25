@@ -11,12 +11,13 @@ const sourceDir = path.join(repoRoot, "scripts/vendor/client-s3");
 const vendorDir = path.join(repoRoot, "vendor");
 
 // The XML reader stops after 1000 special characters in one answer. A page of a
-// file list has up to 1000 files, each with two around its ETag alone, so it gets
-// room for 1000 names full of them. An answer that defines special characters of
-// its own is refused: no storage service sends one.
+// file list has up to 1000 files, a name has up to 1024 characters, and the ETag
+// has two quotation marks. The rest of the answer gets room for 4000. An answer
+// that defines special characters of its own is refused: no storage sends one.
+const LIMIT = 1000 * (1024 + 2) + 4000;
 const READER = /parseXmlBody\.js$/;
 const CHANGES = [
-  ["htmlEntities: true,", "htmlEntities: true, processEntities: { enabled: true, maxTotalExpansions: 1100000 },"],
+  ["htmlEntities: true,", `htmlEntities: true, processEntities: { enabled: true, maxTotalExpansions: ${LIMIT} },`],
   ["if (encoded.length) {", 'if (encoded.length) { if (/<!DOCTYPE/i.test(encoded)) throw new Error("Unexpected DOCTYPE in a storage answer");'],
 ];
 let readers = 0;
