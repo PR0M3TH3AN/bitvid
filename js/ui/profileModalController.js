@@ -5570,10 +5570,10 @@ export class ProfileModalController {
       }
     }
 
+    // `detail.pubkey` only says whose profile this is. It never chooses the
+    // account: the answer may arrive after a sign-out or a switch.
     if (detail?.activeProfilePubkey !== undefined) {
       this.setActivePubkey(detail.activeProfilePubkey);
-    } else if (detail?.pubkey) {
-      this.setActivePubkey(detail.pubkey);
     }
 
     this.renderSavedProfiles();
