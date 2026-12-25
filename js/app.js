@@ -561,28 +561,7 @@ class Application {
 
     this.revertModalController = new RevertModalController({
       revertModal: this.modalManager?.revertModal,
-      services: {
-        nostrService: this.nostrService,
-        nostrClient: nostrClient,
-      },
-      state: {
-        getPubkey: () => this.pubkey,
-        getBlacklistedEventIds: () => this.blacklistedEventIds,
-      },
-      ui: {
-        showError: (msg) => this.showError(msg),
-        showSuccess: (msg) => this.showSuccess(msg),
-      },
-      callbacks: {
-        loadVideos: () => this.loadVideos(),
-        forceRefreshAllProfiles: () => this.forceRefreshAllProfiles(),
-        isAuthorBlocked: (pubkey) => this.isAuthorBlocked(pubkey),
-      },
-      helpers: {
-        normalizeActionTarget: (t) => this.normalizeActionTarget(t),
-        resolveVideoActionTarget: (opts) => this.resolveVideoActionTarget(opts),
-        formatAbsoluteTimestamp: (ts) => this.formatAbsoluteTimestamp(ts),
-      },
+      ui: { showError: (msg) => this.showError(msg) },
     });
 
     this.handleShareNostrSignerChange = () => {
