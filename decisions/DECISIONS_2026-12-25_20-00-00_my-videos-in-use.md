@@ -9,3 +9,4 @@
 - A yes-or-no question is a box in the middle, only as tall as its text. On a phone it was a sheet that filled the screen.
 - On a phone the page's own rem is 12.8 pixels, so "14px" text was 11. The question, the line about counting and the note above the files now use sizes that never go below 16 and 14 real pixels.
 - A file is shown by its path after the person's own long key.
+- On a phone the profile's menu stays where it is when signing in finishes. It used to jump to a page by itself.

@@ -62,8 +62,8 @@ for (const sure of [true, false]) {
 
     await openProfileModal(page, "myvideos");
     const section = page.locator("#profileMyVideosOrphans");
-    const menuEntry = page.locator("#profileNavMyVideos");
-    if (await menuEntry.isVisible()) await menuEntry.click();
+    // On a phone the menu comes first, also while signing in is still finishing.
+    await page.locator("#profileNavMyVideos").click();
     await expect(section).toBeVisible({ timeout: 60000 });
     await section.scrollIntoViewIfNeeded();
     await picture(sure ? "sure" : "unsure");
