@@ -68,6 +68,8 @@ export function startUsage(client) {
     enabled: () => counter?.enabled() === true,
     turnOff: () => counter?.setEnabled(false),
     surface: surfaceNow,
+    listOpen: () =>
+      !location.search && (!location.hash || feeds.has(location.hash.replace("#view=", ""))),
   });
 
   customElements.define("bitvid-usage-preference", class extends HTMLElement {
@@ -105,6 +107,7 @@ export function startUsage(client) {
     surface,
     eligible: () => notice.told() && surfaceNow() === surface,
   });
+  notice.start();
 
   // Switch eligibility with playback without adding anything to the player.
   let observer;

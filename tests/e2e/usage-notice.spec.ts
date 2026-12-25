@@ -17,7 +17,7 @@ const videoEvent = finalizeEvent(
       ["t", "video"],
       ["title", "A video in the list"],
       ["s", "nostr:usage-notice"],
-      ["url", "https://media.example/video.mp4"],
+      ["url", "https://media.example/video.webm"],
     ],
     content: JSON.stringify({
       version: 3,
@@ -26,12 +26,17 @@ const videoEvent = finalizeEvent(
       mode: "live",
       isPrivate: false,
       deleted: false,
-      url: "https://media.example/video.mp4",
+      url: "https://media.example/video.webm",
     }),
   },
   TEST_SK,
 );
 const AUTHOR = getPublicKey(TEST_SK);
+// Two grey seconds: a card is shown only once its video answered.
+const CLIP = Buffer.from(
+  "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAKxEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggEeTbuMU6uEHFO7a1OsggKb7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjAuMTYuMTAwV0GNTGF2ZjYwLjE2LjEwMESJiECfQAAAAAAAFlSua8GuAQAAAAAAADjXgQFzxYhWWL+YIbAfEJyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAvrwgDgibCBILqBEpqBAhJUw2f8c3OgY8CAZ8iaRaOHRU5DT0RFUkSHjUxhdmY2MC4xNi4xMDBzc9ZjwItjxYhWWL+YIbAfEGfIoUWjh0VOQ09ERVJEh5RMYXZjNjAuMzEuMTAyIGxpYnZweGfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDIuMDAwMDAwMDAwAB9DtnVA9ueBAKOigQAAgDACAJ0BKiAAEgAARwiFhYiFhIgCAgAHkSjZYP5oAKOVgQDIALEBAAEQEAAYABhYL/QACHAAo5WBAZAAsQEAARAQABgAGFgv9AAIcACjlYECWACxAQABEBAAGAAYWC/0AAhwAKOVgQMgALEBAAEQEAAYABhYL/QACHAAo5WBA+gAsQEAARAQABgAGFgv9AAIcACjlYEEsACxAQABEBAAGAAYWC/0AAhwAKOVgQV4ALEBAAEQEBRgAGFgv9AAIcAAo5WBBkAAsQEAARAQABgAGFgv9AAIcACjlYEHCACxAQABEBAAGAAYWC/0AAhwABxTu2uRu4+zgQC3iveBAfGCAZ/wgQM=",
+  "base64",
+);
 
 function wantsVideo(filter: any) {
   return (
@@ -68,8 +73,8 @@ async function openSite(page: any, baseURL: string) {
     if (url.host === "media.example") {
       return route.fulfill({
         status: 200,
-        headers: { "access-control-allow-origin": "*", "content-type": "video/mp4" },
-        body: "",
+        headers: { "access-control-allow-origin": "*", "content-type": "video/webm" },
+        body: CLIP,
       });
     }
     // Libraries the pages load from elsewhere.
@@ -92,9 +97,16 @@ for (const [name, viewport] of [
   }, testInfo) => {
     await page.setViewportSize(viewport);
     const sent = await openSite(page, baseURL!);
-    const line = page.locator("#usageNotice");
+    const line = page.locator("#app [data-usage-notice]");
     await expect(line).toBeVisible({ timeout: 60_000 });
     await expect(line).toBeInViewport({ ratio: 1 });
+    const list = page.locator("#videoList");
+    const card = list.locator('[data-testid="video-card"]:visible').first();
+    const top = (locator: any) => locator.evaluate((el: Element) => Math.round(el.getBoundingClientRect().top));
+    const listTop = await top(list);
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    expect(await top(list)).toBe(listTop);
+    expect(sent).toEqual([]);
     await testInfo.attach(`usage-notice-${name}`, {
       body: await page.screenshot({ path: testInfo.outputPath(`usage-notice-${name}.png`) }),
       contentType: "image/png",
@@ -114,17 +126,18 @@ for (const [name, viewport] of [
         .map((other) => other.id || other.outerHTML.slice(0, 80));
     });
     expect(covered).toEqual([]);
-    expect(sent).toEqual([]);
 
+    const cardTop = await top(card);
     await line.getByRole("button", { name: "OK" }).focus();
     await page.keyboard.press("Enter");
-    await expect(line).toHaveCount(0);
+    await expect(line).toBeHidden();
+    expect(await top(card)).toBe(cardTop);
     await expect
       .poll(() => sent, { timeout: 30_000 })
       .toEqual([{ v: 1, app: "bitvid", surface: "feed", metric: "view" }]);
 
     await page.reload();
-    await expect(page.locator('#videoList [data-testid="video-card"]').first()).toBeVisible({ timeout: 60_000 });
+    await expect(card).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(2_000);
     await expect(line).toHaveCount(0);
   });
