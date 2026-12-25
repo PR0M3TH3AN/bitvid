@@ -58,6 +58,12 @@ import {
   buildZapAllowanceExhaustedMessage,
   validateInvoiceAmount
 } from "./payments/zapSharedState.js";
+import {
+  assertRetriedSharePaid,
+  createTipTermsLink,
+  describeZapSplit,
+  resolveSharesForAddresses
+} from "./payments/zapSplitRules.js";
 import { splitAndZap } from "./payments/zapSplit.js";
 import { showLoginRequiredToZapNotification } from "./payments/zapNotifications.js";
 import {
@@ -2316,36 +2322,18 @@ function updateZapSplitSummary({ overrideFee = null } = {}) {
   }
 
   const amountInput = getZapAmountInput();
-  const numeric = Math.max(0, Math.round(Number(amountInput?.value || 0)));
-  if (!numeric) {
-    summaryEl.textContent = "Enter an amount to view the split.";
-    return;
-  }
-
-  const shares = calculateZapShares(numeric, overrideFee);
-
-  const parts = [];
-  const creatorEntry = getCachedLightningEntry(currentChannelLightningAddress);
-  const creatorMin = formatMinRequirement(creatorEntry?.metadata);
-  let creatorText = `Creator: ${shares.creatorShare} sats`;
-  if (Number.isFinite(creatorMin) && creatorMin > 0) {
-    creatorText += ` (min ${creatorMin})`;
-  }
-  parts.push(creatorText);
-
-  if (shares.platformShare > 0) {
-    const platformEntry = getCachedLightningEntry(
-      getCachedPlatformLightningAddress()
-    );
-    const platformMin = formatMinRequirement(platformEntry?.metadata);
-    let platformText = `Platform: ${shares.platformShare} sats`;
-    if (Number.isFinite(platformMin) && platformMin > 0) {
-      platformText += ` (min ${platformMin})`;
-    }
-    parts.push(platformText);
-  }
-
-  summaryEl.textContent = parts.join(" • ");
+  const platformAddress = getCachedPlatformLightningAddress();
+  summaryEl.textContent = describeZapSplit({
+    shares: calculateZapShares(amountInput?.value, overrideFee),
+    creatorAddress: currentChannelLightningAddress,
+    platformAddress,
+    creatorMin: formatMinRequirement(
+      getCachedLightningEntry(currentChannelLightningAddress)?.metadata
+    ),
+    platformMin: formatMinRequirement(
+      getCachedLightningEntry(platformAddress)?.metadata
+    )
+  });
 }
 
 function setZapStatus(message, tone = "neutral") {
@@ -2575,7 +2563,13 @@ async function prepareLightningContext({ amount, overrideFee = null }) {
     throw new Error("This creator has not configured a Lightning address yet.");
   }
 
-  const shares = calculateZapShares(amount, overrideFee);
+  const shares = resolveSharesForAddresses(
+    calculateZapShares(amount, overrideFee),
+    {
+      creatorAddress: currentChannelLightningAddress,
+      platformAddress: getCachedPlatformLightningAddress()
+    }
+  );
   if (!shares.total) {
     throw new Error("Enter a zap amount greater than zero.");
   }
@@ -2931,7 +2925,7 @@ async function executePendingRetry({ walletSettings }) {
   const aggregatedReceipts = [];
   const aggregatedTracker = [];
 
-  for (const share of shares) {
+  for (const [index, share] of shares.entries()) {
     const overrideFee = share.type === "platform" ? 100 : 0;
     try {
       const attempt = await runZapAttempt({
@@ -2943,6 +2937,7 @@ async function executePendingRetry({ walletSettings }) {
         setZapStatus("", "neutral");
         return;
       }
+      assertRetriedSharePaid(attempt);
       if (attempt?.result?.receipts) {
         aggregatedReceipts.push(...attempt.result.receipts);
       } else if (Array.isArray(attempt?.shareTracker)) {
@@ -2966,10 +2961,7 @@ async function executePendingRetry({ walletSettings }) {
       if (tracker.length) {
         aggregatedTracker.push(...tracker);
       }
-      const failureShares = tracker.filter(
-        (entry) => entry && entry.status !== "success" && entry.amount > 0
-      );
-      markZapRetryPending(failureShares.length ? failureShares : [share]);
+      markZapRetryPending(shares.slice(index));
       const message = error?.message || "Retry failed.";
       setZapStatus(message, "error");
       app?.showError?.(message);
@@ -3979,8 +3971,9 @@ function createZapPanelContent(doc) {
   summary.id = "zapSplitSummary";
   summary.className = "text-sm text-muted";
   summary.setAttribute("aria-live", "polite");
-  summary.textContent = "Enter an amount to view the split.";
+  summary.textContent = describeZapSplit();
   form.appendChild(summary);
+  form.appendChild(createTipTermsLink(doc));
 
   // Status
   const status = doc.createElement("p");
@@ -5227,6 +5220,12 @@ function applyChannelProfileMetadata({
     if (lightningAddress !== previousLightning) {
       fetchLightningMetadata(lightningAddress)
         .then(() => updateZapSplitSummary())
+        .catch(() => {});
+      getPlatformLightningAddress({ forceRefresh: false })
+        .then((address) => {
+          setCachedPlatformLightningAddress(address || "");
+          updateZapSplitSummary();
+        })
         .catch(() => {});
     }
   } else {
