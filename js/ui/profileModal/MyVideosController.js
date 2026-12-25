@@ -23,6 +23,8 @@ const MIRROR_REASON_TEXT = {
   invalid: "This video can't be mirrored.",
 };
 
+/** Every path begins with the person's own long key, which tells them nothing. */
+const shortPath = (key) => key.replace(/^u\/npub1[^/]+\//, "");
 const JUST_PUT_MS = 24 * 60 * 60 * 1000;
 const UNUSED_NOTE =
   "Files in your storage that nothing on bitvid uses. You can delete them to make room.";
@@ -302,8 +304,8 @@ export class MyVideosController {
       "card flex items-center justify-between gap-3 p-3 border border-border/60";
 
     const label = document.createElement("span");
-    label.className = "truncate text-2xs text-muted font-mono";
-    label.textContent = key;
+    label.className = "min-w-0 break-all text-min-14 text-text font-mono";
+    label.textContent = shortPath(key);
     label.title = key;
 
     const del = this.buildActionButton("Delete file", () => {
@@ -321,7 +323,7 @@ export class MyVideosController {
       return;
     }
     if (
-      !(await showConfirm(`${DELETE_FILE_QUESTION}\n\n${key}`, {
+      !(await showConfirm(`${DELETE_FILE_QUESTION}\n\n${shortPath(key)}`, {
         confirmLabel: "Delete file",
         cancelLabel: "Keep it",
         danger: true,

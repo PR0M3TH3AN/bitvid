@@ -150,6 +150,11 @@ test("the storage gives no date: the page isn't sure", async () => {
   assert.equal(deleteAll, false);
 });
 
+test("a file is shown without the person's own long key", async () => {
+  const key = "u/npub1abc/0a1b/film.mp4";
+  assert.deepEqual((await offered({ relays: [[], []], keys: [key] })).files, ["0a1b/film.mp4"]);
+});
+
 test("an entry nobody can read: the page says so, and there is no Delete all", async () => {
   const sealed = { ...entry({}), content: "AZ3k9x==?iv=q1" };
   const { note, deleteAll } = await offered({ relays: [[sealed], []] });
