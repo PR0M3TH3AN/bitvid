@@ -97,7 +97,9 @@ for (const [name, viewport] of [
   }, testInfo) => {
     await page.setViewportSize(viewport);
     const sent = await openSite(page, baseURL!);
-    const line = page.locator("#app [data-usage-notice]");
+    const everyLine = page.locator("[data-usage-notice]");
+    // The closed player holds one of its own; this is the one above the list.
+    const line = page.locator("[data-usage-notice]:not(#playerModal *)");
     await expect(line).toBeVisible({ timeout: 60_000 });
     await expect(line).toBeInViewport({ ratio: 1 });
     const list = page.locator("#videoList");
@@ -139,6 +141,6 @@ for (const [name, viewport] of [
     await page.reload();
     await expect(card).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(2_000);
-    await expect(line).toHaveCount(0);
+    await expect(everyLine).toHaveCount(0);
   });
 }
