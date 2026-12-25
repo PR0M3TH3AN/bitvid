@@ -5120,15 +5120,24 @@ class Application {
         confirm: false,
       });
 
+      // #49 conservative delete semantics: only claim "deleted" when at least
+      // one relay ACKed something. Until then the video may still be up, so its
+      // file stays too: a second try takes both.
+      const isTaken = anyRelayAcceptedInSummaries(
+        [
+          ...(deleteDetail?.result?.reverts || []),
+          ...(deleteDetail?.result?.deletes || []),
+        ].map((entry) => entry?.summary),
+      );
+
       // Best-effort: remove the underlying R2/S3 object(s) now that the note(s)
       // are gone, so the file isn't left publicly downloadable. This never
       // blocks the delete — failures are logged only.
       let storageLockedRemnant = false;
       try {
-        const cleanup = await r2Service.deleteVideoStorage({
-          videos: [targetVideo],
-          pubkey: this.pubkey,
-        });
+        const cleanup = isTaken
+          ? await r2Service.deleteVideoStorage({ videos: [targetVideo], pubkey: this.pubkey })
+          : null;
         if (cleanup?.deleted?.length) {
           devLogger.log(
             `[delete] Removed ${cleanup.deleted.length} storage object(s) for the deleted video.`
@@ -5149,19 +5158,11 @@ class Application {
         );
       }
 
-      // #49 conservative delete semantics: only claim "deleted" when at least
-      // one relay ACKed something. An all-timeout run (tombstones + kind-5 sent
-      // but unconfirmed) must not read as a confirmed delete — the video may
-      // linger on relays until they catch up.
-      const deleteSummaries = [
-        ...(deleteDetail?.result?.reverts || []),
-        ...(deleteDetail?.result?.deletes || []),
-      ].map((entry) => entry?.summary);
-      if (anyRelayAcceptedInSummaries(deleteSummaries)) {
+      if (isTaken) {
         this.showSuccess("All versions deleted successfully!");
       } else {
         this.showError(
-          "No relay has confirmed the delete yet, so your video may still be up. Try again in a bit.",
+          "No relay has confirmed the delete yet, so your video and its file are still up. Try again in a bit.",
         );
       }
       if (storageLockedRemnant) {
