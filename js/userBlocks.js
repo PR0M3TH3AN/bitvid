@@ -1919,9 +1919,16 @@ class UserBlockListManager {
   }
 
   /** Before a change is saved: make sure it goes on top of the real list. */
-  _settleList(actorHex, question = null) {
+  _settleList(actorHex, { question = null, wasListed = false } = {}) {
     return this.ownList.settle(actorHex, {
-      hasCopy: () => Boolean(this._readStandard || this._readLegacy),
+      // Also a list kept from an earlier visit, which the page is showing. Not
+      // what was only just blocked here: that says nothing about the relays.
+      hasCopy: () =>
+        wasListed ||
+        Boolean(this._readStandard || this._readLegacy) ||
+        this.blockEventCreatedAt !== null ||
+        [...this._privateBlocks].some((key) => !this._unsaved.block.has(key)) ||
+        [...this._publicMutes].some((key) => !this._unsaved.mute.has(key)),
       read: async (events) => {
         await this.loadPromise?.catch(() => null);
         await this.loadBlocks(actorHex, { events });
@@ -2074,7 +2081,11 @@ class UserBlockListManager {
         storeUnsaved(actorHex, this._unsaved);
         announce();
       }
-      await this._settleList(actorHex, () => askAboutEarlierList("blocks"));
+      await this._settleList(actorHex, {
+        question: () => askAboutEarlierList("blocks"),
+        // Taking somebody off a list means there is one.
+        wasListed: !adding,
+      });
       const now = place();
       before = adding ? before : now;
       change();

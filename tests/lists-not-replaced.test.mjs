@@ -525,3 +525,44 @@ test("but it can't say that somebody is new", async () => {
   await answerWith(null);
   await saving;
 });
+
+// What an earlier visit kept on this device.
+const keepBlocksHere = (...keys) =>
+  profileCache.setProfileData(ME, "blocks", {
+    privateBlocks: keys, publicMutes: [], blockedPubkeys: keys, createdAt: null, version: 2,
+  });
+
+test("blocks shown from an earlier visit: no question, and nothing is lost", async () => {
+  keepBlocksHere(BEN);
+  relays[THREE].up = false;
+  assert.deepEqual(await userBlocks.addBlock(ANNA, ME), { ok: true, onDevice: true });
+  assert.equal(dialog(), null);
+  assert.deepEqual([BEN, ANNA].map((key) => userBlocks.isBlocked(key)), [true, true]);
+  assert.equal(heldList(ONE, 10000), undefined);
+
+  // The list was on the silent relay. Once that answers, both are saved.
+  hold(THREE, sign(10000, [["encrypted", "nip44_v2"]], seal(people(BEN))));
+  relays[THREE].up = true;
+  newVisit();
+  await userBlocks.loadBlocks(ME);
+  await later(() => peopleAt(ONE, 10000)?.length === 2);
+  assert.deepEqual(peopleAt(ONE, 10000), [ANNA, BEN]);
+});
+
+test("taking somebody off a kept list doesn't ask either", async () => {
+  keepBlocksHere(BEN);
+  relays[THREE].up = false;
+  await assert.rejects(userBlocks.removeBlock(BEN, ME), { code: "list-not-saved" });
+  assert.equal(dialog(), null);
+  assert.equal(userBlocks.isBlocked(BEN), true);
+});
+
+test("a second block before the first is saved still gets the question", async () => {
+  wasHereBefore();
+  relays[THREE].up = false;
+  for (const key of [ANNA, CARA]) {
+    const saving = userBlocks.addBlock(key, ME);
+    await answerWith(null);
+    assert.deepEqual(await saving, { ok: true, onDevice: true });
+  }
+});

@@ -323,7 +323,7 @@ Subscriptions, blocks and topics are replaceable events: a save replaces the who
 2. If a list turns up, it is read first and the change goes on top. If it can't be read, nothing is saved.
 3. If every relay answered and there is none, this is the first list, and it is saved.
 4. If some stayed silent and there is none, the relays that answered are asked for anything at all by this account. When at least two answer and hold nothing, apart from what this visit sent, the account is new and its list is started.
-5. Otherwise bitvid asks whether there was one before ("Yes, try again" / "No, start now"). For topics it doesn't ask; the change isn't saved.
+5. If this device kept a list from an earlier visit, there was one: bitvid doesn't ask, and the change isn't saved. Otherwise it asks whether there was one before ("Yes, try again" / "No, start now"). For topics it doesn't ask; the change isn't saved.
 6. When a list was started with 4 or 5, the silent relays aren't written to until they have answered. If one of them holds an older list, both are put together.
 
 An account blocked while the relays can't tell is hidden on the device at once and saved later.
