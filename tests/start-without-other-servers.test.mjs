@@ -148,7 +148,11 @@ test("the storage library is fetched at the first upload, not before, and again 
       });
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(fetched, 0);
-    await assert.rejects(upload(), /can't be reached/);
+    await assert.rejects(upload(), (error) => {
+      assert.equal(error.message, "bitvid couldn't load the part it needs for your storage. Reload the page and try again.");
+      assert.match(error.cause.message, /can't be reached/);
+      return true;
+    });
     reachable = true;
     await upload();
     await upload();

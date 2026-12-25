@@ -53,7 +53,11 @@ async function loadAwsSdkModule() {
     .catch((error) => {
       // The next upload may try again.
       awsSdkLoadPromise = null;
-      awsSdkLoadError = error || new Error("Failed to load S3 SDK module");
+      // Shown as it is, for example under an upload.
+      awsSdkLoadError = new Error(
+        "bitvid couldn't load the part it needs for your storage. Reload the page and try again.",
+        { cause: error },
+      );
       throw awsSdkLoadError;
     });
 
