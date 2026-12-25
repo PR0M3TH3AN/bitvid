@@ -1225,12 +1225,21 @@ https://another.blossom.example"></textarea>
                 data-orientation="vertical"
               ></ul>
               <div id="profileMyVideosOrphans" class="space-y-2 hidden">
-                <h4 class="text-sm font-semibold text-text">
-                  Files without a video
-                </h4>
-                <p class="text-2xs text-muted">
-                  Files in your storage that bitvid found no video for. Some may
-                  still be in use, so check before you delete one.
+                <div class="flex items-center justify-between gap-3">
+                  <h4 class="text-sm font-semibold text-text">
+                    Files without a video
+                  </h4>
+                  <button
+                    id="profileMyVideosOrphanDeleteAll"
+                    type="button"
+                    class="btn-ghost focus-ring text-xs text-status-danger"
+                  >
+                    Delete all
+                  </button>
+                </div>
+                <p id="profileMyVideosOrphanNote" class="text-min-14 text-text">
+                  Files in your storage that nothing on bitvid uses. You can
+                  delete them to make room.
                 </p>
                 <ul
                   id="profileMyVideosOrphanList"
