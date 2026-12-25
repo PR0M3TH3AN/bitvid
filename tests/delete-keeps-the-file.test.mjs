@@ -117,7 +117,7 @@ test("after unlocking, My Videos offers that file, also when it was the person's
   let settings = { publicBaseUrl: "https://files.example", bucket: "b", accessKeyId: "", secretAccessKey: "" };
   const storage = new R2Service({ ensureS3SdkLoaded: async () => {}, makeR2Client: () => ({}), makeS3Client: () => ({}) });
   storage.resolveConnection = async () => settings;
-  storage.listObjects = async () => keys;
+  storage.listObjects = async () => keys.map((key) => ({ key, putAt: 5 }));
   // What the page holds after "Delete All": the marker of the deleted video.
   pageClient.allEvents.clear();
   pageClient.allEvents.set("gone", { id: "gone", kind: 30078, pubkey: me, created_at: 9, videoRootId: "root", tags: [["d", "root"]], url: "", deleted: true });

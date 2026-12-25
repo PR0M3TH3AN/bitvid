@@ -21,6 +21,8 @@ const ME = "a".repeat(64);
 const BASE = "https://files.example";
 const FILM = "u/me/two/film.mp4";
 const UNUSED = ["u/me/old/film.mp4", "u/me/old/film.torrent"];
+const HOUR = 60 * 60 * 1000;
+const LONG_AGO = Date.now() - 30 * 24 * HOUR;
 const SAFE =
   /^Files in your storage that nothing on bitvid uses\. You can delete them to make room\.$/;
 const UNSURE =
@@ -43,7 +45,7 @@ beforeEach(() => {
 });
 
 /** `relays`: what each of the two holds, or "silent". */
-function makePane({ relays, keys = [...UNUSED, FILM], base = BASE }) {
+function makePane({ relays, keys = [...UNUSED, FILM], base = BASE, putAt = {} }) {
   answer = Promise.resolve();
   nostrClient.pool = {
     ensureRelay: async (url) => {
@@ -63,7 +65,11 @@ function makePane({ relays, keys = [...UNUSED, FILM], base = BASE }) {
     services: {
       r2Service: {
         resolveConnection: async () => ({ publicBaseUrl: base }),
-        listVideoStorageObjects: async () => ({ ok: true, keys }),
+        listVideoStorageObjects: async () => ({
+          ok: true,
+          keys,
+          files: keys.map((key) => ({ key, putAt: key in putAt ? putAt[key] : LONG_AGO })),
+        }),
       },
     },
     normalizeHexPubkey: (value) => value,
@@ -126,6 +132,22 @@ test("the storage's address has changed since, or isn't known: the film still co
     assert.match(note, SAFE);
     assert.equal(deleteAll, true);
   }
+});
+
+test("a file put there in the last 24 hours isn't offered: its video may not be out yet", async () => {
+  const [film, torrent] = UNUSED;
+  const keys = [film, torrent, FILM];
+  const after = (hours) => ({ [FILM]: Date.now() - hours * HOUR });
+  assert.deepEqual((await offered({ relays: [[], []], keys, putAt: after(23) })).files, UNUSED);
+  assert.deepEqual((await offered({ relays: [[], []], keys, putAt: after(25) })).files, keys);
+  assert.equal(await offered({ relays: [[], []], keys: [FILM], putAt: after(0) }), null);
+});
+
+test("the storage gives no date: the page isn't sure", async () => {
+  const { files, note, deleteAll } = await offered({ relays: [[], []], putAt: { [FILM]: null } });
+  assert.deepEqual(files, [...UNUSED, FILM]);
+  assert.equal(note, UNSURE);
+  assert.equal(deleteAll, false);
 });
 
 test("an entry nobody can read: the page says so, and there is no Delete all", async () => {
