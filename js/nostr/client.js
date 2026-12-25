@@ -110,10 +110,12 @@ import {
   logRelayCountFailure,
 } from "./countDiagnostics.js";
 import "./maxListenerDiagnostics.js";
+import { markVersionsDeleted } from "./markVersionsDeleted.js";
 import {
   publishEventToRelay,
   publishEventToRelays,
   assertAnyRelayAcceptedOrUnconfirmed,
+  anyRelayAcceptedInSummaries,
   attachRelayPublishSummary,
 } from "../nostrPublish.js";
 import {
@@ -3416,25 +3418,6 @@ export class NostrClient {
           revertEvents.push(revertEvent);
           this.rawEvents.set(revertEvent.id, revertEvent);
         }
-
-        const cached = this.allEvents.get(vid.id) || vid;
-        cached.deleted = true;
-        cached.url = "";
-        cached.magnet = "";
-        cached.thumbnail = "";
-        cached.description = "This version was deleted by the creator.";
-        cached.videoRootId = baseRoot;
-        this.allEvents.set(vid.id, cached);
-        this.dirtyEventIds.add(vid.id);
-
-        const activeKey = getActiveKey(cached);
-        if (activeKey) {
-          this.activeMap.delete(activeKey);
-          const revertCreatedAt = Number.isFinite(revertEvent?.created_at)
-            ? Math.floor(revertEvent.created_at)
-            : Math.floor(Date.now() / 1000);
-          this.recordTombstone(activeKey, revertCreatedAt);
-        }
       })
     );
 
@@ -3619,8 +3602,8 @@ export class NostrClient {
    *    - Every NIP-33 address (`a` tag) found.
    *    - The video root ID.
    *    Relays that respect Kind 5 will physically delete these rows.
-   * 4. **Local Tombstone**: We update `this.tombstones` and `this.activeMap` immediately to hide the video
-   *    from the UI without waiting for relay confirmation.
+   * 4. **Local Tombstone**: Once one relay has taken a marker or the Kind 5 event, we update
+   *    `this.tombstones` and `this.activeMap` so the video leaves the page. When none has, it stays.
    *
    * @param {string} videoRootId - The unique root identifier of the video series.
    * @param {string} pubkey - The owner's public key (must match event author).
@@ -3666,6 +3649,19 @@ export class NostrClient {
       pubkey
     );
 
+    // Gone here only once a relay has taken it. Until then everybody sees it.
+    const markIfTaken = (sent) => {
+      const confirmed = anyRelayAcceptedInSummaries(sent.map(({ summary }) => summary));
+      if (confirmed) {
+        markVersionsDeleted(this, matchingEvents.values(), {
+          reverts: revertSummaries,
+          root: inferredRoot || targetVideo?.videoRootId || targetVideo?.id,
+        });
+      }
+      return confirmed;
+    };
+    const markersTaken = markIfTaken(revertSummaries);
+
     const deleteSummaries = await this._hardDeleteVersions(
       matchingEvents,
       revertEvents,
@@ -3679,6 +3675,7 @@ export class NostrClient {
     return {
       reverts: revertSummaries,
       deletes: deleteSummaries,
+      confirmed: markersTaken || markIfTaken(deleteSummaries),
     };
   }
 

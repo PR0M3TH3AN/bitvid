@@ -345,18 +345,16 @@ export function createAuthSessionCoordinator(deps) {
         this.renderSavedProfiles();
       }
 
-      const accessControlReadyPromise =
-        accessControl && typeof accessControl.ensureReady === "function"
-          ? Promise.resolve()
-              .then(() => accessControl.ensureReady())
-              .catch((error) => {
-                userLogger.error(
-                  "[Application] Failed to refresh admin lists after login:",
-                  error,
-                );
-                throw error;
-              })
-          : null;
+      if (typeof accessControl?.ensureReady === "function") {
+        Promise.resolve()
+          .then(() => accessControl.ensureReady())
+          .catch((error) => {
+            userLogger.error(
+              "[Application] Failed to refresh admin lists after login:",
+              error,
+            );
+          });
+      }
 
       const profileStatePromise = Promise.resolve(postLoginPromise)
         .then(async (postLogin) => {
@@ -789,39 +787,6 @@ export function createAuthSessionCoordinator(deps) {
       // Ensure DMs are tracked for cleanup.
       void dmStatePromise;
       void nwcPromise;
-
-      if (activePubkey) {
-        const seedBlacklist = () => {
-          const aggregatedBlacklist = accessControl.getBlacklist();
-          return userBlocks.seedWithNpubs(
-            activePubkey,
-            Array.isArray(aggregatedBlacklist) ? aggregatedBlacklist : [],
-          );
-        };
-
-        // Background the seeding process because it involves publishing events,
-        // which can block the login flow significantly.
-        Promise.resolve(accessControlReadyPromise)
-          .catch(() => null)
-          .then(() => seedBlacklist())
-          .catch((error) => {
-            if (
-              error?.code === "extension-permission-denied" ||
-              error?.code === "nip04-missing" ||
-              error?.name === "RelayPublishError"
-            ) {
-              userLogger.error(
-                "[Application] Failed to seed shared block list after login:",
-                error,
-              );
-            } else {
-              devLogger.error(
-                "[Application] Unexpected error while seeding shared block list:",
-                error,
-              );
-            }
-          });
-      }
 
       // Show loading state immediately while lists are syncing.
       try {

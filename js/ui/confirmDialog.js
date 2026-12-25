@@ -4,6 +4,8 @@
 // Importable anywhere (components AND services) — it builds its own
 // `bv-modal modal-always-on-top` overlay, so it stacks above any open modal and is
 // keyboard/click dismissible. Returns a Promise<boolean>: true = confirmed.
+// Where "no" is an answer of its own, pass `dismissValue` to tell it apart from
+// closing the dialog with Escape or a press beside it.
 
 function makeButton(label, { ghost = false, danger = false } = {}) {
   const btn = document.createElement("button");
@@ -22,6 +24,7 @@ export function showConfirm(message, options = {}) {
     confirmLabel = "Confirm",
     cancelLabel = "Cancel",
     danger = false,
+    dismissValue = false,
   } = options || {};
 
   // No DOM (tests without jsdom / SSR): fall back to window.confirm, else decline.
@@ -29,7 +32,7 @@ export function showConfirm(message, options = {}) {
     if (typeof window !== "undefined" && typeof window.confirm === "function") {
       return Promise.resolve(window.confirm(String(message || "")));
     }
-    return Promise.resolve(false);
+    return Promise.resolve(dismissValue);
   }
 
   return new Promise((resolve) => {
@@ -88,14 +91,14 @@ export function showConfirm(message, options = {}) {
     function onKeydown(event) {
       if (event.key === "Escape") {
         event.preventDefault();
-        cleanup(false);
+        cleanup(dismissValue);
       } else if (event.key === "Enter" && document.activeElement === confirmBtn) {
         cleanup(true);
       }
     }
 
     cancelBtn.addEventListener("click", () => cleanup(false));
-    backdrop.addEventListener("click", () => cleanup(false));
+    backdrop.addEventListener("click", () => cleanup(dismissValue));
     confirmBtn.addEventListener("click", () => cleanup(true));
     document.addEventListener("keydown", onKeydown, true);
 

@@ -14,7 +14,7 @@ import {
   ENABLE_NIP17_RELAY_WARNING,
 } from "./config.js";
 import { accessControl } from "./accessControl.js";
-import { isNeverShownAccount } from "./neverShown.js";
+import { isHiddenBySite } from "./hiddenBySite.js";
 import { extractBtihFromMagnet, safeDecodeMagnet } from "./magnetUtils.js";
 import { deriveTorrentPlaybackConfig } from "./playbackUtils.js";
 import {
@@ -83,6 +83,7 @@ import {
   refreshActiveChannelVideoGrid,
   clearChannelVideoCardRegistry,
 } from "./channelProfile.js";
+import { showVideoChange } from "./app/listAfterChange.js";
 import { isWatchHistoryDebugEnabled } from "./watchHistoryDebug.js";
 import { devLogger, userLogger } from "./utils/logger.js";
 import createPopover from "./ui/overlay/popoverEngine.js";
@@ -542,7 +543,6 @@ class Application {
       state: {
         getPubkey: () => this.pubkey,
         getBlacklistedEventIds: () => this.blacklistedEventIds,
-        getVideosMap: () => this.videosMap,
       },
       ui: {
         getEditModal: () => this.editModal,
@@ -550,7 +550,6 @@ class Application {
         showSuccess: (msg) => this.showSuccess(msg),
       },
       callbacks: {
-        loadVideos: () => this.loadVideos(),
         forceRefreshAllProfiles: () => this.forceRefreshAllProfiles(),
         isAuthorBlocked: (pubkey) => this.isAuthorBlocked(pubkey),
       },
@@ -562,28 +561,7 @@ class Application {
 
     this.revertModalController = new RevertModalController({
       revertModal: this.modalManager?.revertModal,
-      services: {
-        nostrService: this.nostrService,
-        nostrClient: nostrClient,
-      },
-      state: {
-        getPubkey: () => this.pubkey,
-        getBlacklistedEventIds: () => this.blacklistedEventIds,
-      },
-      ui: {
-        showError: (msg) => this.showError(msg),
-        showSuccess: (msg) => this.showSuccess(msg),
-      },
-      callbacks: {
-        loadVideos: () => this.loadVideos(),
-        forceRefreshAllProfiles: () => this.forceRefreshAllProfiles(),
-        isAuthorBlocked: (pubkey) => this.isAuthorBlocked(pubkey),
-      },
-      helpers: {
-        normalizeActionTarget: (t) => this.normalizeActionTarget(t),
-        resolveVideoActionTarget: (opts) => this.resolveVideoActionTarget(opts),
-        formatAbsoluteTimestamp: (ts) => this.formatAbsoluteTimestamp(ts),
-      },
+      ui: { showError: (msg) => this.showError(msg) },
     });
 
     this.handleShareNostrSignerChange = () => {
@@ -845,7 +823,7 @@ class Application {
   isAuthorBlocked(pubkey) {
     try {
       const normalized = this.normalizeHexPubkey(pubkey);
-      if (isNeverShownAccount(normalized)) return true;
+      if (isHiddenBySite(normalized)) return true;
       if (userBlocks && typeof userBlocks.isBlocked === "function") {
         if (normalized && userBlocks.isBlocked(normalized)) {
           return true;
@@ -1079,68 +1057,6 @@ class Application {
     refreshAdminPane();
   }
 
-  async _syncSessionActorBlacklist(trigger) {
-    if (this.pubkey) {
-      return;
-    }
-
-    const sessionActorPubkey = nostrClient.sessionActor?.pubkey;
-    if (!sessionActorPubkey) {
-      return;
-    }
-
-    const blacklist = accessControl.getBlacklist();
-    try {
-      await userBlocks.seedBaselineDelta(
-        sessionActorPubkey,
-        Array.from(blacklist || []),
-      );
-    } catch (error) {
-      devLogger.warn(
-        `[app.init()] Failed to sync session actor blacklist${
-          trigger ? ` (${trigger})` : ""
-        }:`,
-        error,
-      );
-    }
-  }
-
-  async _handleSessionActorReady({ pubkey, reason } = {}) {
-    if (this.pubkey) {
-      return;
-    }
-
-    const normalizedPubkey = this.normalizeHexPubkey(pubkey);
-    if (!normalizedPubkey) {
-      return;
-    }
-
-    const triggerLabel = reason ? `session-actor-${reason}` : "session-actor";
-    await this._syncSessionActorBlacklist(triggerLabel);
-
-    const refreshReason = "session-actor-ready";
-    if (typeof this.refreshVisibleModerationUi === "function") {
-      try {
-        this.refreshVisibleModerationUi({ reason: refreshReason });
-      } catch (error) {
-        devLogger.warn(
-          "[app.init()] Failed to refresh moderation UI after session actor:",
-          error,
-        );
-      }
-    } else {
-      this.refreshAllVideoGrids({
-        reason: refreshReason,
-        forceMainReload: true,
-      }).catch((error) => {
-        devLogger.warn(
-          "[app.init()] Failed to refresh video grids after session actor:",
-          error,
-        );
-      });
-    }
-  }
-
   async _initNostr() {
     // Kick off relay connection in the background.
     return nostrClient.init().catch((err) => {
@@ -1202,11 +1118,6 @@ class Application {
 
     if (typeof accessControl.onBlacklistChange === "function") {
       accessControl.onBlacklistChange(() => {
-        this._syncSessionActorBlacklist("blacklist-change");
-        if (this.isUserLoggedIn()) {
-          return;
-        }
-
         const refreshReason = "admin-blacklist-change";
         this.refreshAllVideoGrids({
           reason: refreshReason,
@@ -1637,7 +1548,7 @@ class Application {
       return false;
     }
 
-    if (userBlocks?.isBlocked?.(normalized)) {
+    if (isHiddenBySite(normalized) || userBlocks?.isBlocked?.(normalized)) {
       return true;
     }
 
@@ -2231,6 +2142,8 @@ class Application {
     }
 
     switch (code) {
+      case "list-not-saved":
+        return error.message;
       case "hashtag-preferences-missing-pubkey":
         return "Select a profile before managing hashtag preferences.";
       case "hashtag-preferences-missing-signer":
@@ -3057,6 +2970,15 @@ class Application {
    * Setup general event listeners for logout, modals, etc.
    */
   setupEventListeners() {
+    for (const changed of ["videos:deleted", "videos:edited"]) {
+      this.nostrService?.on?.(changed, (detail) => {
+        showVideoChange(this, detail, {
+          subscriptions,
+          refreshChannelGrid: refreshActiveChannelVideoGrid,
+        }).catch((error) => devLogger.error("Failed to show a changed video:", error));
+      });
+    }
+
     if (moderationService && typeof moderationService.on === "function") {
       moderationService.on("trusted-mutes", () => {
         if (!this.isUserLoggedIn()) {
@@ -5179,15 +5101,24 @@ class Application {
         confirm: false,
       });
 
+      // #49 conservative delete semantics: only claim "deleted" when at least
+      // one relay ACKed something. Until then the video may still be up, so its
+      // file stays too: a second try takes both.
+      const isTaken = anyRelayAcceptedInSummaries(
+        [
+          ...(deleteDetail?.result?.reverts || []),
+          ...(deleteDetail?.result?.deletes || []),
+        ].map((entry) => entry?.summary),
+      );
+
       // Best-effort: remove the underlying R2/S3 object(s) now that the note(s)
       // are gone, so the file isn't left publicly downloadable. This never
       // blocks the delete — failures are logged only.
       let storageLockedRemnant = false;
       try {
-        const cleanup = await r2Service.deleteVideoStorage({
-          videos: [targetVideo],
-          pubkey: this.pubkey,
-        });
+        const cleanup = isTaken
+          ? await r2Service.deleteVideoStorage({ videos: [targetVideo], pubkey: this.pubkey })
+          : null;
         if (cleanup?.deleted?.length) {
           devLogger.log(
             `[delete] Removed ${cleanup.deleted.length} storage object(s) for the deleted video.`
@@ -5208,20 +5139,11 @@ class Application {
         );
       }
 
-      await this.loadVideos();
-      // #49 conservative delete semantics: only claim "deleted" when at least
-      // one relay ACKed something. An all-timeout run (tombstones + kind-5 sent
-      // but unconfirmed) must not read as a confirmed delete — the video may
-      // linger on relays until they catch up.
-      const deleteSummaries = [
-        ...(deleteDetail?.result?.reverts || []),
-        ...(deleteDetail?.result?.deletes || []),
-      ].map((entry) => entry?.summary);
-      if (anyRelayAcceptedInSummaries(deleteSummaries)) {
+      if (isTaken) {
         this.showSuccess("All versions deleted successfully!");
       } else {
-        this.showSuccess(
-          "Delete request sent, but no relay has confirmed it yet — the video may reappear until relays catch up. Check again in a bit.",
+        this.showError(
+          "No relay has confirmed the delete yet, so your video and its file are still up. Try again in a bit.",
         );
       }
       if (storageLockedRemnant) {

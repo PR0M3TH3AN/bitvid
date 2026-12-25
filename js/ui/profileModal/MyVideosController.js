@@ -22,6 +22,9 @@ const MIRROR_REASON_TEXT = {
   invalid: "This video can't be mirrored.",
 };
 
+const DELETE_FILE_QUESTION =
+  "Delete this file for good? If one of your videos or your profile still uses it, it stops working there.";
+
 // Maps a health severity to a status-pill style, mirroring
 // ProfileRelayController.applyStatusPill so the look stays consistent.
 const PILL_BASE =
@@ -51,8 +54,6 @@ export class MyVideosController {
     this.refreshBtn = null;
     this.orphansSection = null;
     this.orphanListEl = null;
-    this.orphanDeleteAllBtn = null;
-    this.orphanKeys = [];
     this.autoShareRow = null;
     this.autoShareInput = null;
     this.loading = false;
@@ -70,8 +71,6 @@ export class MyVideosController {
       document.getElementById("profileMyVideosOrphans") || null;
     this.orphanListEl =
       document.getElementById("profileMyVideosOrphanList") || null;
-    this.orphanDeleteAllBtn =
-      document.getElementById("profileMyVideosOrphanDeleteAll") || null;
     this.autoShareRow =
       document.getElementById("profileMyVideosAutoShareRow") || null;
     this.autoShareInput =
@@ -91,11 +90,6 @@ export class MyVideosController {
           return;
         }
         setAutoShareEnabled(pubkey, this.autoShareInput.checked === true);
-      });
-    }
-    if (this.orphanDeleteAllBtn instanceof HTMLElement) {
-      this.orphanDeleteAllBtn.addEventListener("click", () => {
-        void this.handleDeleteAllOrphans();
       });
     }
   }
@@ -240,15 +234,8 @@ export class MyVideosController {
 
   renderOrphans(keys) {
     const list = Array.isArray(keys) ? keys : [];
-    this.orphanKeys = list;
     if (this.orphansSection instanceof HTMLElement) {
       this.orphansSection.classList.toggle("hidden", list.length === 0);
-    }
-    if (this.orphanDeleteAllBtn instanceof HTMLElement) {
-      this.orphanDeleteAllBtn.textContent =
-        list.length > 1 ? `Delete all (${list.length})` : "Delete all";
-      // Only worth a bulk action when there's more than one file.
-      this.orphanDeleteAllBtn.classList.toggle("hidden", list.length < 2);
     }
     if (!(this.orphanListEl instanceof HTMLElement)) {
       return;
@@ -284,8 +271,9 @@ export class MyVideosController {
       return;
     }
     if (
-      !(await showConfirm(`Permanently delete this file from your bucket?\n\n${key}`, {
-        confirmLabel: "Delete",
+      !(await showConfirm(`${DELETE_FILE_QUESTION}\n\n${key}`, {
+        confirmLabel: "Delete file",
+        cancelLabel: "Keep it",
         danger: true,
       }))
     ) {
@@ -300,61 +288,12 @@ export class MyVideosController {
       return;
     }
     if (result?.ok && result.deleted?.length) {
-      this.mainController.showSuccess?.("Removed the orphaned file from your bucket.");
+      this.mainController.showSuccess?.("Removed the file from your storage.");
       void this.populate({ forceFetch: false });
     } else if (result?.reason === "storage-locked") {
       this.mainController.showError?.("Unlock storage first, then delete the file.");
     } else {
       this.mainController.showError?.("Failed to delete the file. Please try again.");
-    }
-  }
-
-  // Bulk "delete all orphans" — one call removes every listed orphaned object (each is
-  // already confirmed safe by reconcileStorage: no live note references it, under the
-  // user's prefix only). deleteStorageKeys takes the whole key array at once.
-  async handleDeleteAllOrphans() {
-    const r2Service = this.mainController.services?.r2Service;
-    const keys = Array.isArray(this.orphanKeys) ? this.orphanKeys.slice() : [];
-    if (!r2Service || typeof r2Service.deleteStorageKeys !== "function" || !keys.length) {
-      return;
-    }
-    if (
-      !(await showConfirm(
-        `Permanently delete all ${keys.length} orphaned files from your bucket?`,
-        { confirmLabel: "Delete all", danger: true },
-      ))
-    ) {
-      return;
-    }
-    if (this.orphanDeleteAllBtn instanceof HTMLElement) {
-      this.orphanDeleteAllBtn.disabled = true;
-      this.orphanDeleteAllBtn.textContent = "Deleting…";
-    }
-    let result;
-    try {
-      result = await r2Service.deleteStorageKeys({ keys, pubkey: this.pubkey });
-    } catch (err) {
-      devLogger.warn("[myVideos] bulk deleteStorageKeys failed:", err);
-      this.mainController.showError?.("Failed to delete the files. Please try again.");
-      return;
-    } finally {
-      if (this.orphanDeleteAllBtn instanceof HTMLElement) {
-        this.orphanDeleteAllBtn.disabled = false;
-      }
-    }
-    const deleted = result?.deleted?.length || 0;
-    if (result?.ok && deleted) {
-      const failed = keys.length - deleted;
-      this.mainController.showSuccess?.(
-        failed > 0
-          ? `Removed ${deleted} files (${failed} could not be deleted).`
-          : `Removed all ${deleted} orphaned files from your bucket.`,
-      );
-      void this.populate({ forceFetch: false });
-    } else if (result?.reason === "storage-locked") {
-      this.mainController.showError?.("Unlock storage first, then delete the files.");
-    } else {
-      this.mainController.showError?.("Failed to delete the files. Please try again.");
     }
   }
 

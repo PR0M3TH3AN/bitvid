@@ -1459,6 +1459,23 @@ export class NostrService {
     this.emit("videos:cache", { size: map.size });
   }
 
+  /**
+   * After a delete or an edit: drop what is gone or has a newer version, and add
+   * the newest versions. Channel and subscription lists are built from this.
+   */
+  replaceCachedVersions(newest = []) {
+    const map = this.ensureVideosMap();
+    const byRoot = new Map(newest.map((video) => [video.videoRootId || video.id, video]));
+    for (const [id, video] of map) {
+      const latest = byRoot.get(video?.videoRootId || video?.id);
+      if (this.isVideoUnavailable(video) || latest?.created_at > video?.created_at) {
+        map.delete(id);
+      }
+    }
+    this.markAuthorIndexDirty();
+    this.cacheVideos(newest);
+  }
+
   resetVideosCache() {
     const map = new Map();
     this.videosMap = map;

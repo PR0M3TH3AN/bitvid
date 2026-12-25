@@ -71,7 +71,7 @@ Operators can delegate hard-hide decisions to trusted curators without giving th
 
 To add a community list, append a new `a` tag to the super-admin source list and ask the curator to publish their companion `p` list. To remove a list, delete the `a` tag or ask the curator to clear their `p` entries; the client stops ingesting it on the next refresh.
 
-New operators should also note that fresh viewer accounts automatically inherit the merged admin + community blacklist on their first login. The client seeds the user’s personal block list with that baseline once, so moderators can rely on a shared floor while still allowing operators to remove entries locally without having them reappear.
+The merged list applies by itself, for signed-in people and visitors alike: every place that shows an account's videos, comments, messages or search entry asks [`js/hiddenBySite.js`](../../js/hiddenBySite.js) or `accessControl.canAccess()`. It is never copied into a person's own block list, on the device or on relays. Signing in changes nothing in that list, and a person can't take a single account out of the site's list for themselves.
 
 ### Safety & Moderation controls
 

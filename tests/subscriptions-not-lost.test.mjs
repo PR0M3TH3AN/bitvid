@@ -25,6 +25,16 @@ beforeEach(() => {
     Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
   }
   saved.fetch = nostrClient.fetchListIncrementally;
+  saved.pool = nostrClient.pool;
+  // Relays that answer, and hold nothing.
+  nostrClient.pool = {
+    ensureRelay: async () => ({
+      subscribe: (_filters, { oneose }) => {
+        queueMicrotask(oneose);
+        return { close() {} };
+      },
+    }),
+  };
   saved.cache = profileCache.getProfileData;
   profileCache.getProfileData = () => null;
   answer = async () => [LIST];
@@ -48,6 +58,7 @@ beforeEach(() => {
 
 afterEach(() => {
   nostrClient.fetchListIncrementally = saved.fetch;
+  nostrClient.pool = saved.pool;
   profileCache.getProfileData = saved.cache;
   for (const key of ["document", "HTMLElement"]) {
     if (saved[key]) Object.defineProperty(globalThis, key, saved[key]);

@@ -60,6 +60,9 @@ import {
   selectNewestListEvent,
 } from "./nostr/listEventOrdering.js";
 import { assertListLoaded, renderNotLoaded } from "./subscriptionsNotLoaded.js";
+import { OwnList } from "./ownList.js";
+import { askAboutEarlierList } from "./ui/firstListQuestion.js";
+import { nextReplaceableCreatedAt } from "./nostr/replaceableCreatedAt.js";
 
 const SUBSCRIPTION_SET_KIND =
   getNostrEventSchema(NOTE_TYPES.SUBSCRIPTION_LIST)?.kind ?? 30000;
@@ -187,6 +190,21 @@ class SubscriptionsManager {
     // Most recently fetched list ciphertext, reused by decrypt retries so they
     // don't re-query relays.
     this._pendingDecryptEvent = null;
+    this.ownList = new OwnList({
+      name: "subscriptions",
+      filters: (pubkey) => [
+        {
+          kinds: [SUBSCRIPTION_SET_KIND],
+          authors: [pubkey],
+          "#d": [SUBSCRIPTION_LIST_IDENTIFIER],
+        },
+      ],
+      matches: (event) =>
+        event.kind === SUBSCRIPTION_SET_KIND &&
+        event.tags?.some(
+          (tag) => tag[0] === "d" && tag[1] === SUBSCRIPTION_LIST_IDENTIFIER,
+        ),
+    });
     this.currentUserPubkey = null;
     this.uiReady = false;
     this.dataReady = false;
@@ -520,6 +538,7 @@ class SubscriptionsManager {
       }
 
       if (!decryptResult.ok) {
+        this.ownList.doubt();
         this.lastLoadError = decryptResult.error || null;
         this.uiReady = true;
         if (isTransientDecryptError(decryptResult.error)) {
@@ -620,12 +639,14 @@ class SubscriptionsManager {
       this.loaded = true;
       this.loadedFromCache = false;
       this.lastSuccessfulSyncAt = Date.now();
+      this.ownList.confirm(normalizedUserPubkey);
       if (wasBackgroundLoading) {
         this.backgroundLoading = false;
       }
 
       // Update persistent cache
       this.saveToCache(normalizedUserPubkey);
+      this.joinOlderList(normalizedUserPubkey);
 
       // Check if we need to refresh the feed
       let changed = newSet.size !== previousSet.size;
@@ -666,6 +687,7 @@ class SubscriptionsManager {
 
   reset() {
     this.stopSubscriptionListSubscription();
+    this.ownList.forget();
     this.subscribedPubkeys.clear();
     this.subsEventId = null;
     this.subsEventCreatedAt = null;
@@ -1212,6 +1234,46 @@ class SubscriptionsManager {
     return { ok: false, error, errors: [] };
   }
 
+  /** Before a change is saved: make sure it goes on top of the real list. */
+  settleList(userPubkey) {
+    const pubkey = normalizeHexPubkey(userPubkey) || userPubkey;
+    return this.ownList.settle(pubkey, {
+      hasCopy: () => Boolean(this.subsEventId) || this.subscribedPubkeys.size > 0,
+      read: async (events) => {
+        const newest = selectNewestListEvent(events);
+        if (!this.ownList.unread && this.subsEventCreatedAt > newest.created_at) {
+          return true; // Saved from here, and newer than what the relays show.
+        }
+        await this.updateFromRelays(pubkey, { cachedDecryptEvent: newest });
+        return this.ownList.settledFor === pubkey;
+      },
+      question: () => askAboutEarlierList("subscriptions"),
+    });
+  }
+
+  joinOlderList(pubkey) {
+    return this.ownList.joinOlder(pubkey, {
+      knownId: () => this.subsEventId,
+      add: async (events) => {
+        for (const event of events) {
+          const result = await this.decryptSubscriptionEvent(event, pubkey);
+          if (!result.ok) return false;
+          parseSubscriptionPlaintext(result.plaintext).forEach((key) =>
+            this.subscribedPubkeys.add(key),
+          );
+        }
+        return true;
+      },
+      save: async () => {
+        await this.publishSubscriptionList(pubkey);
+        this.emitter.emit("change", {
+          action: "sync",
+          subscribedPubkeys: this.getSubscribedAuthors(),
+        });
+      },
+    });
+  }
+
   async addChannel(channelHex, userPubkey) {
     const normalizedChannel = normalizeHexPubkey(channelHex);
     if (!userPubkey) {
@@ -1222,6 +1284,7 @@ class SubscriptionsManager {
       devLogger.warn("Attempted to subscribe to invalid pubkey", channelHex);
       return;
     }
+    await this.settleList(userPubkey);
     if (this.subscribedPubkeys.has(normalizedChannel)) {
       devLogger.log("Already subscribed to", channelHex);
       return;
@@ -1233,7 +1296,17 @@ class SubscriptionsManager {
       channel: normalizedChannel,
       subscribedPubkeys: Array.from(this.subscribedPubkeys),
     });
-    await this.publishSubscriptionList(userPubkey);
+    try {
+      await this.publishSubscriptionList(userPubkey);
+    } catch (error) {
+      this.subscribedPubkeys.delete(normalizedChannel);
+      this.saveToCache(userPubkey);
+      this.emitter.emit("change", {
+        action: "sync",
+        subscribedPubkeys: Array.from(this.subscribedPubkeys),
+      });
+      throw error;
+    }
     this.refreshActiveFeed({ reason: "subscription-update" }).catch((error) => {
       userLogger.warn(
         "[SubscriptionsManager] Failed to refresh after adding subscription:",
@@ -1252,6 +1325,7 @@ class SubscriptionsManager {
       devLogger.warn("Attempted to remove invalid pubkey from subscriptions", channelHex);
       return;
     }
+    await this.settleList(userPubkey);
     if (!this.subscribedPubkeys.has(normalizedChannel)) {
       devLogger.log("Channel not found in subscription list:", channelHex);
       return;
@@ -1263,7 +1337,17 @@ class SubscriptionsManager {
       channel: normalizedChannel,
       subscribedPubkeys: Array.from(this.subscribedPubkeys),
     });
-    await this.publishSubscriptionList(userPubkey);
+    try {
+      await this.publishSubscriptionList(userPubkey);
+    } catch (error) {
+      this.subscribedPubkeys.add(normalizedChannel);
+      this.saveToCache(userPubkey);
+      this.emitter.emit("change", {
+        action: "sync",
+        subscribedPubkeys: Array.from(this.subscribedPubkeys),
+      });
+      throw error;
+    }
     this.refreshActiveFeed({ reason: "subscription-update" }).catch((error) => {
       userLogger.warn(
         "[SubscriptionsManager] Failed to refresh after removing subscription:",
@@ -1397,7 +1481,7 @@ class SubscriptionsManager {
 
     const evt = buildSubscriptionListEvent({
       pubkey: userPubkey,
-      created_at: Math.floor(Date.now() / 1000),
+      created_at: nextReplaceableCreatedAt(this.subsEventCreatedAt),
       content: cipherText,
       encryption: encryptionTagValue,
     });
@@ -1425,9 +1509,10 @@ class SubscriptionsManager {
     const fallbackRelays = writeRelays.length
       ? writeRelays
       : sanitizeRelayList(nostrClient.relays);
-    const targetRelays = fallbackRelays.length
-      ? fallbackRelays
-      : Array.from(DEFAULT_RELAY_URLS);
+    const targetRelays = this.ownList.targets(
+      normalizeHexPubkey(userPubkey) || userPubkey,
+      fallbackRelays.length ? fallbackRelays : Array.from(DEFAULT_RELAY_URLS),
+    );
 
     const publishResults = await publishEventToRelays(
       nostrClient.pool,
@@ -1469,6 +1554,9 @@ class SubscriptionsManager {
     // optimistic/unconfirmed publish — the event carries this id regardless.
     this.subsEventId = signedEvent.id;
     this.subsEventCreatedAt = signedEvent.created_at;
+    if (!isBackup) {
+      this.ownList.confirm(normalizeHexPubkey(userPubkey) || userPubkey);
+    }
     this.saveToCache(userPubkey);
     const acceptedUrls = publishSummary
       ? publishSummary.accepted.map(({ url }) => url)
