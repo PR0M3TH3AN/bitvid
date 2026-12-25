@@ -22,8 +22,11 @@ import storageService from "./storageService.js";
 const VIDEO_KIND = 30078;
 const PROFILE_KIND = 0;
 const PAGE_SIZE = 500;
-// More pages than anybody's videos fill; past that bitvid isn't sure.
+// Asking ends here, and bitvid isn't sure: after this many pages with videos on
+// them, or after this long. Pages with only deleted entries don't count.
 const MOST_PAGES = 40;
+const MOST_MS = 45_000;
+const ANSWER_MS = 8000;
 
 function decoded(text) {
   // Addresses inside a magnet link are written with %3A and %2F.
@@ -102,14 +105,17 @@ function goneAfter(deleted) {
  */
 async function askForAll(pool, url, pubkey) {
   const held = new Map();
+  const end = Date.now() + MOST_MS;
   let until;
-  for (let page = 0; page < MOST_PAGES; page += 1) {
+  let pages = 0;
+  while (pages < MOST_PAGES && Date.now() < end) {
     const videos = { kinds: [VIDEO_KIND], authors: [pubkey], "#t": ["video"], limit: PAGE_SIZE };
-    const filters = page
+    const filters = held.size
       ? [{ ...videos, until }]
       : [videos, { kinds: [PROFILE_KIND], authors: [pubkey], limit: 1 }];
     const [{ answered, events }] = await askEveryRelay(pool, [url], filters, {
       isFind: () => false,
+      timeoutMs: Math.min(ANSWER_MS, end - Date.now()),
     });
     if (!answered) {
       return null;
@@ -121,6 +127,7 @@ async function askForAll(pool, url, pubkey) {
       return [...held.values()];
     }
     until = Math.min(...times);
+    pages += more.some((event) => !readEntry(event).deleted) ? 1 : 0;
   }
   return null;
 }
