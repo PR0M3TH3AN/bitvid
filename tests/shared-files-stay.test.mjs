@@ -194,6 +194,30 @@ test("what no longer uses it doesn't keep it: a deleted video, an older version,
   assert.deepEqual(removed, [FILM]);
 });
 
+test("the storage had another address when the other video was put up", async () => {
+  const others = [
+    FILM.replace(BASE, "https://pub-1234.r2.dev"),
+    FILM.replace(BASE, "https://s3.example/bucket"),
+    FILM.replace("https://files", "http://FILES"),
+  ];
+  for (const url of others) {
+    assert.equal(await wipe({ relays: [[entry("two", 5, { url })]] }), "shared", url);
+  }
+  // The edited video itself now names the same file at the storage's other address.
+  const moved = entry("one", 20, { url: others[0] });
+  await edit({ before: { url: FILM }, after: { url: others[0] }, relays: [[moved]] });
+  assert.deepEqual(removed, []);
+});
+
+test("a short path: the same name anywhere keeps the file, a longer name doesn't", async () => {
+  const files = { url: `${BASE}/film.mp4`, thumbnail: "" };
+  const names = (url) => [[entry("two", 5, { url })]];
+  assert.equal(await wipe({ files, relays: names("https://elsewhere.example/a/film.mp4") }), "shared");
+  assert.deepEqual(removed, []);
+  assert.equal(await wipe({ files, relays: names(`${BASE}/my-film.mp4`) }), "");
+  assert.deepEqual(removed, [files.url]);
+});
+
 test("somebody with many videos: the oldest one counts too, however few a relay gives at once", async () => {
   const many = Array.from({ length: 30 }, (_, i) => entry(`more-${i}`, 100 + i, { url: `${BASE}/u/me/${i}/film.mp4` }));
   await edit({ ...newFilm, most: 10, relays: [[now, ...many, entry("two", 5, { url: FILM })]] });

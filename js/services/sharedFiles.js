@@ -39,10 +39,13 @@ function decoded(text) {
   });
 }
 
-/** What to look for: the address without its ending, so that a film's torrent counts too. */
-function traceOf(url) {
-  const bare = decoded(url.trim().split(/[?#]/)[0]);
-  return `${bare.replace(/\.[^/.]+$/, "")}.`.toLowerCase();
+/**
+ * What to look for: the file's own path, without the address in front of it. A
+ * storage can have had another address when an older video was put up. The
+ * ending is left out, so that a film's torrent counts too.
+ */
+function traceOf(key) {
+  return `/${decoded(key).replace(/\.[^/.]+$/, "")}.`.toLowerCase();
 }
 
 /** Until October 2025 bitvid wrote a private video's magnet link backwards. */
@@ -140,7 +143,8 @@ async function askForAll(pool, url, pubkey) {
  * @param {object} args.client - the nostr client.
  * @param {string} args.pubkey - whose entries.
  * @param {object|null} [args.deleted] - what nostrService says after a delete.
- * @returns {Promise<{sure: boolean, names: (url: string) => boolean}>} `sure` is
+ * @returns {Promise<{sure: boolean, names: (key: string) => boolean}>} `names`
+ *   takes a file's path in the storage, like `u/npub1…/film.mp4`. `sure` is
  *   false when a relay didn't answer or an entry can't be read: then a file
  *   that isn't named may still be in use.
  */
@@ -177,8 +181,8 @@ export async function findFilesInUse({ client, pubkey, deleted = null }) {
       answers.length > 0 &&
       answers.every(Boolean) &&
       current.every(({ isReadable }) => isReadable),
-    names: (url) => {
-      const trace = traceOf(url);
+    names: (key) => {
+      const trace = traceOf(key);
       return texts.some((text) => text.includes(trace));
     },
   };
@@ -190,11 +194,11 @@ export async function findFilesInUse({ client, pubkey, deleted = null }) {
  *
  * @param {object} args - as for `findFilesInUse`, and:
  * @param {boolean} args.isTaken - has a relay taken the edit or the delete?
- * @param {string[]} args.urls - the files that may go.
+ * @param {string[]} args.keys - the paths of the files that may go.
  * @returns {Promise<{free: Set<string>, stays: ""|"not-taken"|"unsure"|"shared"}>}
  *   the files that may go, and why any other one stays.
  */
-export async function filesThatMayGo({ isTaken, urls, ...whose }) {
+export async function filesThatMayGo({ isTaken, keys, ...whose }) {
   if (!isTaken) {
     return { free: new Set(), stays: "not-taken" };
   }
@@ -202,8 +206,8 @@ export async function filesThatMayGo({ isTaken, urls, ...whose }) {
   if (!sure) {
     return { free: new Set(), stays: "unsure" };
   }
-  const free = new Set(urls.filter((url) => !names(url)));
-  return { free, stays: free.size === new Set(urls).size ? "" : "shared" };
+  const free = new Set(keys.filter((key) => !names(key)));
+  return { free, stays: free.size === new Set(keys).size ? "" : "shared" };
 }
 
 /** The address below which this person's storage serves its files. */
@@ -222,7 +226,7 @@ async function storageAddress(pubkey) {
  * Removes a video's film (with its torrent) and picture from the person's
  * storage, if they may go. Never throws: the edit or delete itself is done.
  *
- * @param {object} args - as for `filesThatMayGo`, with instead of `urls`:
+ * @param {object} args - as for `filesThatMayGo`, with instead of `keys`:
  * @param {{url?: string, thumbnail?: string}} args.files
  * @returns {Promise<""|"not-taken"|"unsure"|"shared"|"locked"|"failed">} why a
  *   file is still there, or "" when none of theirs is.
@@ -231,21 +235,21 @@ export async function removeUnusedFiles({ files, pubkey, ...change }) {
   let isTheirs = false;
   try {
     const publicBaseUrl = await storageAddress(pubkey);
-    const theirs = [{ url: files.url }, { thumbnail: files.thumbnail }].filter(
-      (file) => collectVideoStorageKeys({ videos: [file], publicBaseUrl }).length > 0,
-    );
+    // The first path is the file's own; a film's torrent comes after it.
+    const theirs = [{ url: files.url }, { thumbnail: files.thumbnail }]
+      .map((file) => ({ file, key: collectVideoStorageKeys({ videos: [file], publicBaseUrl })[0] }))
+      .filter(({ key }) => key);
     if (!theirs.length) {
       return "";
     }
     isTheirs = true;
 
-    const addressOf = ({ url, thumbnail }) => url || thumbnail;
     const { free, stays } = await filesThatMayGo({
       ...change,
       pubkey,
-      urls: theirs.map(addressOf),
+      keys: theirs.map(({ key }) => key),
     });
-    const unused = theirs.filter((file) => free.has(addressOf(file)));
+    const unused = theirs.filter(({ key }) => free.has(key)).map(({ file }) => file);
     if (unused.length) {
       const cleanup = await r2Service.deleteVideoStorage({ videos: unused, pubkey });
       devLogger.log("[files] Storage cleanup:", cleanup);
