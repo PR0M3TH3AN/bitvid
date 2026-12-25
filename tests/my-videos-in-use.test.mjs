@@ -22,9 +22,9 @@ const BASE = "https://files.example";
 const FILM = "u/me/two/film.mp4";
 const UNUSED = ["u/me/old/film.mp4", "u/me/old/film.torrent"];
 const SAFE =
-  /^Files in your storage that none of your videos uses, and your profile doesn't either\. Deleting them frees space\.$/;
+  /^Files in your storage that nothing on bitvid uses\. You can delete them to make room\.$/;
 const UNSURE =
-  "bitvid couldn't check all your relays, so some of these may still be in use. Try again in a bit.";
+  "bitvid couldn't check everything, so some of these may still be in use. Try again in a bit.";
 
 const entry = (content, kind = 30078) => ({
   id: JSON.stringify(content),
@@ -118,8 +118,19 @@ test("what another relay names is left out then, too", async () => {
   assert.deepEqual(files, UNUSED);
 });
 
-test("without the storage's address nothing can be compared: no Delete all", async () => {
-  const { note, deleteAll } = await offered({ relays: [[], []], base: "" });
+test("the storage's address has changed since, or isn't known: the film still counts", async () => {
+  const old = entry({ url: `https://pub-1234.r2.dev/${FILM}` });
+  for (const base of [BASE, ""]) {
+    const { files, note, deleteAll } = await offered({ relays: [[old], []], base });
+    assert.deepEqual(files, UNUSED);
+    assert.match(note, SAFE);
+    assert.equal(deleteAll, true);
+  }
+});
+
+test("an entry nobody can read: the page says so, and there is no Delete all", async () => {
+  const sealed = { ...entry({}), content: "AZ3k9x==?iv=q1" };
+  const { note, deleteAll } = await offered({ relays: [[sealed], []] });
   assert.equal(note, UNSURE);
   assert.equal(deleteAll, false);
 });

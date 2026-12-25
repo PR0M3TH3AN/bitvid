@@ -24,9 +24,9 @@ const MIRROR_REASON_TEXT = {
 };
 
 const UNUSED_NOTE =
-  "Files in your storage that none of your videos uses, and your profile doesn't either. Deleting them frees space.";
+  "Files in your storage that nothing on bitvid uses. You can delete them to make room.";
 const UNSURE_NOTE =
-  "bitvid couldn't check all your relays, so some of these may still be in use. Try again in a bit.";
+  "bitvid couldn't check everything, so some of these may still be in use. Try again in a bit.";
 
 const DELETE_FILE_QUESTION =
   "Delete this file for good? If one of your videos or your profile still uses it, it stops working there.";
@@ -246,11 +246,7 @@ export class MyVideosController {
     if (run !== this.reconcileRun) {
       return;
     }
-    const base = this.publicBaseUrl.replace(/\/+$/, "");
-    this.renderOrphans(
-      orphanKeys.filter((key) => !names(`${base}/${key}`)),
-      { sure: sure && Boolean(base) },
-    );
+    this.renderOrphans(orphanKeys.filter((key) => !names(key)), { sure });
   }
 
   markRowMissing(video) {
@@ -355,7 +351,7 @@ export class MyVideosController {
     }
     if (
       !(await showConfirm(
-        `Delete all ${keys.length} files for good? None of your videos uses them, and your profile doesn't either.`,
+        `Delete all ${keys.length} files for good? Nothing on bitvid uses them.`,
         { confirmLabel: "Delete all", cancelLabel: "Keep them", danger: true },
       ))
     ) {
