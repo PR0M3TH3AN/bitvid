@@ -30,6 +30,14 @@ The client maintains three primary state maps to ensure data consistency:
     *   Values are the timestamp of the deletion.
     *   **Invariant**: Events older than the tombstone are strictly ignored, preventing "zombie" events from reappearing.
 
+## Lists Are Checked Before They Count
+
+A list decides what is shown and where things are sent, and a person's own ones are saved again. So `js/nostr/listCheck.js` checks the signature of every list as it comes in from a relay: the admins' and community lists, subscriptions, blocks, topics, follows, relay lists and file servers. One that doesn't pass counts as not there, and the next relay's copy is used.
+
+*   **The admins' lists** are kept in the browser with their dates. An older copy from a relay doesn't replace a newer one.
+*   **Mute lists** (kind 10000) are checked for accounts whose list is fetched with `fetchListIncrementally`.
+*   **In tests**, sign lists with a real key. `tests/test-helpers/made-up-admin.mjs` makes an account of the tests' own the site's admin.
+
 ## Data Ingestion Flow
 
 The `subscribeVideos` method implements a buffered ingestion pipeline to handle high-throughput streams without freezing the UI:

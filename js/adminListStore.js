@@ -267,8 +267,10 @@ export const readCachedAdminState = () => {
   try {
     const parsed = JSON.parse(raw);
     const state = sanitizeAdminState(parsed || {});
-    // Older versions didn't say, and kept "nothing" also when no relay had the lists.
-    state.read = parsed?.read ?? hasAnyEntries(state);
+    // Copies from older versions still hide what they name, but don't count as read.
+    state.checked = parsed?.checked === true;
+    state.read = state.checked && parsed.read === true;
+    state.dates = (state.checked && parsed.dates) || {};
     return state.read || hasAnyEntries(state) ? state : null;
   } catch (error) {
     devLogger.warn(
@@ -291,7 +293,8 @@ export const writeCachedAdminState = (state) => {
 
   try {
     const sanitized = sanitizeAdminState(state || {});
-    localStorage.setItem(ADMIN_STATE_CACHE_KEY, JSON.stringify({ ...sanitized, read: state?.read === true }));
+    const { read = false, checked = false, dates = {} } = state || {};
+    localStorage.setItem(ADMIN_STATE_CACHE_KEY, JSON.stringify({ ...sanitized, read, checked, dates }));
   } catch (error) {
     devLogger.warn(
       "[adminListStore] Failed to write admin state cache:",
@@ -630,12 +633,24 @@ async function loadListEvent(identifier) {
 
 /**
  * The lists out of their events. Each counts by itself: one that no relay had
- * this time stays as this browser kept it. `read` says that a relay had the block
- * list itself, now or earlier: an empty list was read, a missing one wasn't.
+ * this time, or only an older copy of, stays as this browser kept it. `read`
+ * says that a relay had the block list itself, now or earlier: an empty list was
+ * read, a missing one wasn't.
+ * What an older version kept without checking goes once the block list is read.
  */
 function stateFromEvents(events) {
-  const kept = readCachedAdminState();
-  const list = (name, key, extract) => (events.get(name) ? extract(events.get(name)) : kept?.[key] || []);
+  const isHeld = Boolean(events.get(ADMIN_LIST_IDENTIFIERS.blacklist));
+  const copy = readCachedAdminState();
+  const kept = copy?.checked || !isHeld ? copy : null;
+  const dates = { ...kept?.dates };
+  const list = (name, key, extract) => {
+    const event = events.get(name);
+    if (!event || event.created_at < dates[key]) {
+      return kept?.[key] || [];
+    }
+    dates[key] = event.created_at;
+    return extract(event);
+  };
   const names = ADMIN_LIST_IDENTIFIERS;
   return {
     ...sanitizeAdminState({
@@ -644,7 +659,9 @@ function stateFromEvents(events) {
       blacklist: list(names.blacklist, "blacklist", extractNpubsFromEvent),
       eventBlacklist: list(names.eventBlacklist, "eventBlacklist", extractEventIdsFromEvent),
     }),
-    read: Boolean(events.get(names.blacklist)) || kept?.read === true,
+    read: isHeld || kept?.read === true,
+    checked: kept?.checked ?? true,
+    dates,
   };
 }
 
@@ -1031,13 +1048,13 @@ export async function loadAdminState() {
           : [];
 
         mergedState = {
+          ...nostrState,
           ...sanitizeAdminState({
             editors: baseEditors,
             whitelist: baseWhitelist,
             blacklist: [...baseBlacklist, ...communityEntries],
             eventBlacklist: nostrState?.eventBlacklist || [],
           }),
-          read: nostrState.read,
         };
       }
     } catch (error) {
