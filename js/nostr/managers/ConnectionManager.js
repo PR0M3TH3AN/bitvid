@@ -174,7 +174,7 @@ export class ConnectionManager {
               // ignore
             }
           }
-          return relay;
+          return this.listCheck.listenTo(relay);
         };
       } else {
         devLogger.warn(

@@ -274,6 +274,22 @@ test("lists that point to other people's lists are read with those", async () =>
   assert.equal(lists.canAccess(OTHER), true, "a list that isn't the curator's counts as not there");
 });
 
+test("one question to several relays: a wrong copy doesn't stand in the way of the genuine one", async () => {
+  const sources = adminList("community:blacklist:sources", [["a", `30000:${CURATOR}:bitvid:admin:community:blacklist:one`]]);
+  const theirs = adminList("community:blacklist:one", [["p", BLOCKED]], NOW - 1000, CURATOR_KEY);
+  const wrong = changed(theirs, { sig: "0".repeat(128) });
+  const { client, lists } = await visit(
+    await relay({ holds: [blocks(), sources, wrong] }),
+    await relay({ answers: 300, holds: [blocks(), sources, theirs] }),
+    await relay({ answers: 600, holds: [wrong] }),
+  );
+  await client.init();
+  const found = await client.pool.list(client.relays, [{ kinds: [30000], authors: [CURATOR] }]);
+  assert.deepEqual([...new Set(found.map(({ sig }) => sig))], [theirs.sig]);
+  assert.equal(await lists.readFromHolder(), true);
+  assert.equal(lists.canAccess(BLOCKED), false);
+});
+
 test("a list whose signature is wrong counts as not there: the next relay's copy is used", async () => {
   const real = blocks(BLOCKED);
   const wrong = [

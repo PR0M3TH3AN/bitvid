@@ -22,6 +22,8 @@ const MUTE_LIST = 10000;
  */
 export function createListCheck({ verifyEvent }) {
   const accounts = new Set();
+  const refused = new Set(); // ids of which a copy didn't pass
+  const heard = new WeakSet();
   const isGenuine = (event) => {
     try {
       return verifyEvent(event) === true;
@@ -34,7 +36,29 @@ export function createListCheck({ verifyEvent }) {
     /** False for a list that isn't its author's. Everything else passes. */
     passes: (event) =>
       LISTS.has(event?.kind) || (event?.kind === MUTE_LIST && accounts.has(event.pubkey))
-        ? isGenuine(event)
+        ? isGenuine(event) || !refused.add(event.id)
         : true,
+    /**
+     * A question to several relays takes each id once, and counts it before the
+     * copy is checked. An id with a refused copy may come again, so that another
+     * relay's genuine one is still taken.
+     */
+    listenTo(relay) {
+      if (!relay || heard.has(relay) || typeof relay.subscribe !== "function") {
+        return relay;
+      }
+      heard.add(relay);
+      const subscribe = relay.subscribe.bind(relay);
+      relay.subscribe = (filters, params) => {
+        const { alreadyHaveEvent } = params || {};
+        return subscribe(
+          filters,
+          typeof alreadyHaveEvent === "function"
+            ? { ...params, alreadyHaveEvent: (id) => alreadyHaveEvent(id) && !refused.has(id) }
+            : params,
+        );
+      };
+      return relay;
+    },
   };
 }
