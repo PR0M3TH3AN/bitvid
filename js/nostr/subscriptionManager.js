@@ -188,6 +188,8 @@ export function createSubscriptionManager({
     list,
     handleReconnect,
     closeAll,
+    /** The relays a question goes to when it names none. */
+    getRelays: () => resolveRelays(),
     // introspection for tests/telemetry
     getActiveKeys: () => Array.from(active.keys()),
   };

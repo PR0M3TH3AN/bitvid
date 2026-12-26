@@ -169,6 +169,51 @@ test("\"nothing\", as older versions kept it, isn't a list; what they really kep
   assert.equal(kept.canAccess(BLOCKED), false);
 });
 
+test("each list counts by itself: one that nobody has this time stays, the others are new", async () => {
+  const [film, other] = ["e".repeat(64), "f".repeat(64)];
+  const holds = [blocks(BLOCKED), adminList("event-blacklist", [["e", film]])];
+  const { client, lists } = await visit(await relay({ holds }));
+  await client.init();
+  await lists.readFromHolder();
+  // The block list is gone from the relay, and the list of single videos is newer.
+  holds.splice(0, 2, adminList("event-blacklist", [["e", other]], NOW));
+  await lists.refresh();
+  for (const now of [lists, new accessControl.constructor()]) {
+    assert.equal(now.canAccess(BLOCKED), false);
+    assert.equal(now.isEventBlacklisted(other), true);
+    assert.equal(now.isEventBlacklisted(film), false);
+  }
+});
+
+test("a list that is there and empty counts as empty: the last name can be taken off", async () => {
+  const film = "e".repeat(64);
+  const holds = [blocks(BLOCKED), adminList("event-blacklist", [["e", film]])];
+  const { client, lists } = await visit(await relay({ holds }));
+  await client.init();
+  await lists.readFromHolder();
+  assert.equal(lists.canAccess(BLOCKED), false);
+  holds.splice(0, 2, adminList("blacklist", [], NOW), adminList("event-blacklist", [], NOW));
+  await lists.refresh();
+  for (const now of [lists, new accessControl.constructor()]) {
+    assert.equal(now.isRead, true);
+    assert.equal(now.canAccess(BLOCKED), true);
+    assert.equal(now.isEventBlacklisted(film), false);
+  }
+});
+
+test("a site without a block list: its other lists are taken anew each time", async () => {
+  const film = "e".repeat(64);
+  localStorage.setItem("bitvid_admin_state_v1", JSON.stringify({ editors: [nip19.npubEncode(OTHER)] }));
+  const holds = [adminList("event-blacklist", [["e", film]])];
+  const { client, lists } = await visit(await relay({ holds }));
+  await client.init();
+  await lists.refresh();
+  assert.equal(lists.isEventBlacklisted(film), true);
+  holds.splice(0, 1, adminList("event-blacklist", [], NOW));
+  await lists.refresh();
+  assert.equal(lists.isEventBlacklisted(film), false);
+});
+
 test("what was read stays when later nobody has the lists", async () => {
   const holder = await relay({ holds: [blocks(BLOCKED)] });
   const { lists } = await visit(holder);

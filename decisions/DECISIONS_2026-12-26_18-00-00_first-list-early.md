@@ -11,3 +11,5 @@
 - A relay that opens after its question gave up is asked again.
 - In the first 30 seconds videos from late relays join behind the cards on the screen. After that, and for any other change, the usual order holds. Trending still puts itself in order when view counts arrive.
 - Playing a card from the list doesn't wait for the lists again; the card went through them as far as they are known.
+- Reports are asked relay by relay, and a list waits for the connected ones only. A report that comes later still reaches the cards on the screen, as a new one does. On a later visit the kept cards are there before any relay is: they wait for the first relay that answers, one second at most.
+- Each of the admins' lists counts by itself. One that no relay had this time stays as the browser kept it, and the others are taken as new. A list that is there and empty counts as empty.

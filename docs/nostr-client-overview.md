@@ -120,6 +120,7 @@ To provide an "app-like" experience, the client persists its state to IndexedDB 
 *   **Five seconds at most.** If nobody has answered with the lists by then, the videos come without them. bitvid goes on asking, at growing intervals, and what turns out to be blocked goes. The built-in list (`js/neverShown.js`) holds from the first card on.
 *   **Somebody who is signed in** waits for the whole start, because their own lists come with it. So do pages that aren't lists of videos, and links to a video.
 *   **Every other relay goes on connecting.** `poolReady` resolves before the relays are connected, `init()` when each has connected or given up. A question gives up on a relay after 4.4 seconds; if that relay opens later, the live questions are asked again.
+*   **Reports** about the videos are asked for before their cards are drawn. The list waits for the relays that are connected, or while none is, for the first that answers, one second at most; what another one answers later reaches the cards that stand there (`ModerationService._backfillReports`).
 *   **Late videos** join behind the cards that are on the screen during the first 30 seconds (`VideoListView.keepPlacesOnScreen`).
 
 ## Signer Integration
