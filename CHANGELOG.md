@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- bitvid starts from its own files alone. The library for a person's own storage comes with the page too, instead of from another server.
+- When no relay can be reached, an empty list says so instead of "Be the first to upload one!". A relay that refused is tried again, and the open list fills by itself once one answers.
+- When the files in a person's storage can't be listed, My Videos says so instead of showing nothing.
 - Notices at the top of the page stand on a solid ground with the page's own text colour, so they can be read on light and dark.
 - The page follows a sign-out, a lock and an account change in BitLogin. While it is locked, what belongs to the account is covered and nothing is cleared.
 - An account signed in with an extension is no longer replaced at each page load by a BitLogin account remembered from the last visit. That one can still be chosen in the profile.

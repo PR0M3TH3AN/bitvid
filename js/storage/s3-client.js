@@ -1,6 +1,7 @@
 // js/storage/s3-client.js
 
-const AWS_SDK_SPECIFIER = "https://esm.sh/@aws-sdk/client-s3@3.637.0?bundle";
+// @aws-sdk/client-s3 3.637.0, built by scripts/build-client-s3.mjs.
+const AWS_SDK_SPECIFIER = "../../vendor/client-s3.bundle.min.js";
 
 const disableNetworkImports = Boolean(
   globalThis?.__BITVID_DISABLE_NETWORK_IMPORTS__
@@ -52,7 +53,11 @@ async function loadAwsSdkModule() {
     .catch((error) => {
       // The next upload may try again.
       awsSdkLoadPromise = null;
-      awsSdkLoadError = error || new Error("Failed to load S3 SDK module");
+      // Shown as it is, for example under an upload.
+      awsSdkLoadError = new Error(
+        "bitvid couldn't load the part it needs for your storage. Reload the page and try again.",
+        { cause: error },
+      );
       throw awsSdkLoadError;
     });
 
