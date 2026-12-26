@@ -10,3 +10,4 @@
 - `tests/auth-providers-bitlogin.test.mjs`: 7 passed. Nineteen neighbouring files (sign-in, lists, messages, profile window, signing queue): passed.
 - `npm run lint`: passed.
 - No real account was signed in for any of this.
+- `tests/ui/upload-and-bitlogin.test.mjs`: 3 passed, through the real upload window: published, locked on the way, signed out on the way. The same three are in `tests/e2e/follows-bitlogin.spec.ts`; not run by hand, CI runs them.
