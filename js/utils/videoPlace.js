@@ -209,7 +209,8 @@ class Stretch {
         this.hasTrack = true;
       } else if (
         MIXED_FORMATS.has(type) ||
-        (type === "gpmd" && (await this.positionsIn(boxes)) === "unknown")
+        (type === "gpmd" && (await this.positionsIn(boxes)) === "unknown") ||
+        (type === "rtmd" && (await this.samplesOf(boxes))?.some(hasSonyPosition))
       ) {
         this.mayHaveTrack = true;
       }
@@ -218,27 +219,74 @@ class Stretch {
 
   /** Action cameras write this track with their position switched off, too. */
   async positionsIn(boxes) {
+    const samples = await this.samplesOf(boxes);
+    if (!samples?.every((sample) => latin1(sample).startsWith("DEVC"))) {
+      return "unknown";
+    }
+    return samples.some((sample) => /GPS[59]/.test(latin1(sample))) ? "some" : "none";
+  }
+
+  /** What stands at the beginning of the track's first and last stretch. */
+  async samplesOf(boxes) {
     const sizes = boxes.find(({ type }) => type === "stsz");
     const offsets = boxes.find(({ type }) => type === "stco" || type === "co64");
-    const first = offsets?.type === "co64" ? 16 : 12;
-    if (!sizes || !offsets || offsets.start + first > offsets.end) {
-      return "unknown";
+    const each = offsets?.type === "co64" ? 8 : 4;
+    const count = offsets ? Math.floor((offsets.end - offsets.start - 8) / each) : 0;
+    if (!sizes || count < 1) {
+      return null;
     }
     const size =
       this.view.getUint32(sizes.start + 4) ||
       (sizes.start + 16 <= sizes.end ? this.view.getUint32(sizes.start + 12) : 0);
-    const at =
-      offsets.type === "co64"
-        ? Number(this.view.getBigUint64(offsets.start + 8))
-        : this.view.getUint32(offsets.start + 8);
-    const sample = latin1(
-      await read(this.file, at, at + Math.min(size, MOST_SAMPLE)),
+    return Promise.all(
+      [...new Set([0, count - 1])].map((index) => {
+        const entry = offsets.start + 8 + index * each;
+        const at =
+          each === 8
+            ? Number(this.view.getBigUint64(entry))
+            : this.view.getUint32(entry);
+        return read(this.file, at, at + Math.min(size, MOST_SAMPLE));
+      }),
     );
-    if (!sample.startsWith("DEVC")) {
-      return "unknown";
-    }
-    return /GPS[59]/.test(sample) ? "some" : "none";
   }
+}
+
+/**
+ * Whether a stretch of a Sony camera's own track names a latitude or longitude.
+ * Items of two bytes number, two bytes length, value: SMPTE RDD 18, by Sony.
+ * It doesn't give the numbers for positions, nor the header in MP4; those are
+ * as ExifTool and telemetry-parser read them.
+ */
+function hasSonyPosition(bytes) {
+  const view = viewOf(bytes);
+  for (let at = bytes.length < 2 ? 0 : view.getUint16(0); at && at + 4 <= bytes.length; ) {
+    if (view.getUint32(at) === 0x060e2b34) {
+      at += 16; // the name of a set
+      continue;
+    }
+    const item = view.getUint16(at);
+    const start = at + 4;
+    if (item === 0x8300) {
+      at = start; // a list of more items
+      continue;
+    }
+    const end = start + view.getUint16(at + 2);
+    if (item === 0 || end > bytes.length) {
+      return false;
+    }
+    if ((item === 0x8502 || item === 0x8504) && end - start === 24) {
+      // Degrees, minutes, seconds, each a fraction; all zero without a position.
+      const parts = [0, 8, 16].map((part) => ({
+        above: view.getUint32(start + part),
+        below: view.getUint32(start + part + 4),
+      }));
+      if (parts.some(({ above, below }) => above && below)) {
+        return true;
+      }
+    }
+    at = end;
+  }
+  return false;
 }
 
 async function lookThrough(file) {

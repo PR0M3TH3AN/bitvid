@@ -152,6 +152,40 @@ test("a track of positions is noticed", async () => {
   }
 });
 
+test("a Sony camera's track counts only with a latitude in it", async () => {
+  const item = (number, value) => [...u16(number), ...u16(value.length), ...value];
+  const setName = [0x06, 0x0e, 0x2b, 0x34, 0x02, 0x53, 1, 1, 0x0c, 2, 1, 1, 0x7f, 1, 0, 0];
+  const fractions = (...values) => values.flatMap(([above, below]) => [...u32(above), ...u32(below)]);
+  const stretch = (...items) => [
+    ...u16(0x1c), ...new Array(26).fill(0),
+    ...item(0x8000, [1, 2]), ...setName, ...u16(0x8300), ...u16(items.flat().length), ...items.flat(), 0, 0, 0, 0,
+  ];
+  const status = item(0x8509, ascii("V"));
+  const found = item(0x8502, fractions([12, 1], [34, 1], [5600, 100]));
+  const none = stretch(status, item(0x8502, fractions([0, 1], [0, 1], [0, 1])));
+  const cases = [
+    [[stretch(status, found)], true],
+    [[none], false],
+    [[stretch(status, item(0x8502, fractions([0, 0], [0, 0], [0, 0])))], false],
+    [[stretch(status, item(0x8100, fractions([12, 1], [34, 1], [56, 1])))], false],
+    [[stretch(status, [...u16(0x8502), ...u16(9000), 1])], false],
+    [[ascii("something else altogether")], false],
+    [[none, stretch(item(0x8509, ascii("A")), found)], true], // found on the way
+  ];
+  for (const [index, [stretches, expected]] of cases.entries()) {
+    const at = stretches.map((_, i) => ftyp.length + 8 + stretches.slice(0, i).flat().length);
+    const track = box("trak", box("mdia", box("minf", box("stbl",
+      box("stsd", u32(0), u32(1), box("rtmd")),
+      box("stsz", u32(0), u32(Math.max(...stretches.map(({ length }) => length))), u32(at.length)),
+      box("stco", u32(0), u32(at.length), at.flatMap(u32)),
+    ))));
+    const result = await readVideoPlace(film([ftyp, box("mdat", stretches.flat()), box("moov", mvhd, track)]));
+    assert.deepEqual(
+      [result.hasTrack, result.mayHaveTrack, result.isUnchecked], [false, expected, false], `case ${index}`,
+    );
+  }
+});
+
 test("what can't be followed stays as it is and is said for MP4 and MOV only", async () => {
   const damaged = box("moov", mvhd, box("udta", make, xyz()));
   damaged[mvhd.length + 8 + 3] = 255; // the list claims to be longer than it is
