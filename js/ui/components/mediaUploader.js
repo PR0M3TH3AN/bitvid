@@ -31,6 +31,7 @@ import blossomServiceDefault, {
 } from "../../services/blossomService.js";
 import { buildTorrentMetadataEvent } from "../../nostrEventSchemas.js";
 import { FEATURE_BLOSSOM_TORRENT_METADATA } from "../../constants.js";
+import { pictureToPublish } from "../../utils/pictureToPublish.js";
 
 const INFO_HASH_PATTERN = /^[a-f0-9]{40}$/;
 
@@ -56,7 +57,9 @@ export class MediaUploader {
     blossomService,
     getSigner,
     signAndPublishEvent,
+    preparePicture = pictureToPublish,
   } = {}) {
+    this.preparePicture = preparePicture;
     this.r2Service = r2Service || null;
     this.s3Service = s3Service || null;
     this.storageService = storageService || null;
@@ -145,9 +148,11 @@ export class MediaUploader {
   }
 
   /**
-   * Upload a standalone thumbnail file. Returns { url, key }.
+   * Upload a standalone thumbnail file. Returns { url, key }. What goes out is
+   * a drawing of the chosen picture, whichever storage it goes to.
    */
-  async uploadThumbnail(file, { provider, credentials, onProgress } = {}) {
+  async uploadThumbnail(chosenFile, { provider, credentials, onProgress } = {}) {
+    const file = await this.preparePicture(chosenFile);
     const pubkey = this.getCurrentPubkey();
     const npub = this.safeEncodeNpub(pubkey);
     // Route by the credentials' own provider (see uploadVideo) to avoid wrong-service

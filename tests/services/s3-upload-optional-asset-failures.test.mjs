@@ -51,6 +51,7 @@ function makeDeps() {
     getVideoNoteErrorMessage: (c) => `Error: ${c}`,
     normalizeVideoNotePayload: (p) => ({ payload: p, errors: [] }),
     calculateTorrentInfoHash: async () => "a".repeat(40),
+    preparePicture: async (picture) => picture,
   };
 }
 

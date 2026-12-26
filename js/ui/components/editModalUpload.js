@@ -11,6 +11,7 @@ import {
   getActiveSigner,
   requestDefaultExtensionPermissions,
 } from "../../nostrClientFacade.js";
+import { pictureErrorText } from "../../utils/pictureToPublish.js";
 
 // Set a field's value AND mark it edited/unlocked so EditModal.collect treats it
 // as a user change (isEditing() reads readOnly===false || dataset.isEditing).
@@ -180,7 +181,7 @@ export function initEditModalUpload(modal, context) {
         if (modal._editUploadId !== uploadId) return;
         userLogger.error("[editModalUpload] Thumbnail upload failed:", error);
         setStatus(els.thumbStatus, "Thumbnail upload failed.");
-        modal.showError("Thumbnail upload failed.");
+        modal.showError(pictureErrorText(error, "Thumbnail upload failed."));
       }
     });
   }

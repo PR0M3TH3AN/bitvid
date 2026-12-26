@@ -17,7 +17,7 @@ Before you start, ensure your content meets the following requirements:
 ### Accepted File Types
 
 - **Video:** All standard video formats (`video/*`). The browser file picker explicitly accepts: `.mp4`, `.webm`, `.mov`, `.mkv`, `.ts`, `.m3u8`, `.mpg`, `.mpeg`.
-- **Thumbnail:** Any standard image format (`image/*`) supported by your browser.
+- **Thumbnail:** Any standard image format (`image/*`) supported by your browser. bitvid draws the picture anew before it uploads it: the right way up, at most 1,600 pixels on the longest side, as a JPEG (see-through pictures as WebP or PNG). Moving pictures keep moving. A picture your browser can't open isn't uploaded, and bitvid tells you. Profile pictures work the same way, and banners may be 2,000 pixels long.
 
 > **Note:** Ensure your container format is supported by modern browsers (e.g., MP4/H.264, WebM) for optimal playback compatibility, although the backend and file picker accept any `video/*` type.
 

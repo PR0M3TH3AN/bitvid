@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pictures are made ready before upload (thumbnails, profile picture, banner): drawn anew the right way up, at most 1,600 pixels on the longest side, banners 2,000. See-through pictures stay see-through, moving ones keep moving. One that can't be opened isn't uploaded, and the page says so.
+- After a failed thumbnail upload the address field can be used again, and the same file can be chosen again.
 - Reverted webseed regression fix (PR #2002 by thePR0M3TH3AN)
 
 ### Security
