@@ -290,6 +290,5 @@ export async function pictureToPublish(
   if (!extension || !made.size) {
     throw notReady("bitvid couldn't make this picture ready, so it wasn't uploaded. Try a JPEG or PNG.");
   }
-  const name = (file.name || "").replace(/\.[^.]*$/, "") || "picture";
-  return new File([made], `${name}.${extension}`, { type: made.type });
+  return new File([made], `picture.${extension}`, { type: made.type });
 }

@@ -162,7 +162,7 @@ test("a photo is sent as a drawing, at most 1600 long", async ({ page, gotoApp }
   await gotoApp("/");
   const made = await upload(page, { kind: "jpeg", width: 3200, height: 1600 });
   expect(made.error).toBe("");
-  expect(made.sent).toEqual({ name: "IMG_1.jpg", type: "image/jpeg", hasNote: false, hasExif: false });
+  expect(made.sent).toEqual({ name: "picture.jpg", type: "image/jpeg", hasNote: false, hasExif: false });
   expect([made.width, made.height]).toEqual([1600, 800]);
   expect(isRed(made.at.left)).toBe(true);
   expect(isBlue(made.at.right)).toBe(true);
@@ -171,7 +171,7 @@ test("a photo is sent as a drawing, at most 1600 long", async ({ page, gotoApp }
 test("a photo taken on its side is sent the right way up", async ({ page, gotoApp }) => {
   await gotoApp("/");
   const made = await upload(page, { kind: "jpeg", turned: true });
-  expect(made.sent).toEqual({ name: "IMG_1.jpg", type: "image/jpeg", hasNote: false, hasExif: false });
+  expect(made.sent).toEqual({ name: "picture.jpg", type: "image/jpeg", hasNote: false, hasExif: false });
   expect([made.width, made.height]).toEqual([200, 400]);
   expect(isRed(made.at.top)).toBe(true);
   expect(isBlue(made.at.bottom)).toBe(true);
@@ -189,7 +189,7 @@ test("a see-through picture stays see-through", async ({ page, gotoApp }) => {
 test("a banner may be 2000 long", async ({ page, gotoApp }) => {
   await gotoApp("/");
   const made = await upload(page, { kind: "jpeg", width: 3000, height: 600, as: "banner" });
-  expect(made.sent).toEqual({ name: "IMG_1.jpg", type: "image/jpeg", hasNote: false, hasExif: false });
+  expect(made.sent).toEqual({ name: "picture.jpg", type: "image/jpeg", hasNote: false, hasExif: false });
   expect([made.width, made.height]).toEqual([2000, 400]);
 });
 

@@ -1184,6 +1184,7 @@ export class R2Service {
     bucket,
     key,
     onProgress,
+    signal,
   } = {}) {
     devLogger.debug("r2Service.uploadFile validation inputs", {
       hasFile: Boolean(file),
@@ -1235,6 +1236,7 @@ export class R2Service {
       contentType: file.type || "application/octet-stream",
       createBucketIfMissing: true,
       region,
+      signal,
       onProgress: (fraction) => {
         if (typeof onProgress === "function") {
           onProgress(fraction);

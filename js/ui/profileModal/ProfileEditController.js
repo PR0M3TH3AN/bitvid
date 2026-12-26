@@ -248,7 +248,9 @@ export class ProfileEditController {
         longestSide:
           type === "banner" ? BANNER_LONGEST_SIDE : PICTURE_LONGEST_SIDE,
       });
-      const key = buildR2Key(pubkey, file);
+      // Every picture has the same name: without the time, a new one would take
+      // the place of the last, and browsers would go on showing that.
+      const key = buildR2Key(pubkey, file, Date.now());
       await r2Service.uploadFile({
         file,
         ...credentials,

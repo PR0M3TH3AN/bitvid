@@ -109,9 +109,9 @@ test("the size fits the longest side and never grows", () => {
   assert.deepEqual(fitWithin(9000, 1, 1600), { width: 1600, height: 1 });
 });
 
-test("the drawing gets the name that fits it", async () => {
+test("the drawing doesn't carry the chosen file's name", async () => {
   const file = await prepare(chosen("image/heic", "My trip.v2.HEIC"));
-  assert.equal(file.name, "My trip.v2.jpg");
+  assert.equal(file.name, "picture.jpg");
   assert.equal(file.type, "image/jpeg");
   assert.equal(await file.text(), "drawn");
 });
@@ -272,7 +272,7 @@ test("profile picture and banner", async () => {
       assert.equal(input.value, "", "the same file can be chosen again");
       if (isDrawable) {
         assert.equal(sent[0][0], "drawn");
-        assert.match(address.value, /\/img-1\.jpg$/);
+        assert.match(address.value, /\/\d{13}\/picture\.jpg$/);
         assert.deepEqual(shown, []);
       } else {
         assert.deepEqual(sent, []);
@@ -299,7 +299,7 @@ test("a file in a message: only an unencrypted picture is drawn", async () => {
   };
   const picture = await send(chosen(), false);
   assert.equal(picture.text, "drawn");
-  assert.equal(picture.name, "IMG_1.jpg");
+  assert.equal(picture.name, "picture.jpg");
   assert.equal(picture.size, 5);
   assert.equal((await send(chosen("text/plain", "a.txt"), false)).text, NOTE);
   assert.equal((await send(chosen(), true)).name, "IMG_1.jpeg");
