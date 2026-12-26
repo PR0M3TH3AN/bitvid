@@ -2,9 +2,11 @@
 
 /**
  * Lists decide what is shown and where things are sent, and a person's own ones
- * are saved again. So they are checked before anything reads them. They are few.
+ * are saved again. So they are checked before anything reads them, and profiles
+ * with them. They are few.
  */
-const LISTS = new Set([
+const CHECKED = new Set([
+  0, // profiles
   3, // who somebody follows
   10002, // relays
   10050, // relays for messages
@@ -33,9 +35,9 @@ export function createListCheck({ verifyEvent }) {
   };
   return {
     add: (pubkey) => accounts.add(pubkey),
-    /** False for a list that isn't its author's. Everything else passes. */
+    /** False for a list or profile that isn't its author's. Everything else passes. */
     passes: (event) =>
-      LISTS.has(event?.kind) || (event?.kind === MUTE_LIST && accounts.has(event.pubkey))
+      CHECKED.has(event?.kind) || (event?.kind === MUTE_LIST && accounts.has(event.pubkey))
         ? isGenuine(event) || !refused.add(event.id)
         : true,
     /**

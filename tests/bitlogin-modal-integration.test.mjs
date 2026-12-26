@@ -148,7 +148,7 @@ test("a sign-out and a lock in the form reach the page", async () => {
     assert.deepEqual(calls, ["in with bitlogin", "out, feed later"]);
     assert.match(
       window.document.getElementById("accountNotice").textContent,
-      /You signed out in BitLogin\.Sign in/,
+      /You're signed out of BitLogin\.Sign in/,
     );
   } finally {
     [globalThis.document, globalThis.window] = originals;

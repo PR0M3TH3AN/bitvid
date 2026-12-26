@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The lines about where a video was filmed say what each press does, and the question says that nothing is uploaded yet. "Title" has a red frame only after "Publish" was pressed without one.
+- Badges and small marks can be read in the light and the dark look.
+- Before something of yours is saved, bitvid asks your relays eight at a time, and each one has its own time to answer. Profiles are checked like lists.
+- While BitLogin is locked, the sign-in window shows only what unlocks. With an upload running, bitvid says that it goes on, and that signing out stops it. After too many wrong PINs the line says so. Notices stand below the header.
+- First visit: the welcome window no longer names a waiting time, and nothing lies over its button. "Loading videos…" appears only when loading takes long.
+- Tips: when your wallet's limit is reached, the form says whether the creator was paid and what to do next. The question before sending a part again names the sats.
 - Tips: Send again pays only what is still open. If the wallet doesn't answer, bitvid asks it about that payment, and the next Send uses the same invoice, which can be paid only once.
 - Profiles are checked before a tip: the newest one that the creator signed counts. When only bitvid's part of a tip is missing, the page says so, and "Send" sends that part.
 - Documentation alignment and updates. (PR #2563 by PR0M3TH3AN)
@@ -28,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the edit window, a picture still uploading no longer gets lost when a new video is chosen, and the other way round.
 - bitvid starts from its own files alone. The library for a person's own storage comes with the page too, instead of from another server.
 - When no relay can be reached, an empty list says so instead of "Be the first to upload one!". A relay that refused is tried again, and the open list fills by itself once one answers.
 - When the files in a person's storage can't be listed, My Videos says so instead of showing nothing.

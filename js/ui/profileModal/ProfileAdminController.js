@@ -7,6 +7,7 @@ import {
   renderBlockedVideosList,
 } from "./blockedVideosSection.js";
 import { showConfirm } from "../confirmDialog.js";
+import { sayLoadingWhenSlow } from "../loadingLine.js";
 import { FEATURE_SUBMISSIONS } from "../../constants.js";
 import {
   populateSubmissions,
@@ -528,7 +529,9 @@ export class ProfileAdminController {
 
     let loadError = null;
     this.renderer.setAdminLoading(this, true);
-    this.mainController.showStatus("Fetching moderation filters…");
+    const loaded = this.mainController.services.accessControl.isHydrated?.()
+      ? noop
+      : sayLoadingWhenSlow((message) => this.mainController.showStatus(message));
     try {
       const ensureResult = await this.runAdminMutation({
         action: "ensure-ready",
@@ -539,6 +542,7 @@ export class ProfileAdminController {
     } catch (error) {
       loadError = error;
     }
+    loaded();
 
     const actorNpub = this.mainController.services.getCurrentUserNpub();
     const canEdit =
@@ -571,7 +575,6 @@ export class ProfileAdminController {
       }
 
       userLogger.error("Failed to load admin lists:", loadError);
-      this.mainController.showStatus(null);
       this.mainController.showError("Unable to load moderation lists. Please try again.");
       this.renderer.clearAdminLists(this);
       this.renderer.setAdminLoading(this, false);
@@ -580,7 +583,6 @@ export class ProfileAdminController {
 
     if (!canEdit) {
       this.renderer.clearAdminLists(this);
-      this.mainController.showStatus(null);
       this.renderer.setAdminLoading(this, false);
       if (
         adminNav instanceof HTMLElement &&
@@ -618,7 +620,6 @@ export class ProfileAdminController {
     // Re-apply the current sub-tab so exactly one section is visible (and so a
     // now-hidden Moderators tab falls back to the default).
     this.selectAdminSubtab(this.activeSubtab);
-    this.mainController.showStatus(null);
     this.renderer.setAdminLoading(this, false);
   }
 

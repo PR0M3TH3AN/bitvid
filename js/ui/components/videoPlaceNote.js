@@ -6,19 +6,31 @@
 
 import { readVideoPlace } from "../../utils/videoPlace.js";
 
-export const PLACE_LEFT_OUT = "This video says where it was filmed. We leave that out.";
-export const PLACE_KEPT = "This video says where it was filmed. That stays in.";
+export const PLACE_LEFT_OUT = 
+  "Your camera saved the place where this was filmed. bitvid leaves the place out.";
+export const PLACE_KEPT = 
+  "The place stays in. Anybody who downloads the video can read it.";
 export const PLACE_TRACK =
-  "This video holds a track of where it was filmed. bitvid can't take that out yet.";
+  "This video holds the places where it was filmed, moment by moment. bitvid can't take them out yet. Nothing is uploaded so far.";
 export const PLACE_MAYBE_TRACK =
-  "This video may hold a track of where it was filmed. bitvid can't take that out yet.";
+  "This video may hold the places where it was filmed, moment by moment. bitvid can't take them out yet. Nothing is uploaded so far.";
 export const PLACE_REST_UNCHECKED = "bitvid couldn't check the end of the file.";
 export const PLACE_STILL_STORED = "The first upload is still in your storage.";
 export const PLACE_UNCHECKED =
-  "bitvid couldn't check whether this video says where it was filmed.";
+  "bitvid couldn't check this video for the place where it was filmed. It goes up as it is.";
+const CHOOSE_ANOTHER = "Choose another video";
 
-/** @param {HTMLElement|null} host an empty element in the window */
-export function createVideoPlaceNote(host, { readPlace = readVideoPlace } = {}) {
+/**
+ * @param {HTMLElement|null} host an empty element in the window
+ * @param {object} [options]
+ * @param {() => void} [options.onAnother] stops what is on its way and opens the file chooser
+ * @param {string} [options.instead] the button beside "Upload anyway", where it
+ *   does something else than that
+ */
+export function createVideoPlaceNote(
+  host,
+  { readPlace = readVideoPlace, onAnother = () => {}, instead = "" } = {},
+) {
   let round = 0;
   let answer = null;
   let isKept = false;
@@ -43,6 +55,7 @@ export function createVideoPlaceNote(host, { readPlace = readVideoPlace } = {}) 
         return button;
       }),
     );
+    host.toggleAttribute("data-asks", Boolean(answer));
     host.replaceChildren(line, ...(buttons.length ? [presses] : []));
   };
 
@@ -99,14 +112,27 @@ export function createVideoPlaceNote(host, { readPlace = readVideoPlace } = {}) 
           clear();
           resolve(value);
         };
-        show(found.hasTrack ? PLACE_TRACK : PLACE_MAYBE_TRACK, ["Upload anyway", press(file)], ["Cancel", press(null)]);
+        const leave = press(null);
+        show(
+          found.hasTrack ? PLACE_TRACK : PLACE_MAYBE_TRACK,
+          ["Upload anyway", press(file)],
+          instead
+            ? [instead, leave]
+            : [CHOOSE_ANOTHER, () => {
+                leave();
+                onAnother();
+              }],
+        );
       });
     }
     if (found.hasPlace) {
       const { withoutPlace: without, isUnchecked } = found;
       showPlace({ chosen: file, without, isUnchecked }, onSwitch);
     } else if (found.isUnchecked) {
-      show(PLACE_UNCHECKED);
+      show(PLACE_UNCHECKED, [CHOOSE_ANOTHER, () => {
+        clear();
+        onAnother();
+      }]);
     }
     return found.withoutPlace;
   };

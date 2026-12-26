@@ -73,9 +73,10 @@ for (const [size, width, height] of [
     await tell(page, "locked");
     const cover = page.locator("#uploadModal .account-cover");
     await expect(cover.getByText(LOCKED)).toBeVisible();
+    await expect(cover.getByText("Your upload goes on.")).toBeVisible();
     await expect(title).toBeHidden();
-    for (const name of ["Unlock", "Sign out", "Stop the upload"]) {
-      const box = await cover.getByRole("button", { name }).boundingBox();
+    for (const name of ["Unlock", "Sign out and stop the upload", "Stop the upload"]) {
+      const box = await cover.getByRole("button", { name, exact: true }).boundingBox();
       expect(box!.height).toBeGreaterThanOrEqual(44);
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width);
@@ -86,6 +87,8 @@ for (const [size, width, height] of [
 
     await cover.getByRole("button", { name: "Unlock" }).click();
     await expect(page.getByText("Unlock BitLogin")).toBeVisible();
+    await expect(page.getByText("Login Options")).toBeHidden();
+    await expect(page.locator("#loginModal [data-login-providers]")).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath(`unlock-form-${size}.png`) });
     await page.keyboard.press("Escape");
     await expect(page.locator("#loginModal")).toBeHidden();
@@ -99,7 +102,7 @@ for (const [size, width, height] of [
     await tell(page, "out");
     await expect(page.locator("#uploadModal")).toBeHidden();
     await expect(page.locator("#profileButton")).toBeHidden();
-    await expect(page.getByText("You signed out in BitLogin.")).toBeVisible();
+    await expect(page.getByText("You're signed out of BitLogin.")).toBeVisible();
     expect(await title.inputValue()).toBe("");
     // Solid once it stands, in the look of the page. The colours: tests/notice-colours.test.mjs.
     const ground = await page.locator("#accountNotice").evaluate(async (element) => {
@@ -205,7 +208,7 @@ test.describe("a film in the upload window", () => {
   }) => {
     await tell(page, "locked");
     const cover = page.locator("#uploadModal .account-cover");
-    await expect(cover.getByRole("button", { name: "Stop the upload" })).toBeVisible();
+    await expect(cover.getByRole("button", { name: "Stop the upload", exact: true })).toBeVisible();
     await finishUpload(page);
     await expect(cover.getByRole("button", { name: "Close" })).toBeVisible();
     await tell(page, "in", testPubkey);
@@ -249,7 +252,7 @@ test("a video that is playing goes on through a lock and a sign-out", async ({
   await expect(page.locator("#profileAvatarLocked")).toBeAttached();
   await tell(page, "in");
   await tell(page, "out");
-  await expect(page.getByText("You signed out in BitLogin.")).toBeVisible();
+  await expect(page.getByText("You're signed out of BitLogin.")).toBeVisible();
   await expect(page.locator("#playerModal")).not.toHaveClass(/hidden/);
   expect(await page.locator("video[data-still-here]").evaluate((video: any) => video.pauses)).toBe(0);
 });

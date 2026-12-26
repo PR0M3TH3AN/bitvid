@@ -17,7 +17,8 @@
     <!-- Header with the special exit button (unchanged) -->
     <div class="modal-header">
       <h2 id="loginModalTitle" class="text-xl font-bold text-text">
-        Login Options
+        <span data-while-locked="hide">Login Options</span>
+        <span data-while-locked="show" class="hidden">BitLogin is locked</span>
       </h2>
       <button
         id="closeLoginModal"
@@ -45,7 +46,7 @@
       id="loginModalDescription"
       class="modal-body flex-1 space-y-6 overflow-y-auto"
     >
-      <div class="space-y-2 text-left">
+      <div data-while-locked="hide" class="space-y-2 text-left">
         <p class="text-sm text-text-muted">
           Use BitLogin for a password-style sign-in, or connect the Nostr
           identity you already use. Both keep you in control of your keys.
@@ -63,7 +64,10 @@
         id="bitloginMount"
         class="rounded-3xl border border-border bg-overlay-panel-soft/90 p-4 shadow-lg backdrop-blur-sm sm:p-5"
       >
-        <div class="mb-3 space-y-1">
+        <p data-while-locked="upload" class="mb-3 hidden text-sm text-text-muted">
+          Your upload goes on. Signing out stops it.
+        </p>
+        <div data-while-locked="hide" class="mb-3 space-y-1">
           <h3 class="text-base font-semibold text-text">BitLogin</h3>
           <p class="text-sm text-text-muted">
             A portable login name and password for BitLogin-enabled sites.
@@ -77,6 +81,7 @@
       </div>
 
       <section
+        data-while-locked="hide"
         class="space-y-5 rounded-3xl border border-accent/40 bg-overlay-panel-soft/90 p-4 shadow-lg backdrop-blur-sm sm:p-5"
         aria-labelledby="nostrLoginOptionsTitle"
       >
@@ -99,7 +104,7 @@
         ></div>
       </section>
 
-      <div class="space-y-3">
+      <div data-while-locked="hide" class="space-y-3">
         <div class="space-y-1 text-left">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-text-muted">
             Need an invite?

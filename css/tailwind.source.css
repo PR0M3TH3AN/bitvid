@@ -269,7 +269,7 @@
     border-radius: var(--radius-full);
     border: var(--border-width-hairline) solid var(--color-page);
     background-color: var(--status-warning);
-    color: var(--color-warning-on);
+    color: var(--color-warning-solid-on);
     font-size: var(--font-size-3xs);
     line-height: 1;
     pointer-events: none;
@@ -747,12 +747,25 @@
     flex: 1 1 60%;
   }
 
+  /* News that asks for nothing stays quiet. */
+  .video-place-note:not([data-asks]) > p {
+    color: var(--color-text-muted);
+  }
+
+  @media (max-width: calc(theme("screens.md") - 0.02px)) {
+    .video-place-note__presses {
+      flex-basis: 100%;
+    }
+  }
+
   .video-place-note__presses {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-xs);
   }
 
   .video-place-note__press {
+    white-space: nowrap;
     min-height: var(--video-place-press-min);
     font-size: var(--font-size-min-14);
   }
@@ -782,6 +795,11 @@
 
   .site-update-notice {
     @apply fixed bottom-5 right-5 z-50 flex max-w-sm flex-col items-end gap-3;
+  }
+
+  /* It would lie over the buttons of an open window. */
+  html.modal-open .site-update-notice {
+    display: none;
   }
 
   .site-update-notice__button {
@@ -1405,7 +1423,8 @@
     @apply cursor-not-allowed bg-surface text-muted opacity-60;
   }
 
-  .form-control:invalid {
+  /* Only after the person has sent the form or left the field wrong. */
+  .form-control:user-invalid {
     @apply border-critical border-opacity-60;
   }
 
@@ -4819,8 +4838,11 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-md);
-    padding: calc(var(--space-xl) + env(safe-area-inset-top)) var(--space-lg)
-      var(--space-lg);
+    /* Below the header, which keeps its logo, search and account button. */
+    padding: calc(
+        var(--app-header-centerline) + var(--app-header-centerline-offset)
+      )
+      var(--space-lg) var(--space-lg);
     pointer-events: none;
     opacity: 0;
     transform: translateY(var(--toast-translate));
@@ -5213,6 +5235,14 @@
   #sidebar[data-state="collapsed"],
   #app.sidebar-collapsed {
     --sidebar-width: var(--sidebar-width-collapsed);
+  }
+
+  /* No room for scrollbars in the narrow bar: it would cut the icons. */
+  @media (max-width: calc(theme("screens.md") - 0.02px)) {
+    body.sidebar-collapsed #sidebar {
+      scrollbar-gutter: auto;
+      scrollbar-width: none;
+    }
   }
 
   body.sidebar-expanded,

@@ -148,18 +148,21 @@ export function initEditModalUpload(modal, context) {
     videoStatus: context.querySelector("#editVideoUploadStatus") || null,
   };
 
-  // Monotonic guard so a stale upload (modal reused for another video) can't
-  // overwrite fresh fields.
-  modal._editUploadId = modal._editUploadId || 0;
-  const startUpload = () => {
-    modal._runningEditUpload = ++modal._editUploadId;
-    return modal._runningEditUpload;
-  };
-  const endUpload = (uploadId) => {
-    if (modal._runningEditUpload === uploadId) modal._runningEditUpload = 0;
+  // The newest upload of each kind, while it runs. One that isn't in here any more
+  // (another file was chosen, or the window closed) changes nothing.
+  const running = new Map();
+  modal.runningUploads = running;
+  const startUpload = (kind) => {
+    const upload = {
+      isCurrent: () => running.get(kind) === upload,
+      end: () => upload.isCurrent() && running.delete(kind),
+    };
+    running.set(kind, upload);
+    return upload;
   };
 
   if (els.thumbBtn instanceof HTMLElement && els.thumbInput instanceof HTMLElement) {
+    modal.clearPictureStatus = () => setStatus(els.thumbStatus, "");
     els.thumbBtn.addEventListener("click", () => els.thumbInput.click());
     els.thumbInput.addEventListener("change", async () => {
       const file = els.thumbInput.files?.[0];
@@ -169,41 +172,55 @@ export function initEditModalUpload(modal, context) {
       const conn = await ensureUploadable(modal);
       if (!conn) return;
 
-      const uploadId = startUpload();
+      const own = startUpload("picture");
       setStatus(els.thumbStatus, "Uploading thumbnail…");
       try {
         const { url } = await modal.mediaUploader.uploadThumbnail(file, {
           provider: conn.provider,
           credentials: conn.credentials,
           onProgress: (fraction) => {
-            if (modal._editUploadId === uploadId && Number.isFinite(fraction)) {
+            if (own.isCurrent() && Number.isFinite(fraction)) {
               setStatus(els.thumbStatus, `Uploading thumbnail… ${Math.round(fraction * 100)}%`);
             }
           },
         });
-        if (modal._editUploadId !== uploadId) return;
+        if (!own.isCurrent()) return;
         setFieldUnlocked(modal.fields?.thumbnail, url);
         setStatus(els.thumbStatus, "Thumbnail uploaded.");
         modal.showSuccess?.("Thumbnail uploaded. Save changes to publish it.");
       } catch (error) {
-        if (modal._editUploadId !== uploadId) return;
+        if (!own.isCurrent()) return;
         userLogger.error("[editModalUpload] Thumbnail upload failed:", error);
         setStatus(els.thumbStatus, "Thumbnail upload failed.");
         modal.showError(pictureErrorText(error, "Thumbnail upload failed."));
       } finally {
-        endUpload(uploadId);
+        own.end();
       }
     });
   }
 
   if (els.videoBtn instanceof HTMLElement && els.videoInput instanceof HTMLElement) {
-    const placeNote = createVideoPlaceNote(context.querySelector("#editVideoPlaceNote"));
+    const placeNote = createVideoPlaceNote(context.querySelector("#editVideoPlaceNote"), {
+      instead: "Keep the old video",
+      onAnother: () => {
+        dropRunning();
+        els.videoInput.click();
+      },
+    });
     let stop = null;
     modal.stopVideoUpload = () => {
       stop?.abort();
       stop = null;
       placeNote.clear();
       setStatus(els.videoStatus, "");
+    };
+
+    // One still on its way stops, a finished one stays.
+    const dropRunning = () => {
+      if (stop) {
+        running.delete("film");
+        modal.stopVideoUpload();
+      }
     };
 
     els.videoBtn.addEventListener("click", () => els.videoInput.click());
@@ -215,17 +232,13 @@ export function initEditModalUpload(modal, context) {
       const conn = await ensureUploadable(modal);
       if (!conn) return;
 
-      if (stop) {
-        // One still on its way stops, a finished one stays.
-        modal._editUploadId += 1;
-        modal.stopVideoUpload();
-      }
+      dropRunning();
       const chosen = await placeNote.choose(file, (other) => upload(other, conn));
       if (chosen) await upload(chosen, conn);
     });
 
     const upload = async (file, conn) => {
-      const uploadId = startUpload();
+      const own = startUpload("film");
       stop?.abort();
       stop = new AbortController();
       setStatus(els.videoStatus, "Uploading video…");
@@ -235,14 +248,14 @@ export function initEditModalUpload(modal, context) {
           provider: conn.provider,
           credentials: conn.credentials,
           onProgress: ({ fraction, label }) => {
-            if (modal._editUploadId !== uploadId) return;
+            if (!own.isCurrent()) return;
             if (label) setStatus(els.videoStatus, label);
             else if (Number.isFinite(fraction)) {
               setStatus(els.videoStatus, `Uploading video… ${Math.round(fraction * 100)}%`);
             }
           },
         });
-        if (modal._editUploadId !== uploadId) return;
+        if (!own.isCurrent()) return;
         stop = null;
         placeNote.uploaded();
 
@@ -264,13 +277,13 @@ export function initEditModalUpload(modal, context) {
         );
         modal.showSuccess?.("Video uploaded. Save changes to publish it.");
       } catch (error) {
-        if (modal._editUploadId !== uploadId) return;
+        if (!own.isCurrent()) return;
         stop = null;
         userLogger.error("[editModalUpload] Video upload failed:", error);
         setStatus(els.videoStatus, "Video upload failed.");
         modal.showError("Video upload failed.");
       } finally {
-        endUpload(uploadId);
+        own.end();
       }
     };
   }

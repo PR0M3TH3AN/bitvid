@@ -1037,9 +1037,8 @@ class Application {
     // localStorage cache (every visit after the first), canAccess() is already
     // accurate, so DON'T serialize boot behind the relay refresh — it continues
     // in the background and the whitelist/blacklist change listeners re-filter
-    // the grids + re-apply trusted seeds when it lands. This was the
-    // "Fetching moderation filters…" cold-start stall (up to 15s before the
-    // feed could even start).
+    // the grids + re-apply trusted seeds when it lands. Waiting here was the
+    // cold-start stall (up to 15s before the feed could even start).
     if (accessControl.isHydrated?.()) {
       void aclRefreshPromise.then(refreshAdminPane);
       return;

@@ -1576,7 +1576,7 @@ function isBudgetOrAllowanceError(error) {
 
 function createBudgetExceededError(tracker, chargeMsats, { remainingMsats }) {
   const message =
-    "Budget exceeded. Increase your wallet zap limit or reduce the platform fee, then try again.";
+    "Budget exceeded. Raise your wallet's limit, then try again.";
   const error = new Error(message);
   error.code = "NWC_BUDGET_EXHAUSTED";
 

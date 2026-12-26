@@ -35,6 +35,7 @@ The client maintains three primary state maps to ensure data consistency:
 A list decides what is shown and where things are sent, and a person's own ones are saved again. So `js/nostr/listCheck.js` checks the signature of every list as it comes in from a relay: the admins' and community lists, subscriptions, blocks, topics, follows, relay lists and file servers. One that doesn't pass counts as not there, and the next relay's copy is used.
 
 *   **The admins' lists** are kept in the browser with their dates. An older copy from a relay doesn't replace a newer one.
+*   **Profiles** (kind 0) are checked in the same place.
 *   **Mute lists** (kind 10000) are checked for accounts whose list is fetched with `fetchListIncrementally`.
 *   **In tests**, sign lists with a real key. `tests/test-helpers/made-up-admin.mjs` makes an account of the tests' own the site's admin.
 

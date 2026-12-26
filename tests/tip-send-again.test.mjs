@@ -196,6 +196,8 @@ test("\"Don't send the rest\" lets go of it, and the form is free for a new tip"
 test("nothing was paid: another amount begins anew", async () => {
   wallet = limit;
   await send(1000);
+  assert.equal(status(), "Nothing was sent. Your wallet's limit is reached. Raise it, then press Send again.");
+  assert.ok(button("Send"), "the button has the name that the line says");
   wallet = () => {};
   const { creatorShare: less, platformShare: rest } = calculateZapShares(500);
   await send(500);
@@ -273,7 +275,10 @@ test("the invoice is over: a new one only after a press of its own", async (t) =
   wallet = () => {};
   await send();
   assert.deepEqual(sent, ["lnbc-test-0"], "nothing goes out before the answer");
-  assert.equal(status(), PAYMENT_UNANSWERED_MESSAGE);
+  assert.equal(
+    status(),
+    `The creator's ${creatorShare} sats may have been paid already. Look in your wallet first. "Send it again" also sends bitvid's ${platformShare} sats.`
+  );
   assert.ok(button("Send").classList.contains("hidden"));
   assert.equal(button("Don't send the rest"), undefined, "one question at a time");
   // Closing the form is no answer: nothing goes out, and it asks again.
@@ -287,6 +292,16 @@ test("the invoice is over: a new one only after a press of its own", async (t) =
   await press("Send it again");
   assert.deepEqual(paid, [sam, bitvid]);
   assert.deepEqual(sent, ["lnbc-test-0", "lnbc-test-1", "lnbc-test-2"]);
+});
+
+test("bitvid's part alone may have been paid: the question names only that", async (t) => {
+  const now = Date.now();
+  wallet = (to) => (to === BITVID ? unanswered() : undefined);
+  await send(1000);
+  t.mock.method(Date, "now", () => now + 2 * 3600e3);
+  await send();
+  assert.equal(status(), `bitvid's ${platformShare} sats may have been paid already. Look in your wallet first.`);
+  await press("Don't send");
 });
 
 test("the invoice is over and the person doesn't want it sent again", async (t) => {

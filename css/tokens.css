@@ -543,7 +543,7 @@
   --color-info-pressed: rgb(29 78 216);
   --color-info-glass: rgb(59 130 246 / 0.14);
   --color-info-border: rgb(59 130 246 / 0.35);
-  --color-info-on: rgb(227 242 255);
+  --color-info-on: rgb(23 55 122);
 
   --color-muted-strong: rgb(71 85 105);
   --color-text: rgb(24 31 44);
@@ -569,6 +569,7 @@
   --color-warning-border: rgb(234 179 8 / 0.35);
   --color-warning-glass: rgb(253 224 71 / 0.18);
   --color-warning-on: rgb(92 55 2);
+  --color-warning-solid-on: rgb(92 55 2);
 
   --color-success: rgb(22 163 74);
   --color-success-strong: rgb(21 128 61);
@@ -757,7 +758,8 @@
   --color-warning-surface: rgb(253 224 71 / 0.22);
   --color-warning-border: rgb(250 204 21 / 0.42);
   --color-warning-glass: rgb(253 224 71 / 0.2);
-  --color-warning-on: rgb(26 18 0);
+  --color-warning-on: rgb(254 243 199);
+  --color-warning-solid-on: rgb(26 18 0);
 
   --color-success: rgb(34 197 94);
   --color-success-strong: rgb(22 163 74);

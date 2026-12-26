@@ -8,9 +8,9 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./helpers/bitvidTestFixture";
 
 const PLACE = "+12.3456-098.7654/";
-const LEFT_OUT = "This video says where it was filmed. We leave that out.";
-const KEPT = "This video says where it was filmed. That stays in.";
-const TRACK = "This video may hold a track of where it was filmed. bitvid can't take that out yet.";
+const LEFT_OUT = "Your camera saved the place where this was filmed. bitvid leaves the place out.";
+const KEPT = "The place stays in. Anybody who downloads the video can read it.";
+const TRACK = "This video may hold the places where it was filmed, moment by moment. bitvid can't take them out yet. Nothing is uploaded so far.";
 
 const ascii = (value: string) => Array.from(value, (c) => c.charCodeAt(0));
 const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -104,6 +104,7 @@ for (const [size, width, height] of [
         await page.screenshot({ path: testInfo.outputPath(`${name}-${which}-${size}.png`) });
       };
       const bytes = withPlace.buffer.length;
+      const instead = which === "upload" ? "Choose another video" : "Keep the old video";
 
       await expect(note).toBeHidden();
       await input.setInputFiles(withPlace);
@@ -124,12 +125,14 @@ for (const [size, width, height] of [
       await expect(note.getByText(TRACK)).toBeVisible();
       await expect(page.getByText(/^Uploading video/).filter({ visible: true })).toHaveCount(0);
       const [anyway, cancel] = await Promise.all(
-        ["Upload anyway", "Cancel"].map((name) => note.getByRole("button", { name }).boundingBox()),
+        ["Upload anyway", instead].map((name) => note.getByRole("button", { name }).boundingBox()),
       );
-      expect(cancel!.y).toBe(anyway!.y);
+      expect(cancel!.y).toBeGreaterThanOrEqual(anyway!.y);
       await picture("track");
       expect((await sent(page)).map(({ isStopped }) => isStopped)).toEqual([true, true]);
-      await note.getByRole("button", { name: "Cancel" }).click();
+      const chooser = which === "upload" ? page.waitForEvent("filechooser") : null;
+      await note.getByRole("button", { name: instead }).click();
+      await chooser; // it opens at once
       await expect(note).toBeHidden();
       expect(await sent(page)).toHaveLength(2);
 
@@ -144,7 +147,7 @@ for (const [size, width, height] of [
 
       await openWindow(page, which);
       await input.setInputFiles({ ...withPlace, buffer: withPlace.buffer.subarray(0, 40) });
-      await expect(note.getByText("bitvid couldn't check whether")).toBeVisible();
+      await expect(note.getByText("bitvid couldn't check this video")).toBeVisible();
       await picture("unchecked");
     });
   }

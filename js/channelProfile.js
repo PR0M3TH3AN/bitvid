@@ -55,7 +55,6 @@ import {
   normalizeLightningAddressKey,
   rememberLightningMetadata,
   setCachedPlatformLightningAddress,
-  buildZapAllowanceExhaustedMessage,
   validateInvoiceAmount
 } from "./payments/zapSharedState.js";
 import {
@@ -66,9 +65,11 @@ import {
 } from "./payments/zapSplitRules.js";
 import {
   asksFirst,
+  describeLimit,
   describeOpenParts,
   describeOpenTip,
   describePaidRest,
+  describeTipAgain,
   describeUnclearTip,
   keepTip,
   keptTip,
@@ -2599,7 +2600,7 @@ async function maySendTipAgain(key, rest) {
   zapQuestion = askTipAgain({
     status: getZapStatusElement(),
     sendButton: getZapSendButton(),
-    text: describeUnclearTip(rest)
+    text: describeTipAgain(rest)
   });
   const again = await zapQuestion.answer;
   zapQuestion = null;
@@ -2639,7 +2640,7 @@ function markZapRetryPending(rest) {
   const sendButton = getZapSendButton();
   if (sendButton) {
     sendButton.dataset.retryPending = "true";
-    sendButton.textContent = "Retry";
+    sendButton.textContent = "Send";
     sendButton.setAttribute("aria-label", "Retry failed zap shares");
     sendButton.title = "Retry failed zap shares";
   }
@@ -3324,8 +3325,7 @@ async function handleZapSend(event) {
       if (isUnclear) {
         warningMessage = describeUnclearTip(keptTip(key));
       } else if (isBudgetExceeded) {
-        warningMessage =
-          "Budget exceeded. Increase your wallet zap limit or reduce the platform fee, then retry the remaining shares.";
+        warningMessage = describeLimit(receipts.some((receipt) => !isFailedReceipt(receipt)));
       } else if (failureMessage) {
         warningMessage = failureMessage;
       } else {
@@ -3333,7 +3333,7 @@ async function handleZapSend(event) {
           "Some zap shares failed. Press Send again to retry the remaining shares.";
       }
 
-      if (shareSummary && !isUnclear) {
+      if (shareSummary && !isUnclear && !isBudgetExceeded) {
         const normalized = warningMessage.replace(/\.*$/, "");
         warningMessage = `${normalized}. Remaining share(s): ${shareSummary}.`;
       }
@@ -3396,12 +3396,7 @@ async function handleZapSend(event) {
 
     if (failureShares.length) {
       if (allowanceExhausted) {
-        const allowanceShare = failureShares.find((share) =>
-          isZapAllowanceExhaustedError(share?.error)
-        );
-        const allowanceMessage = buildZapAllowanceExhaustedMessage(
-          isZapAllowanceExhaustedError(error) ? error : allowanceShare?.error
-        );
+        const allowanceMessage = describeLimit(false);
         setZapStatus(allowanceMessage, "error");
         app?.showError?.(allowanceMessage);
       } else {
@@ -3416,7 +3411,7 @@ async function handleZapSend(event) {
     } else {
       resetZapRetryState();
       if (allowanceExhausted) {
-        const allowanceMessage = buildZapAllowanceExhaustedMessage(error);
+        const allowanceMessage = describeLimit(false);
         setZapStatus(allowanceMessage, "error");
         app?.showError?.(allowanceMessage);
       } else {

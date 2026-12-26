@@ -251,10 +251,11 @@ test("the film is not read, however long it is", async () => {
 
 // --- the line ----------------------------------------------------------------
 
-function makeNote(found) {
+function makeNote(found, options = {}) {
   const doc = new JSDOM(`<div id="note"></div>`).window.document;
   const host = doc.getElementById("note");
   const note = createVideoPlaceNote(host, {
+    ...options,
     readPlace: async (file) => ({
       hasPlace: false, hasTrack: false, isUnchecked: false, withoutPlace: file, ...found,
     }),
@@ -280,14 +281,23 @@ test("a place: left out by itself, and the person can switch", async () => {
 });
 
 test("a track: nothing goes out before the person says so", async () => {
-  for (const [label, expected] of [["Upload anyway", "chosen"], ["Cancel", null]]) {
-    const { note, press, said } = makeNote({ hasTrack: true, hasPlace: true, withoutPlace: "without" });
+  for (const [label, expected, instead, opened] of [
+    ["Upload anyway", "chosen", "", 0],
+    ["Choose another video", null, "", 1],
+    ["Keep the old video", null, "Keep the old video", 0],
+  ]) {
+    let choosers = 0;
+    const { note, press, said } = makeNote(
+      { hasTrack: true, hasPlace: true, withoutPlace: "without" },
+      { instead, onAnother: () => (choosers += 1) },
+    );
     let result = "waiting";
     void note.choose("chosen").then((value) => (result = value));
     await tick();
     assert.equal(said(), PLACE_TRACK);
     assert.equal(result, "waiting");
     press(label);
+    assert.equal(choosers, opened, "at once, or the browser doesn't open it");
     await tick();
     assert.equal(result, expected);
     assert.equal(said(), "");
@@ -341,10 +351,13 @@ test("nothing is said without a place; one line when it couldn't be checked", as
   const plain = makeNote({});
   assert.equal(await plain.note.choose("chosen"), "chosen");
   assert.equal(plain.said(), "");
-  const unsure = makeNote({ isUnchecked: true });
+  let choosers = 0;
+  const unsure = makeNote({ isUnchecked: true }, { onAnother: () => (choosers += 1) });
   assert.equal(await unsure.note.choose("chosen"), "chosen");
   assert.equal(unsure.said(), PLACE_UNCHECKED);
-  assert.equal(unsure.host.querySelector("button"), null);
+  unsure.press("Choose another video");
+  assert.equal(choosers, 1);
+  assert.equal(unsure.said(), "");
 });
 
 // --- the way out -------------------------------------------------------------
@@ -380,7 +393,7 @@ test("edit window: the file without the place goes out, then the chosen one, and
     assert.equal(uploads[0].signal.aborted, true, "the first one stops");
     assert.equal(uploads[1].file, chosen, "byte for byte");
 
-    modal._editUploadId += 1; // as closing the window does
+    modal.runningUploads.clear(); // as closing the window does
     modal.stopVideoUpload();
     assert.equal(uploads[1].signal.aborted, true);
     assert.equal(window.document.querySelector("#editVideoPlaceNote").childNodes.length, 0);
@@ -436,6 +449,18 @@ test("edit window: choosing another file stops the first at once, a finished one
     assert.equal(uploads[0].signal.aborted, true);
     assert.equal(status.textContent, "", "nothing looks as if it were uploading");
     Array.from(note.querySelectorAll("button")).at(-1).click();
+
+    // Couldn't be checked: it goes up as it is, and "Choose another video" stops it.
+    let choosers = 0;
+    picker.addEventListener("click", () => (choosers += 1));
+    choose(film([ftyp, mdat]));
+    await until(() => uploads.length === 2);
+    assert.equal(note.querySelector("button").textContent, "Choose another video");
+    note.querySelector("button").click();
+    assert.equal(uploads[1].signal.aborted, true);
+    assert.equal(choosers, 1);
+    assert.equal(status.textContent, "");
+    uploads.pop();
 
     choose(plain);
     await until(() => uploads.length === 2);

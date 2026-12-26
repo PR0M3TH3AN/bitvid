@@ -390,7 +390,13 @@ export class UploadModal {
     if (this.inputs.file) {
         this.inputs.file.addEventListener("change", (e) => this.handleVideoSelection(e));
     }
-    this.videoPlaceNote = createVideoPlaceNote(this.root.querySelector("#video-place-note"));
+    this.videoPlaceNote = createVideoPlaceNote(this.root.querySelector("#video-place-note"), {
+        onAnother: () => {
+            this.dropRunningVideoUpload();
+            this.inputs.file.value = "";
+            this.inputs.file.click();
+        },
+    });
 
     // Close
     this.closeButton.addEventListener("click", () => this.close());
