@@ -266,7 +266,9 @@ export const readCachedAdminState = () => {
 
   try {
     const parsed = JSON.parse(raw);
-    return sanitizeAdminState(parsed || {});
+    const state = { ...sanitizeAdminState(parsed || {}), read: true };
+    // Older versions kept "nothing" also when no relay had the lists.
+    return parsed?.read || hasAnyEntries(state) ? state : null;
   } catch (error) {
     devLogger.warn(
       "[adminListStore] Failed to parse admin state cache:",
@@ -288,7 +290,7 @@ export const writeCachedAdminState = (state) => {
 
   try {
     const sanitized = sanitizeAdminState(state || {});
-    localStorage.setItem(ADMIN_STATE_CACHE_KEY, JSON.stringify(sanitized));
+    localStorage.setItem(ADMIN_STATE_CACHE_KEY, JSON.stringify({ ...sanitized, read: true }));
   } catch (error) {
     devLogger.warn(
       "[adminListStore] Failed to write admin state cache:",
@@ -612,37 +614,41 @@ async function fetchLatestListEvent(filter, contextLabel = "admin-list") {
   }, null);
 }
 
-async function loadNostrList(identifier) {
-  const dTagValue = `${ADMIN_LIST_NAMESPACE}:${identifier}`;
-  let superAdminHex = "";
+async function loadListEvent(identifier) {
+  const filter = { "#d": [`${ADMIN_LIST_NAMESPACE}:${identifier}`] };
   try {
-    superAdminHex = decodeNpubToHex(ADMIN_SUPER_NPUB);
+    filter.authors = [decodeNpubToHex(ADMIN_SUPER_NPUB)];
   } catch (error) {
     devLogger.warn(
       `[adminListStore] Failed to decode super admin npub for ${identifier} lookup:`,
       error,
     );
   }
+  return [identifier, await fetchLatestListEvent(filter, identifier)];
+}
 
-  const filter = { "#d": [dTagValue] };
-  if (superAdminHex) {
-    filter.authors = [superAdminHex];
-  }
-
-  const event = await fetchLatestListEvent(filter, identifier);
-  const extractor = identifier === ADMIN_LIST_IDENTIFIERS.eventBlacklist ? extractEventIdsFromEvent : extractNpubsFromEvent;
-  return event ? extractor(event) : [];
+/**
+ * The lists out of their events. `read` says that a relay had the block list
+ * itself: an empty list was read, a missing one wasn't.
+ */
+function stateFromEvents(events) {
+  const people = (name) => (events.get(name) ? extractNpubsFromEvent(events.get(name)) : []);
+  const videos = events.get(ADMIN_LIST_IDENTIFIERS.eventBlacklist);
+  return {
+    ...sanitizeAdminState({
+      editors: people(ADMIN_LIST_IDENTIFIERS.editors),
+      whitelist: people(ADMIN_LIST_IDENTIFIERS.whitelist),
+      blacklist: people(ADMIN_LIST_IDENTIFIERS.blacklist),
+      eventBlacklist: videos ? extractEventIdsFromEvent(videos) : [],
+    }),
+    read: Boolean(events.get(ADMIN_LIST_IDENTIFIERS.blacklist)),
+  };
 }
 
 async function loadNostrState() {
-  const [editors, whitelist, blacklist, eventBlacklist] = await Promise.all([
-    loadNostrList(ADMIN_LIST_IDENTIFIERS.editors),
-    loadNostrList(ADMIN_LIST_IDENTIFIERS.whitelist),
-    loadNostrList(ADMIN_LIST_IDENTIFIERS.blacklist),
-    loadNostrList(ADMIN_LIST_IDENTIFIERS.eventBlacklist),
-  ]);
-
-  return sanitizeAdminState({ editors, whitelist, blacklist, eventBlacklist });
+  const { editors, whitelist, blacklist, eventBlacklist } = ADMIN_LIST_IDENTIFIERS;
+  const names = [editors, whitelist, blacklist, eventBlacklist];
+  return stateFromEvents(new Map(await Promise.all(names.map(loadListEvent))));
 }
 
 async function loadCommunityBlacklistEntries() {
@@ -1021,12 +1027,15 @@ export async function loadAdminState() {
           ? nostrState.blacklist
           : [];
 
-        mergedState = sanitizeAdminState({
-          editors: baseEditors,
-          whitelist: baseWhitelist,
-          blacklist: [...baseBlacklist, ...communityEntries],
-          eventBlacklist: nostrState?.eventBlacklist || [],
-        });
+        mergedState = {
+          ...sanitizeAdminState({
+            editors: baseEditors,
+            whitelist: baseWhitelist,
+            blacklist: [...baseBlacklist, ...communityEntries],
+            eventBlacklist: nostrState?.eventBlacklist || [],
+          }),
+          read: nostrState.read,
+        };
       }
     } catch (error) {
       devLogger.warn(
@@ -1052,17 +1061,73 @@ export async function loadAdminState() {
     cachedState = readCachedAdminState();
   }
 
-  if (mergedState) {
-    if (hasAnyEntries(mergedState)) {
-      writeCachedAdminState(mergedState);
-    } else if (cachedState && hasAnyEntries(cachedState)) {
-      return cachedState;
-    } else {
-      writeCachedAdminState(mergedState);
-    }
+  // Only what a relay really had is kept, and nothing else replaces it.
+  if (mergedState?.read) {
+    writeCachedAdminState(mergedState);
+    return mergedState;
   }
+  return cachedState || mergedState || sanitizeAdminState();
+}
 
-  return mergedState || sanitizeAdminState();
+/**
+ * The admins' lists from a relay that holds them, without waiting for relays that
+ * are still connecting. Every relay that is connected is heard first, and the
+ * newest copy of each list counts.
+ *
+ * @returns {Promise<object|null|undefined>} Null when every relay has answered and
+ *   none holds them. Undefined when one that didn't answer may still have them.
+ */
+export async function readHeldAdminState() {
+  const client = requireNostrClient();
+  const relays = ensureNostrReady();
+  const prefix = `${ADMIN_LIST_NAMESPACE}:`;
+  const filter = {
+    kinds: [30000],
+    authors: [decodeNpubToHex(ADMIN_SUPER_NPUB)],
+    "#d": [...new Set(Object.values(ADMIN_LIST_IDENTIFIERS))].map((name) => prefix + name),
+  };
+  const newest = new Map();
+  const waitingFor = new Set(relays);
+  const isConnected = (url) => client.connectionManager.isRelayConnected(url);
+  const ask = async (url) => {
+    const events = await client
+      .getSubscriptionManager()
+      .list({ filters: [filter], relays: [url] })
+      .catch(() => []);
+    for (const event of events) {
+      const name = event?.tags?.find((tag) => tag[0] === "d")?.[1]?.slice(prefix.length);
+      const known = newest.get(name);
+      if (
+        !known ||
+        event.created_at > known.created_at ||
+        (event.created_at === known.created_at && event.id > known.id)
+      ) {
+        newest.set(name, event);
+      }
+    }
+    waitingFor.delete(url);
+  };
+  const isHeld = () => newest.has(ADMIN_LIST_IDENTIFIERS.blacklist);
+
+  await new Promise((resolve) => {
+    relays.forEach(async (url) => {
+      await ask(url);
+      if (!waitingFor.size || (isHeld() && ![...waitingFor].some(isConnected))) {
+        resolve();
+      }
+    });
+  });
+
+  if (!isHeld()) {
+    return relays.every(isConnected) ? null : undefined;
+  }
+  if (parseCommunityBlacklistReferences(newest.get(ADMIN_COMMUNITY_BLACKLIST_SOURCES)).length) {
+    // They point to other people's lists, which have to be read too.
+    return loadAdminState().catch(() => undefined);
+  }
+  const state = stateFromEvents(newest);
+  writeCachedAdminState(state);
+  return state;
 }
 
 export async function persistAdminState(actorNpub, updates) {

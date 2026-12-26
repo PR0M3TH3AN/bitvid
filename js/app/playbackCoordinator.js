@@ -785,6 +785,7 @@ export function createPlaybackCoordinator(deps) {
       }
 
       let video = this.videosMap.get(eventId);
+      const wasInList = Boolean(video);
       if (!video) {
         video = await this.getOldEventById(eventId);
       }
@@ -807,7 +808,10 @@ export function createPlaybackCoordinator(deps) {
       }
 
       try {
-        await accessControl.waitForReady();
+        // A card on the page went through the lists already, as far as they are known.
+        if (!wasInList) {
+          await accessControl.waitForReady();
+        }
       } catch (error) {
         devLogger.warn(
           "Failed to ensure admin lists were loaded before playback:",

@@ -64,8 +64,8 @@ test("a relay that connects after five seconds: the waiting picture, then the vi
   });
   await page.setViewportSize({ width: 375, height: 740 });
   const opened = gotoApp("/");
-  // The view itself comes after the relays, so the page has to say so before.
-  await expect(page.locator("#viewContainer").getByText("Loading…")).toBeVisible({ timeout: 5000 });
+  // From the page itself first, then from the list's view: before any relay is there.
+  await expect(page.locator("#viewContainer").getByText(/Loading|Fetching/).first()).toBeVisible({ timeout: 5000 });
   await page.screenshot({ path: testInfo.outputPath("late-relay-waiting-phone.png") });
   await opened;
   await expect(page.locator("#videoList").getByText("Came late").first()).toBeVisible({ timeout: 60_000 });

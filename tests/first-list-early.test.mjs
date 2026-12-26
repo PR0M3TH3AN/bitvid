@@ -1,0 +1,376 @@
+// The lists of videos begin before the slowest relay has answered, but never
+// before the admins' lists are read (five seconds at most), and not for somebody whose own lists still
+// have to come. Relays on this machine play the fast, the slow and the shut one.
+import { refused } from "./test-helpers/only-this-machine.mjs";
+import "./test-helpers/setup-localstorage.mjs";
+import test, { afterEach, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { JSDOM } from "jsdom";
+import { WebSocket, WebSocketServer } from "ws";
+
+globalThis.window ??= globalThis;
+// Before the library, which keeps the one it finds. No other address is ever reached.
+const doors = new Map(); // a relay's name here -> its port on this machine
+globalThis.WebSocket = class extends WebSocket {
+  constructor(url, ...rest) {
+    super(`ws://127.0.0.1:${doors.get(new URL(url).hostname) || 9}`, ...rest);
+    this.on("error", () => {});
+  }
+};
+const script = await readFile(new URL("../vendor/nostr-tools.bundle.min.js", import.meta.url), "utf8");
+const library = new Function(`${script}\nreturn NostrTools;`)();
+globalThis.NostrTools = window.NostrTools = library;
+const { nostrClient } = await import("../js/nostrClientFacade.js");
+const { NostrClient, setActiveSigner, clearActiveSigner } = await import("../js/nostr/client.js");
+(await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
+const { registerNostrClient } = await import("../js/nostrClientRegistry.js");
+const { ADMIN_SUPER_NPUB } = await import("../js/config.js");
+const { Application } = await import("../js/app.js");
+const { accessControl } = await import("../js/accessControl.js");
+const { openListsEarly } = await import("../js/app/openListsEarly.js");
+const { relayManager } = await import("../js/relayManager.js");
+const { subscriptions } = await import("../js/subscriptions.js");
+const { profileCache } = await import("../js/state/profileCache.js");
+const { VideoListView } = await import("../js/ui/views/VideoListView.js");
+
+const { finalizeEvent, generateSecretKey, getPublicKey, matchFilters, nip19, nip44 } = library;
+const { document } = new JSDOM("<body></body>", { pretendToBeVisual: true }).window;
+globalThis.document = document;
+globalThis.HTMLElement = document.defaultView.HTMLElement;
+
+const ADMIN = nip19.decode(ADMIN_SUPER_NPUB).data;
+const [BLOCKED, OTHER, CURATOR] = ["b", "c", "d"].map((digit) => digit.repeat(64));
+const NOW = Math.floor(Date.now() / 1000);
+let count = 0;
+// The admin's key is nobody's here, so these carry no real signature.
+const adminList = (name, tags = [], created_at = NOW - 1000) => ({
+  id: (count += 1).toString(16).padStart(64, "0"),
+  sig: "0".repeat(128),
+  kind: 30000,
+  pubkey: ADMIN,
+  created_at,
+  content: "",
+  tags: [["d", `bitvid:admin:${name}`], ...tags],
+});
+const blocks = (...keys) => adminList("blacklist", keys.map((key) => ["p", key]));
+
+const open = [];
+/** A relay that connects after `opens` ms (null: never) and answers after `answers` ms. */
+async function relay({ opens = 0, answers = 0, holds = [] } = {}) {
+  const sockets = new WebSocketServer({ noServer: true });
+  const server = createServer().on("upgrade", (request, socket, head) => {
+    socket.on("error", () => {});
+    if (opens === null) return;
+    setTimeout(() => sockets.handleUpgrade(request, socket, head, (connection) =>
+      connection.on("message", (message) => {
+        const [type, id, ...filters] = JSON.parse(message);
+        if (type === "EVENT") {
+          holds.push(id);
+          connection.send(JSON.stringify(["OK", id.id, true, ""]));
+        }
+        if (type !== "REQ") return;
+        setTimeout(() => {
+          holds.filter((event) => matchFilters(filters, event)).forEach((event) => connection.send(JSON.stringify(["EVENT", id, event])));
+          connection.send(JSON.stringify(["EOSE", id]));
+        }, answers);
+      })), opens);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  open.push({ server, sockets });
+  const name = `relay-${(count += 1)}.example`;
+  doors.set(name, server.address().port);
+  return { url: `wss://${name}`, holds };
+}
+
+const quiet = { restoreLocalData: async () => {}, saveLocalData() {}, populateNip71MetadataForVideos: async () => {}, scheduleStoredRemoteSignerRestore() {} };
+let clients = [];
+async function visit(...relays) {
+  const client = new NostrClient();
+  client.relays = client.readRelays = client.writeRelays = relays.map(({ url }) => url);
+  Object.assign(client, quiet);
+  registerNostrClient(client);
+  clients.push(client);
+  void client.init();
+  await client.poolReady;
+  const lists = new accessControl.constructor();
+  return { client, lists, begin: Date.now() };
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  for (const client of clients) {
+    client.resetRelayReconnectState();
+    client.pool?.close?.(client.relays);
+  }
+  clients = [];
+  registerNostrClient(nostrClient);
+  for (const { server, sockets } of open.splice(0)) {
+    sockets.clients.forEach((connection) => connection.terminate());
+    server.closeAllConnections();
+    server.close();
+  }
+});
+test("a first visit: the relay that holds the lists is enough, a shut one isn't waited for", async () => {
+  const { lists, begin } = await visit(await relay({ holds: [blocks(BLOCKED)] }), await relay({ opens: null }));
+  assert.equal(lists.isHydrated(), false);
+  assert.equal(await lists.readFromHolder(), true);
+  assert.ok(Date.now() - begin < 2000);
+  assert.equal(lists.canAccess(BLOCKED), false);
+  assert.equal(lists.canAccess(OTHER), true);
+});
+
+test("the fastest relay has no lists: the slower one that holds them is waited for", async () => {
+  const { lists, begin } = await visit(await relay(), await relay({ opens: 1500, holds: [blocks(BLOCKED)] }));
+  assert.equal(await lists.readFromHolder(), true);
+  assert.ok(Date.now() - begin >= 1400);
+  assert.equal(lists.canAccess(BLOCKED), false);
+});
+
+test("two relays hold a list: the newer one counts, also when it answers later", async () => {
+  const old = adminList("blacklist", [["p", OTHER]], NOW - 5000);
+  const { client, lists } = await visit(await relay({ answers: 100, holds: [old] }), await relay({ answers: 900, holds: [blocks(BLOCKED)] }));
+  await client.init(); // Both are connected.
+  await lists.readFromHolder();
+  assert.equal(lists.canAccess(BLOCKED), false);
+  assert.equal(lists.canAccess(OTHER), true);
+});
+
+test("a single video the admins hide is among what is read", async () => {
+  const film = "e".repeat(64);
+  const { lists } = await visit(await relay({ holds: [blocks(BLOCKED), adminList("event-blacklist", [["e", film]])] }));
+  await lists.readFromHolder();
+  assert.equal(lists.isEventBlacklisted(film), true);
+});
+
+test("every relay has answered and none has a list: nobody is left to ask, and nothing is kept", async () => {
+  const { client, lists } = await visit(await relay(), await relay());
+  await client.init();
+  assert.equal(await lists.readFromHolder(), false);
+  await lists.refresh();
+  assert.equal(lists.isRead, false);
+  assert.equal(new accessControl.constructor().isRead, false, "the next visit asks again");
+});
+
+test("a list that was read and is empty counts as read, and is kept", async () => {
+  const { lists } = await visit(await relay({ holds: [blocks()] }));
+  assert.equal(await lists.readFromHolder(), true);
+  assert.equal(new accessControl.constructor().isRead, true);
+});
+
+test("\"nothing\", as older versions kept it, isn't a list; what they really kept is", () => {
+  const keep = (blacklist) => localStorage.setItem("bitvid_admin_state_v1", JSON.stringify({ editors: [], whitelist: [], blacklist, eventBlacklist: [] }));
+  keep([]);
+  assert.equal(new accessControl.constructor().isRead, false);
+  keep([nip19.npubEncode(BLOCKED)]);
+  const kept = new accessControl.constructor();
+  assert.equal(kept.isRead, true);
+  assert.equal(kept.canAccess(BLOCKED), false);
+});
+
+test("what was read stays when later nobody has the lists", async () => {
+  const holder = await relay({ holds: [blocks(BLOCKED)] });
+  const { lists } = await visit(holder);
+  await lists.readFromHolder();
+  localStorage.clear(); // A browser that keeps nothing.
+  await visit(await relay());
+  await lists.refresh();
+  assert.equal(lists.canAccess(BLOCKED), false);
+});
+
+test("lists that point to other people's lists are read with those", async () => {
+  const sources = adminList("community:blacklist:sources", [["a", `30000:${CURATOR}:bitvid:admin:community:blacklist:one`]]);
+  const theirs = { ...adminList("community:blacklist:one", [["p", BLOCKED]]), pubkey: CURATOR };
+  const { client, lists } = await visit(await relay({ holds: [blocks(), sources, theirs] }));
+  await client.init();
+  assert.equal(await lists.readFromHolder(), true);
+  assert.equal(lists.canAccess(BLOCKED), false);
+});
+
+test("the relay that has the lists refuses at first: bitvid goes on asking, and says what is blocked", { timeout: 15000 }, async () => {
+  const holder = await relay({ holds: [blocks(BLOCKED)] });
+  const name = new URL(holder.url).hostname;
+  const port = doors.get(name);
+  doors.delete(name); // Nobody opens there yet.
+  const { lists, begin } = await visit(await relay(), holder);
+  const said = new Promise((resolve) => lists.onBlacklistChange(resolve));
+  const reading = lists.readFromHolder();
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.equal(lists.isRead, false);
+  assert.equal(lists.canAccess(BLOCKED), true);
+  doors.set(name, port);
+  assert.deepEqual(await said, [nip19.npubEncode(BLOCKED)]);
+  assert.ok(Date.now() - begin >= 1900);
+  assert.equal(await reading, true);
+  assert.equal(lists.canAccess(BLOCKED), false);
+});
+
+test("the built-in list holds from the first card on, before any list is read", async () => {
+  const film = (title, key) => finalizeEvent({
+    kind: 30078, created_at: NOW - 60, tags: [["t", "video"], ["d", title]],
+    content: JSON.stringify({ version: 3, videoRootId: title, title, url: "https://films.example/one.mp4", mode: "live", deleted: false, isPrivate: false }),
+  }, key);
+  // The made-up account at the top of js/neverShown.js.
+  const never = film("Never", Uint8Array.from(Buffer.from("c1".repeat(32), "hex")));
+  const { client, lists } = await visit(await relay({ holds: [never, film("Shown", generateSecretKey())] }), await relay({ opens: null }));
+  const first = await new Promise((resolve) => client.subscribeVideos(resolve, { limit: 10 }));
+  assert.equal(lists.isRead, false);
+  assert.deepEqual(first.map(({ title }) => title), ["Shown"]);
+  assert.deepEqual([...client.allEvents.values()].map(({ title }) => title), ["Shown"]);
+});
+
+const page = (extra = {}) => ({ prepared: 0, async prepareLists() { this.prepared += 1; }, ...extra });
+const early = (app, accessControl, extra) => openListsEarly(app, { poolReady: Promise.resolve(), accessControl, waitMs: 60, ...extra });
+
+test("the first cards wait for the lists, and five seconds at most", { timeout: 3000 }, async () => {
+  const [app, begin] = [page(), Date.now()];
+  assert.equal(await early(app, { readFromHolder: () => new Promise(() => {}) }), true);
+  assert.ok(Date.now() - begin >= 55);
+  assert.equal(app.prepared, 1);
+  const source = await readFile(new URL("../js/app/openListsEarly.js", import.meta.url), "utf8");
+  assert.match(source, /LISTS_WAIT_MS = 5000;/);
+});
+
+test("nothing begins early for somebody signed in, or who signs in meanwhile", async () => {
+  const kept = { readFromHolder: async () => true };
+  const before = page({ activeProfilePubkey: OTHER });
+  assert.equal(await early(before, kept), false);
+  const meanwhile = page();
+  const dialogs = Promise.resolve().then(() => (meanwhile.pubkey = OTHER));
+  assert.equal(await early(meanwhile, kept, { dialogs }), false);
+  assert.equal(before.prepared + meanwhile.prepared, 0);
+});
+
+/** The real order of the start, with the steps that don't matter here left out. */
+function startOf(steps) {
+  const app = Object.create(Application.prototype);
+  const nothing = async () => {};
+  Object.defineProperties(app, {
+    activeProfilePubkey: { value: steps.account || null, writable: true },
+    pubkey: { value: null, writable: true },
+    currentVideo: { value: null, writable: true },
+  });
+  return Object.assign(app, {
+    initializeServices: nothing, initializeUIResources: nothing, initializeUserInterface() {},
+    _initTrustedSeeds: nothing, _initViewCounter() {}, _initAccessControl: nothing,
+    _initWatchHistory: nothing, _rebuildBlacklistedEventIds() {}, checkUrlParams() {},
+    setupEventListeners: () => steps.said.push("listening"),
+    performAutoLogin: steps.signIn || nothing,
+  });
+}
+function useDefaultClient(relays) {
+  Object.assign(nostrClient, quiet, { initPromise: null, relays, readRelays: relays, writeRelays: relays });
+  clients.push(nostrClient);
+}
+
+test("signed out: the lists begin while the relays still connect, with everything listening", async () => {
+  useDefaultClient([(await relay({ opens: 2500 })).url]);
+  localStorage.setItem("bitvid_admin_state_v1", JSON.stringify({ blacklist: [nip19.npubEncode(BLOCKED)] }));
+  accessControl._hydrateFromCache();
+  const said = [];
+  const app = startOf({ said });
+  app.checkUrlParams = () => said.push("link");
+  const begin = Date.now();
+  await app.init({
+    pageReady: () => said.push("page"),
+    listsReady: () => said.push(accessControl.canAccess(BLOCKED) ? "lists unread" : Date.now() - begin < 1000 ? "lists at once" : "lists late"),
+  });
+  assert.deepEqual(said, ["page", "listening", "lists at once", "link"]);
+  assert.ok(Date.now() - begin >= 2400);
+});
+
+test("a link's video doesn't replace the one somebody opened meanwhile", async () => {
+  const app = startOf({ said: [] });
+  app.currentVideo = { id: "chosen" };
+  app.checkUrlParams = () => assert.fail("the link would open over it");
+  await app.finalizeInitialization();
+});
+
+test("signed in: a slow relay that holds the person's real list is heard before anything is saved", async () => {
+  const secret = generateSecretKey();
+  const me = getPublicKey(secret);
+  const shared = nip44.v2.utils.getConversationKey(secret, me);
+  const people = (event) => JSON.parse(nip44.v2.decrypt(event.content, shared)).map((tag) => tag[1]).sort();
+  const real = finalizeEvent({
+    kind: 30000, created_at: NOW - 5000, tags: [["d", "subscriptions"], ["encrypted", "nip44_v2"]],
+    content: nip44.v2.encrypt(JSON.stringify([["p", OTHER]]), shared),
+  }, secret);
+  const fast = await relay();
+  const slow = await relay({ opens: 2500, holds: [real] });
+  profileCache.setActiveProfile(me);
+  relayManager.setEntries([fast, slow].map(({ url }) => ({ url, mode: "both" })), { allowEmpty: false, updateClient: false });
+  useDefaultClient([fast.url, slow.url]);
+  setActiveSigner({
+    type: "nsec", pubkey: me, canSign: () => true,
+    signEvent: async (event) => finalizeEvent(event, secret),
+    nip44Encrypt: async (_key, text) => nip44.v2.encrypt(text, shared),
+    nip44Decrypt: async (_key, text) => nip44.v2.decrypt(text, shared),
+  });
+  const mine = new subscriptions.constructor();
+  mine.ensureSubscriptionListSubscription = () => {};
+  mine.refreshActiveFeed = async () => null;
+
+  const said = [];
+  const begin = Date.now();
+  const app = startOf({
+    said, account: me,
+    signIn: async () => {
+      said.push(Date.now() - begin >= 2400 ? "signed in after the slow relay" : "signed in too soon");
+      nostrClient.pubkey = me;
+      await mine.addChannel(BLOCKED, me); // Subscribes to somebody at once.
+      said.push("saved");
+    },
+  });
+  await app.init({ pageReady: () => said.push("page"), listsReady: () => said.push("lists") });
+  nostrClient.pubkey = "";
+  clearActiveSigner();
+  mine.reset();
+
+  assert.deepEqual(said, ["page", "signed in after the slow relay", "saved", "listening"]);
+  for (const { holds } of [fast, slow]) {
+    const latest = holds.filter((event) => event.kind === 30000).at(-1);
+    assert.deepEqual(people(latest), [BLOCKED, OTHER]);
+  }
+});
+
+test("a relay that connects after its question gave up is asked again", async () => {
+  const film = finalizeEvent({
+    kind: 30078, created_at: NOW - 60, tags: [["t", "video"], ["d", "one"]],
+    content: JSON.stringify({ version: 3, videoRootId: "one", title: "Late film", url: "https://films.example/one.mp4", mode: "live", deleted: false, isPrivate: false }),
+  }, generateSecretKey());
+  const { client } = await visit(await relay(), await relay({ opens: 5500, holds: [film] }));
+  const titles = await new Promise((resolve) => {
+    const feed = client.subscribeVideos((videos) => {
+      feed.unsub();
+      resolve(videos.map(({ title }) => title));
+    }, { limit: 10 });
+    setTimeout(() => resolve([]), 12000).unref();
+  });
+  assert.deepEqual(titles, ["Late film"]);
+});
+
+test("late videos join after what is on the screen; without them the order is by date", () => {
+  document.body.innerHTML = '<div id="list"></div>';
+  const list = document.getElementById("list");
+  const view = new VideoListView({ document, utils: { dedupeVideos: (videos) => [...videos] } });
+  view.mount(list);
+  const film = (id, created_at) => ({ id, videoRootId: id, title: id, created_at });
+  // Three cards fit on this screen.
+  const place = () => view.videoCardInstances.forEach(({ root }, index) => (root.getBoundingClientRect = () => ({ top: index * 300 })));
+  const shown = () => [...list.querySelectorAll('[data-component="video-card"]')].map((card) => card.dataset.videoId);
+  document.defaultView.innerHeight = 800;
+  const first = [film("a", 90), film("b", 80), film("c", 70), film("d", 60)];
+  view.render(first, { reason: "subscription" });
+  place();
+  const more = [...first, film("new", 100), film("between", 65)];
+  view.render(more, { reason: "subscription" });
+  assert.deepEqual(shown(), ["a", "b", "c", "new", "between", "d"]);
+  place();
+  view.render(more.filter(({ id }) => id !== "b"), { reason: "subscription" });
+  assert.deepEqual(shown(), ["a", "c", "new", "between", "d"], "a hidden one goes");
+  view.render(more, { reason: "admin-blacklist-change" });
+  assert.deepEqual(shown(), ["new", "a", "b", "c", "between", "d"]);
+});
+
+test("nothing left this machine", () => assert.deepEqual(refused, []));

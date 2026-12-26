@@ -147,3 +147,97 @@ test("handleHashChange respects explicit view regardless of login state", async 
     restore();
   }
 });
+
+/** A page that starts: its three marks are passed by hand. */
+const startingPage = ({ account = null, url = "https://example.com" } = {}) => {
+  const restore = setupDom(url);
+  const mark = () => {
+    let done;
+    return { promise: new Promise((resolve) => (done = resolve)), pass: () => done() };
+  };
+  const [page, lists, whole] = [mark(), mark(), mark()];
+  const said = [];
+  const app = { loggedIn: false, activeProfilePubkey: account, isUserLoggedIn: () => app.loggedIn };
+  const init = (name) => async () => void said.push(`videos of ${name}`);
+  const handle = createHashChangeHandler({
+    getApplication: () => app,
+    getApplicationReady: () => whole.promise,
+    getPageReady: () => page.promise,
+    getListsReady: () => lists.promise,
+    loadView: async (viewUrl) => void said.push(viewUrl.slice(6, -5)),
+    viewInitRegistry: { trending: init("trending"), "for-you": init("for-you"), kids: init("kids"), docs: init("docs") },
+    devLogger: createLogger(),
+    userLogger: createLogger(),
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  return { app, page, lists, whole, said, handle, settle, restore };
+};
+
+test("the view stands at once, its videos come when the lists may begin", async () => {
+  const visit = startingPage();
+  try {
+    const first = visit.handle();
+    visit.page.pass();
+    await visit.settle();
+    assert.deepEqual(visit.said, ["trending"]);
+    visit.lists.pass();
+    await first;
+    assert.deepEqual(visit.said, ["trending", "videos of trending"]);
+  } finally {
+    visit.restore();
+  }
+});
+
+test("a saved account gets For You, and Trending if the sign-in fails", async () => {
+  for (const [loggedIn, expected] of [
+    [true, ["for-you", "videos of for-you"]],
+    [false, ["for-you", "trending", "videos of trending"]],
+  ]) {
+    const visit = startingPage({ account: "a".repeat(64) });
+    try {
+      const first = visit.handle();
+      visit.page.pass();
+      await visit.settle();
+      assert.deepEqual(visit.said, ["for-you"]);
+      visit.app.loggedIn = loggedIn;
+      visit.lists.pass();
+      await first;
+      assert.deepEqual(visit.said, expected);
+    } finally {
+      visit.restore();
+    }
+  }
+});
+
+test("a page that isn't a list waits for the whole start, as before", async () => {
+  const visit = startingPage({ url: "https://example.com/#view=docs" });
+  try {
+    const first = visit.handle();
+    visit.page.pass();
+    visit.lists.pass();
+    await visit.settle();
+    assert.deepEqual(visit.said, []);
+    visit.whole.pass();
+    await first;
+    assert.deepEqual(visit.said, ["docs", "videos of docs"]);
+  } finally {
+    visit.restore();
+  }
+});
+
+test("another list chosen while waiting: only that one gets its videos", async () => {
+  const visit = startingPage();
+  try {
+    const first = visit.handle();
+    visit.page.pass();
+    await visit.settle();
+    window.location.hash = "#view=kids";
+    const second = visit.handle();
+    await visit.settle();
+    visit.lists.pass();
+    await Promise.all([first, second]);
+    assert.deepEqual(visit.said, ["trending", "kids", "videos of kids"]);
+  } finally {
+    visit.restore();
+  }
+});
