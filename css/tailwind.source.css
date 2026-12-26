@@ -784,6 +784,11 @@
     @apply fixed bottom-5 right-5 z-50 flex max-w-sm flex-col items-end gap-3;
   }
 
+  /* It would lie over the buttons of an open window. */
+  html.modal-open .site-update-notice {
+    display: none;
+  }
+
   .site-update-notice__button {
     @apply btn focus-ring rounded-full px-4 py-3 text-sm shadow-lg;
   }
