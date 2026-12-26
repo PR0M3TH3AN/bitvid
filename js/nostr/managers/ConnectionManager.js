@@ -2,6 +2,7 @@ import {
   DEFAULT_RELAY_URLS,
   RELAY_URLS,
   ensureNostrTools,
+  getCachedNostrTools,
   resolveSimplePoolConstructor,
   shimLegacySimplePoolMethods,
   nostrToolsBootstrapFailure,
@@ -28,6 +29,7 @@ import {
   RELAY_FAILURE_WINDOW_THRESHOLD,
   RELAY_SUMMARY_LOG_INTERVAL_MS,
 } from "../relayConstants.js";
+import { createListCheck } from "../listCheck.js";
 import { LONG_TIMEOUT_MS } from "../../constants.js";
 
 function withRequestTimeout(promise, timeoutMs, onTimeout, message = "Request timed out") {
@@ -101,6 +103,9 @@ export class ConnectionManager {
     this.onReconnected = null;
     this.openingRelays = new Map();
     this.lateRelays = new Set();
+    this.listCheck = createListCheck({
+      verifyEvent: (event) => getCachedNostrTools()?.verifyEvent(event),
+    });
   }
 
   async ensurePool() {
@@ -151,8 +156,8 @@ export class ConnectionManager {
       // thread, which profiling showed costs ~1.2s of blocking CPU during feed
       // load / tab switches (it dropped to ~16ms when skipped). Skipping trusts
       // relays not to forge authorship. Alternatives: verify in a Web Worker, or
-      // only skip for the user's own trustedRelayURLs.
-      const instance = new SimplePool({ verifyEvent: () => true });
+      // only skip for the user's own trustedRelayURLs. Lists are few, and checked.
+      const instance = new SimplePool({ verifyEvent: this.listCheck.passes });
 
       if (typeof instance.ensureRelay === "function") {
         const originalEnsureRelay = instance.ensureRelay.bind(instance);

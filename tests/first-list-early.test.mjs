@@ -2,6 +2,7 @@
 // before the admins' lists are read (five seconds at most), and not for somebody whose own lists still
 // have to come. Relays on this machine play the fast, the slow and the shut one.
 import { refused } from "./test-helpers/only-this-machine.mjs";
+import { ADMIN_KEY } from "./test-helpers/made-up-admin.mjs";
 import "./test-helpers/setup-localstorage.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -26,7 +27,6 @@ const { nostrClient } = await import("../js/nostrClientFacade.js");
 const { NostrClient, setActiveSigner, clearActiveSigner } = await import("../js/nostr/client.js");
 (await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
 const { registerNostrClient } = await import("../js/nostrClientRegistry.js");
-const { ADMIN_SUPER_NPUB } = await import("../js/config.js");
 const { Application } = await import("../js/app.js");
 const { accessControl } = await import("../js/accessControl.js");
 const { openListsEarly } = await import("../js/app/openListsEarly.js");
@@ -40,20 +40,15 @@ const { document } = new JSDOM("<body></body>", { pretendToBeVisual: true }).win
 globalThis.document = document;
 globalThis.HTMLElement = document.defaultView.HTMLElement;
 
-const ADMIN = nip19.decode(ADMIN_SUPER_NPUB).data;
-const [BLOCKED, OTHER, CURATOR] = ["b", "c", "d"].map((digit) => digit.repeat(64));
+const [BLOCKED, OTHER] = ["b", "c"].map((digit) => digit.repeat(64));
+const CURATOR_KEY = generateSecretKey();
+const CURATOR = getPublicKey(CURATOR_KEY);
 const NOW = Math.floor(Date.now() / 1000);
 let count = 0;
-// The admin's key is nobody's here, so these carry no real signature.
-const adminList = (name, tags = [], created_at = NOW - 1000) => ({
-  id: (count += 1).toString(16).padStart(64, "0"),
-  sig: "0".repeat(128),
-  kind: 30000,
-  pubkey: ADMIN,
-  created_at,
-  content: "",
-  tags: [["d", `bitvid:admin:${name}`], ...tags],
-});
+const adminList = (name, tags = [], created_at = NOW - 1000, key = ADMIN_KEY) =>
+  finalizeEvent({ kind: 30000, created_at, content: "", tags: [["d", `bitvid:admin:${name}`], ...tags] }, key);
+// As a relay hands it over: whatever the library noted while signing is gone.
+const changed = (event, change) => ({ ...JSON.parse(JSON.stringify(event)), ...change });
 const blocks = (...keys) => adminList("blacklist", keys.map((key) => ["p", key]));
 
 const open = [];
@@ -159,14 +154,33 @@ test("a list that was read and is empty counts as read, and is kept", async () =
   assert.equal(new accessControl.constructor().isRead, true);
 });
 
-test("\"nothing\", as older versions kept it, isn't a list; what they really kept is", () => {
-  const keep = (blacklist) => localStorage.setItem("bitvid_admin_state_v1", JSON.stringify({ editors: [], whitelist: [], blacklist, eventBlacklist: [] }));
+test("what older versions kept still hides, but is read again before it counts", async () => {
+  const film = "e".repeat(64);
+  const keep = (blacklist, eventBlacklist = []) =>
+    localStorage.setItem("bitvid_admin_state_v1", JSON.stringify({ editors: [], whitelist: [], blacklist, eventBlacklist, read: true }));
   keep([]);
   assert.equal(new accessControl.constructor().isRead, false);
-  keep([nip19.npubEncode(BLOCKED)]);
+  keep([nip19.npubEncode(BLOCKED)], [film]);
   const kept = new accessControl.constructor();
-  assert.equal(kept.isRead, true);
+  assert.equal(kept.isRead, false);
   assert.equal(kept.canAccess(BLOCKED), false);
+  // A relay without the block list changes nothing about that.
+  const without = await visit(await relay({ holds: [adminList("editors", [["p", OTHER]])] }));
+  await without.client.init();
+  await without.lists.refresh();
+  for (const now of [without.lists, new accessControl.constructor()]) {
+    assert.equal(now.isRead, false);
+    assert.equal(now.canAccess(BLOCKED), false);
+    assert.equal(now.isEventBlacklisted(film), true);
+  }
+  // The relay's list names somebody else, and that one is kept from now on.
+  const { lists } = await visit(await relay({ holds: [blocks(OTHER)] }));
+  assert.equal(await lists.readFromHolder(), true);
+  for (const now of [lists, new accessControl.constructor()]) {
+    assert.equal(now.isRead, true);
+    assert.equal(now.canAccess(BLOCKED), true);
+    assert.equal(now.isEventBlacklisted(film), false, "nothing of the old copy is left over");
+  }
 });
 
 test("each list counts by itself: one that nobody has this time stays, the others are new", async () => {
@@ -201,6 +215,31 @@ test("a list that is there and empty counts as empty: the last name can be taken
   }
 });
 
+test("a relay with an older copy of a list doesn't replace the newer one this browser has", async () => {
+  const film = "e".repeat(64);
+  const [older, newer] = [blocks(OTHER), adminList("blacklist", [["p", BLOCKED]], NOW)];
+  const videos = (created_at, ...ids) => adminList("event-blacklist", ids.map((id) => ["e", id]), created_at);
+  const first = await visit(await relay({ holds: [newer, videos(NOW - 1000, film)] }));
+  await first.client.init();
+  await first.lists.readFromHolder();
+  assert.equal(first.lists.canAccess(BLOCKED), false);
+  // Next visit: another relay, whose block list is older and whose list of videos is newer.
+  const holds = [older, videos(NOW)];
+  const next = await visit(await relay({ holds }));
+  await next.client.init();
+  await next.lists.refresh();
+  for (const now of [next.lists, new accessControl.constructor()]) {
+    assert.equal(now.isRead, true);
+    assert.equal(now.canAccess(BLOCKED), false);
+    assert.equal(now.canAccess(OTHER), true);
+    assert.equal(now.isEventBlacklisted(film), false, "each list has a date of its own");
+  }
+  // The admin takes the name off again.
+  holds.splice(0, 1, adminList("blacklist", [], NOW + 5));
+  await next.lists.refresh();
+  assert.equal(next.lists.canAccess(BLOCKED), true);
+});
+
 test("a site without a block list: its other lists are taken anew each time", async () => {
   const film = "e".repeat(64);
   localStorage.setItem("bitvid_admin_state_v1", JSON.stringify({ editors: [nip19.npubEncode(OTHER)] }));
@@ -226,11 +265,54 @@ test("what was read stays when later nobody has the lists", async () => {
 
 test("lists that point to other people's lists are read with those", async () => {
   const sources = adminList("community:blacklist:sources", [["a", `30000:${CURATOR}:bitvid:admin:community:blacklist:one`]]);
-  const theirs = { ...adminList("community:blacklist:one", [["p", BLOCKED]]), pubkey: CURATOR };
-  const { client, lists } = await visit(await relay({ holds: [blocks(), sources, theirs] }));
+  const theirs = adminList("community:blacklist:one", [["p", BLOCKED]], NOW - 1000, CURATOR_KEY);
+  const notTheirs = changed(adminList("community:blacklist:one", [["p", OTHER]], NOW), { pubkey: CURATOR });
+  const { client, lists } = await visit(await relay({ holds: [blocks(), sources, theirs, notTheirs] }));
   await client.init();
   assert.equal(await lists.readFromHolder(), true);
   assert.equal(lists.canAccess(BLOCKED), false);
+  assert.equal(lists.canAccess(OTHER), true, "a list that isn't the curator's counts as not there");
+});
+
+test("a list whose signature is wrong counts as not there: the next relay's copy is used", async () => {
+  const real = blocks(BLOCKED);
+  const wrong = [
+    changed(adminList("blacklist", [["p", OTHER]], NOW), { sig: "0".repeat(128) }),
+    changed(real, { tags: [real.tags[0], ["p", OTHER]] }), // The same id, with other people in it.
+    changed(adminList("blacklist", [["p", OTHER]], NOW, generateSecretKey()), { pubkey: real.pubkey }),
+  ];
+  const { client, lists } = await visit(await relay({ holds: wrong }), await relay({ answers: 600, holds: [real] }));
+  await client.init();
+  assert.equal(await lists.readFromHolder(), true);
+  assert.equal(lists.canAccess(BLOCKED), false);
+  assert.equal(lists.canAccess(OTHER), true);
+  await lists.refresh();
+  assert.equal(lists.canAccess(OTHER), true, "nor does the second question take it");
+});
+
+test("only wrong lists: nothing is read and nothing is kept", async () => {
+  const wrong = changed(blocks(OTHER), { sig: "0".repeat(128) });
+  const { client, lists } = await visit(await relay({ holds: [wrong] }));
+  await client.init();
+  assert.equal(await lists.readFromHolder(), false);
+  assert.equal(lists.canAccess(OTHER), true);
+  assert.equal(new accessControl.constructor().isRead, false);
+});
+
+test("a person's own lists are checked too, and the other relay's copy counts", async () => {
+  const secret = generateSecretKey();
+  const list = (kind, d, key, created_at) =>
+    finalizeEvent({ kind, created_at, content: "", tags: [...(d ? [["d", d]] : []), ["p", key]] }, secret);
+  const kinds = [[30000, "subscriptions"], [10000], [30002, "user-blocks"], [30015, "bitvid:tag-preferences"]];
+  const real = kinds.map(([kind, d]) => list(kind, d, BLOCKED, NOW - 500));
+  const wrong = kinds.map(([kind, d]) => changed(list(kind, d, OTHER, NOW), { sig: "1".repeat(128) }));
+  const [first, second] = [await relay({ holds: wrong }), await relay({ holds: real })];
+  const { client } = await visit(first, second);
+  await client.init();
+  for (const [index, [kind, dTag]] of kinds.entries()) {
+    const events = await client.fetchListIncrementally({ kind, dTag, pubkey: getPublicKey(secret), relayUrls: [first.url, second.url], since: 0 });
+    assert.deepEqual(events.map(({ id }) => id), [real[index].id], `kind ${kind}`);
+  }
 });
 
 test("the relay that has the lists refuses at first: bitvid goes on asking, and says what is blocked", { timeout: 15000 }, async () => {
@@ -311,7 +393,7 @@ function useDefaultClient(relays) {
 
 test("signed out: the lists begin while the relays still connect, with everything listening", async () => {
   useDefaultClient([(await relay({ opens: 2500 })).url]);
-  localStorage.setItem("bitvid_admin_state_v1", JSON.stringify({ blacklist: [nip19.npubEncode(BLOCKED)] }));
+  localStorage.setItem("bitvid_admin_state_v1", JSON.stringify({ read: true, checked: true, blacklist: [nip19.npubEncode(BLOCKED)] }));
   accessControl._hydrateFromCache();
   const said = [];
   const app = startOf({ said });
