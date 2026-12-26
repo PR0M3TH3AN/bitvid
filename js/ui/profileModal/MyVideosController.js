@@ -31,6 +31,9 @@ const UNUSED_NOTE =
 const UNSURE_NOTE =
   "bitvid couldn't check everything, so some of these may still be in use. Try again in a bit.";
 
+const NO_LIST_NOTE =
+  "bitvid couldn't show the files in your storage. Try again in a bit.";
+
 const DELETE_FILE_QUESTION =
   "Delete this file for good? If one of your videos or your profile still uses it, it stops working there.";
 
@@ -224,11 +227,15 @@ export class MyVideosController {
       listing = await r2Service.listVideoStorageObjects({ pubkey });
     } catch (err) {
       devLogger.warn("[myVideos] listVideoStorageObjects failed:", err);
-      return;
+      listing = { ok: false, reason: "list-error" };
     }
     if (run !== this.reconcileRun || !listing || !listing.ok) {
       // Locked storage etc. — nothing to reconcile against; leave note-side
-      // health as-is and the orphan section hidden.
+      // health as-is and the orphan section hidden. A list that failed isn't an
+      // empty one, so that is said.
+      if (run === this.reconcileRun && ["list-error", "client-error"].includes(listing?.reason)) {
+        this.renderOrphans([], { failed: true });
+      }
       return;
     }
     const { missing, orphanKeys } = reconcileStorage({
@@ -274,11 +281,11 @@ export class MyVideosController {
     }
   }
 
-  renderOrphans(keys, { sure = true } = {}) {
+  renderOrphans(keys, { sure = true, failed = false } = {}) {
     const list = Array.isArray(keys) ? keys : [];
     this.orphanKeys = list;
     if (this.orphansSection instanceof HTMLElement) {
-      this.orphansSection.classList.toggle("hidden", list.length === 0);
+      this.orphansSection.classList.toggle("hidden", list.length === 0 && !failed);
     }
     if (this.orphanDeleteAllBtn instanceof HTMLElement) {
       this.orphanDeleteAllBtn.textContent =
@@ -287,7 +294,7 @@ export class MyVideosController {
       this.orphanDeleteAllBtn.classList.toggle("hidden", !sure || list.length < 2);
     }
     if (this.orphanNoteEl instanceof HTMLElement) {
-      this.orphanNoteEl.textContent = sure ? UNUSED_NOTE : UNSURE_NOTE;
+      this.orphanNoteEl.textContent = failed ? NO_LIST_NOTE : sure ? UNUSED_NOTE : UNSURE_NOTE;
     }
     if (!(this.orphanListEl instanceof HTMLElement)) {
       return;
