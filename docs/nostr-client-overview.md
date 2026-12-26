@@ -113,6 +113,16 @@ To provide an "app-like" experience, the client persists its state to IndexedDB 
 *   **Incremental Persistence**: Only changed events (where fingerprint differs) are written to IDB during a snapshot.
 *   **Stale-While-Revalidate**: On startup (`init()`), the client immediately loads data from IDB to render the UI, then connects to relays to fetch updates.
 
+## What the Start Waits For
+
+*   **The view** (heading and "Loading…") stands as soon as the page's own files are there. No relay is needed.
+*   **The lists of videos** of a signed-out visitor begin once the admins' lists are read (`js/app/openListsEarly.js`): from this browser on a later visit, on a first visit from a relay that has them, after every relay connected by then has answered. "Read" means that a relay had the block list itself, also an empty one. A relay without it says nothing, and "nothing" isn't kept in the browser.
+*   **Five seconds at most.** If nobody has answered with the lists by then, the videos come without them. bitvid goes on asking, at growing intervals, and what turns out to be blocked goes. The built-in list (`js/neverShown.js`) holds from the first card on.
+*   **Somebody who is signed in** waits for the whole start, because their own lists come with it. So do pages that aren't lists of videos, and links to a video.
+*   **Every other relay goes on connecting.** `poolReady` resolves before the relays are connected, `init()` when each has connected or given up. A question gives up on a relay after 4.4 seconds; if that relay opens later, the live questions are asked again.
+*   **Reports** about the videos are asked for before their cards are drawn. The list waits for the relays that are connected, or while none is, for the first that answers, one second at most; what another one answers later reaches the cards that stand there (`ModerationService._backfillReports`).
+*   **Late videos** join behind the cards that are on the screen during the first 30 seconds (`VideoListView.keepPlacesOnScreen`).
+
 ## Signer Integration
 
 The client abstracts the signing mechanism, allowing the user to switch between methods without changing application logic:

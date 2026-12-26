@@ -102,7 +102,7 @@ async function waitForAccessControl({ timeoutMs = TRUST_SEED_READY_TIMEOUT_MS } 
   }
 }
 
-export async function bootstrapTrustedSeeds() {
+export async function bootstrapTrustedSeeds({ waitForLists = true } = {}) {
   devLogger.info("[trustBootstrap] bootstrapTrustedSeeds called");
   if (
     !(
@@ -146,7 +146,7 @@ export async function bootstrapTrustedSeeds() {
   const hydrate = async () => {
     attempts += 1;
     try {
-      const result = await waitForAccessControl();
+      const result = waitForLists ? await waitForAccessControl() : { ok: true, timedOut: false };
       devLogger.info("[trustBootstrap] waitForAccessControl result", result);
       applySeeds();
       return result;

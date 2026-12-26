@@ -69,6 +69,10 @@ const MODERATION_REPORT_SUBS_ENABLED = true;
 // still O(1) subscriptions, not O(ids).
 const REPORT_BATCH_SIZE = 200;
 
+// The cards kept from the last visit are there before any relay is. They wait
+// this long for the first relay that answers.
+const FIRST_REPORTS_WAIT_MS = 1000;
+
 function setsEqual(a, b) {
   if (a === b) return true;
   if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size) return false;
@@ -1644,7 +1648,7 @@ export class ModerationService {
     // calls this on every run).
     const prevIds = this.activeEventIds instanceof Set ? this.activeEventIds : new Set();
     if (setsEqual(prevIds, nextIds)) {
-      return;
+      return this._firstReports; // The same list drawn again doesn't get past the short wait.
     }
 
     const manager =
@@ -1684,20 +1688,49 @@ export class ModerationService {
       });
     }
 
-    // Backfill history for only the newly-added ids — one batched list().
+    // Backfill history for only the newly-added ids — one batched list() per relay.
     const newIds = idArray.filter((id) => !prevIds.has(id));
     if (newIds.length) {
+      await this._backfillReports(manager, buildReportFilters(newIds));
+    }
+    await this._firstReports;
+  }
+
+  // The list of videos waits for this, so only for relays that are connected.
+  // What another one answers later still reaches the cards that stand there.
+  async _backfillReports(manager, filters) {
+    const ask = async (relays) => {
       try {
-        const events = await manager.list({ filters: buildReportFilters(newIds) });
-        if (Array.isArray(events)) {
-          for (const event of events) {
-            this.ingestReportEvent(event);
-          }
+        const events = await manager.list({ filters, relays });
+        for (const event of Array.isArray(events) ? events : []) {
+          this.ingestReportEvent(event);
         }
       } catch (error) {
         this.log("[moderationService] batched report backfill failed", error);
       }
+    };
+    const connections = this.nostrClient?.connectionManager;
+    const relays = manager.getRelays?.() || [];
+    if (!relays.length || typeof connections?.isRelayConnected !== "function") {
+      return ask();
     }
+    const isConnected = relays.map((url) => connections.isRelayConnected(url));
+    const answers = relays.map((url) => ask([url]));
+    if (isConnected.includes(true)) {
+      await Promise.all(answers.filter((_, index) => isConnected[index]));
+      return;
+    }
+    this._firstReports = new Promise((resolve) => {
+      const timer = setTimeout(resolve, FIRST_REPORTS_WAIT_MS);
+      answers.forEach(async (answer, index) => {
+        await answer;
+        // One that refused the connection hasn't answered.
+        if (connections.isRelayConnected(relays[index])) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
   }
 
   // Legacy per-id path, retained only for environments without a
