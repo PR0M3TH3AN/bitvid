@@ -1,11 +1,11 @@
 // #47 "Most Zapped": per-video zap totals aggregated from kind-9735 receipts.
-// Covers the amount extraction (bolt11 first, zap-request amount fallback),
+// Covers the amount (read from the invoice, never from the stated amount),
 // the batched store (request → scheduled fetch → totals; receipt dedupe;
 // zero-receipt answers cached; change signal), and the feed sorter that ranks
 // by the injected zap total.
 //
 // test_integrity_note:
-//   change_type: ["new_tests"]
+//   change_type: ["spec_correction"]
 //   scenarios:
 //     - id: SCN-zap-total-aggregation
 //       given: "a fake relay pool returning scripted 9735 receipts for requested #a/#e pointers"
@@ -24,17 +24,18 @@
 //     prevents: ["hard-coded return value", "over-mocking internal logic"]
 //   relaxation:
 //     did_relax_any_assertion: false
+//     if_true_explain_spec_basis: "The fixtures are now complete NIP-57 receipts (a signed request and an invoice); every total asserted is unchanged. The amount is the invoice's, so without a readable invoice it is asserted as 0. See docs/spec_changes/2026-12-22-zap-request-check.md."
 
 import "./test-helpers/setup-localstorage.mjs";
 import test from "node:test";
 import { strict as assert } from "node:assert";
 import {
   createZapTotalsStore,
-  extractReceiptAmountSats,
   pointerKey,
   profilePointer,
-  ZAP_RECEIPT_KIND,
 } from "../js/zapTotals.js";
+import { readInvoiceSats, readZaps } from "../js/payments/zapReader.js";
+import { invoice, zapReceipt, zapRequest, zapTools } from "./test-helpers/zap-receipt-fixture.mjs";
 import { createMostZappedSorter } from "../js/feedEngine/sorters.js";
 
 const CREATOR_HEX = "c".repeat(64);
@@ -42,30 +43,14 @@ const CREATOR_HEX = "c".repeat(64);
 const A1 = "30078:aaaa:video-1";
 const A2 = "30078:bbbb:video-2";
 
-const receipt = (id, tags) => ({ id, kind: ZAP_RECEIPT_KIND, tags });
-
-test("amount extraction: bolt11 first, zap-request amount fallback, garbage → 0", () => {
-  const tools = {
-    nip57: { getSatoshisAmountFromBolt11: (b) => (b === "lnbc210n1..." ? 21 : NaN) },
-  };
-  assert.equal(
-    extractReceiptAmountSats(receipt("r1", [["bolt11", "lnbc210n1..."]]), tools),
-    21,
-  );
-  // bolt11 unparseable → embedded zap request amount (msats → sats)
-  const description = JSON.stringify({ tags: [["amount", "50000"]] });
-  assert.equal(
-    extractReceiptAmountSats(
-      receipt("r2", [["bolt11", "garbage"], ["description", description]]),
-      tools,
-    ),
-    50,
-  );
-  assert.equal(extractReceiptAmountSats(receipt("r3", []), tools), 0);
-  assert.equal(
-    extractReceiptAmountSats(receipt("r4", [["description", "not json"]]), tools),
-    0,
-  );
+test("amount: the invoice's, never the stated one; garbage → 0", async () => {
+  assert.equal(readInvoiceSats(invoice(21, "one"), zapTools), 21);
+  assert.equal(readInvoiceSats("garbage", zapTools), 0);
+  assert.equal(readInvoiceSats("", zapTools), 0);
+  assert.equal(readInvoiceSats(invoice(21, "one"), null), 0);
+  // A signed request states 50 sats, but the invoice can't be read.
+  const receipt = zapReceipt("stated", [["a", A1]], 50, { bolt11: "garbage" });
+  assert.deepEqual(await readZaps([receipt], { tools: zapTools }), []);
 });
 
 test("pointerKey accepts BOTH app shapes and rejects unusable pointers", () => {
@@ -88,7 +73,7 @@ function makeStore({ receipts = [], now = () => 1000 } = {}) {
   const store = createZapTotalsStore({
     now,
     persistKey: null, // in-memory; the durable ledger has its own test
-    getTools: () => ({ nip57: { getSatoshisAmountFromBolt11: () => NaN } }),
+    getTools: () => zapTools,
     getClient: () => ({
       relays: ["wss://relay.example"],
       getSubscriptionManager: () => ({
@@ -106,18 +91,13 @@ function makeStore({ receipts = [], now = () => 1000 } = {}) {
   return { store, listCalls, scheduled };
 }
 
-const amountTag = (msats) => [
-  "description",
-  JSON.stringify({ tags: [["amount", String(msats)]] }),
-];
-
 test("batched fetch sums receipts per pointer and dedupes by receipt id", async () => {
   const { store, listCalls } = makeStore({
     receipts: [
-      receipt("r1", [["a", A1], amountTag(21000)]),
-      receipt("r2", [["a", A1], amountTag(100000)]),
-      receipt("r3", [["a", A2], amountTag(5000)]),
-      receipt("r3", [["a", A2], amountTag(5000)]), // duplicate id — ignored
+      zapReceipt("r1", [["a", A1]], 21),
+      zapReceipt("r2", [["a", A1]], 100),
+      zapReceipt("r3", [["a", A2]], 5),
+      zapReceipt("r3", [["a", A2]], 5), // the same receipt again — ignored
     ],
   });
 
@@ -165,7 +145,7 @@ test("optimistic ingest bumps instantly, then a real receipt replaces it (no dou
   const s = createZapTotalsStore({
     now: () => t,
     persistKey: null,
-    getTools: () => ({ nip57: { getSatoshisAmountFromBolt11: () => NaN } }),
+    getTools: () => zapTools,
     getClient: () => ({
       relays: ["wss://relay.example"],
       getSubscriptionManager: () => ({ list: async () => scripted }),
@@ -184,7 +164,7 @@ test("optimistic ingest bumps instantly, then a real receipt replaces it (no dou
   // Later, past the fetch TTL, the real receipt for the same zap lands →
   // replaces the optimistic portion (total stays 2100, not 4200).
   t += 5 * 60 * 1000;
-  scripted = [receipt("real-1", [["a", A1], amountTag(2100000)])];
+  scripted = [zapReceipt("real-1", [["a", A1]], 2100)];
   s.request(pointer); // stale now → schedules; schedule() runs it inline
   await s.flush();
   assert.equal(
@@ -211,11 +191,11 @@ test("durable ledger: sent zaps persist across reload; a real receipt prunes the
 
   // Session 3: now a real receipt for this video DOES appear on relays → the
   // relay becomes authoritative and the ledger entry is pruned (no double-count).
-  let scripted = [receipt("r-1", [["a", A1], amountTag(2100000)])];
+  let scripted = [zapReceipt("r-1", [["a", A1]], 2100)];
   const s3 = createZapTotalsStore({
     persistKey: KEY,
     now: () => 10 * 60 * 1000, // past the fetch TTL so the seeded entry is stale
-    getTools: () => ({ nip57: { getSatoshisAmountFromBolt11: () => NaN } }),
+    getTools: () => zapTools,
     getClient: () => ({
       relays: ["wss://relay.example"],
       getSubscriptionManager: () => ({ list: async () => scripted }),
@@ -242,7 +222,7 @@ const tallyEvent = (id, { pointerA, paymentHash, valid = true }) => ({
     ["a", pointerA],
     ["bolt11", `lnbc-${paymentHash}`],
     ["preimage", `pre-${paymentHash}`],
-    ["description", "{}"],
+    ["description", JSON.stringify(zapRequest([["a", pointerA]], { sats: 500, comment: id }))],
   ],
   __valid: valid,
 });
@@ -261,7 +241,7 @@ function makeTallyStore({ receipts = [], enabled = true } = {}) {
     isTallyEnabled: () => enabled,
     verifyTally,
     tallyKind: 30081,
-    getTools: () => ({ nip57: { getSatoshisAmountFromBolt11: () => NaN } }),
+    getTools: () => zapTools,
     getClient: () => ({
       relays: ["wss://relay.example"],
       getSubscriptionManager: () => ({ list: async () => receipts }),
@@ -283,15 +263,9 @@ test("tally counting: a verified tally adds sats; an invalid one is ignored", as
 });
 
 test("cross-source dedup: a 9735 and a tally with the same payment_hash count once", async () => {
-  // The 9735 carries a bolt11 whose payment_hash the store extracts; make the
-  // tally's d (payment_hash) match so it's recognized as the same payment.
-  // Here the verifier reports paymentHash = the tally's d tag; the 9735's
-  // payment_hash is derived from its bolt11 — for the test we align them by
-  // using a store whose 9735 amount path yields 500 and a shared hash "dup".
+  // Tally against tally here; a receipt against a tally, with a real invoice,
+  // is in tests/zap-receipt-check.test.mjs.
   const shared = "dupHASH";
-  // A 9735 whose extractBolt11Fields yields a payment_hash is hard to fake
-  // without a real bolt11, so this test asserts the tally-vs-tally dedup (same
-  // payment_hash across two tally events) which uses the identical code path.
   const store = makeTallyStore({
     receipts: [
       tallyEvent("t1", { pointerA: A1, paymentHash: shared, valid: true }),
@@ -321,13 +295,13 @@ test("profile counting: a p: pointer counts #p-tagged zaps (direct + via video)"
   const store = createZapTotalsStore({
     persistKey: null,
     isTallyEnabled: () => false, // 9735-only for this test
-    getTools: () => ({ nip57: { getSatoshisAmountFromBolt11: () => NaN } }),
+    getTools: () => zapTools,
     getClient: () => ({
       relays: ["wss://relay.example"],
       getSubscriptionManager: () => ({
         list: async () => [
-          receipt("r1", [["p", CREATOR_HEX], ["a", A1], amountTag(1500000)]), // 1500 sats
-          receipt("r2", [["p", CREATOR_HEX], amountTag(600000)]), // 600 sats, direct
+          zapReceipt("r1", [["p", CREATOR_HEX], ["a", A1]], 1500),
+          zapReceipt("r2", [["p", CREATOR_HEX]], 600), // direct
         ],
       }),
     }),
