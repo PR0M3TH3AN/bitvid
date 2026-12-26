@@ -5,14 +5,26 @@
 
 import type { Page } from "@playwright/test";
 import { test, expect } from "./helpers/bitvidTestFixture";
+import { CLIP } from "./helpers/clip";
 
 const UNREACHABLE = "ws://127.0.0.1:59321";
+const FILMS = "https://films.example/";
 
-/** Shuts everything that isn't on this machine and notes which code was asked for elsewhere. */
+/**
+ * Shuts everything that isn't on this machine and notes which code was asked for
+ * elsewhere. Only the film itself is there: bitvid hides a card whose film isn't.
+ */
 async function shutOtherServers(page: Page) {
   const code: string[] = [];
   await page.routeWebSocket(/^wss:/, (socket) => socket.close());
   await page.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (route) => {
+    if (route.request().url().startsWith(FILMS)) {
+      return route.fulfill({
+        status: 200,
+        headers: { "access-control-allow-origin": "*", "content-type": "video/webm" },
+        body: CLIP,
+      });
+    }
     if (route.request().resourceType() === "script") code.push(route.request().url());
     return route.abort();
   });
@@ -24,7 +36,7 @@ test("with every other server shut, the videos of the reachable relay are there"
 }) => {
   const code = await shutOtherServers(page);
   await clearRelay();
-  await seedEvent({ title: "Still here", url: "https://films.example/still-here.mp4" });
+  await seedEvent({ title: "Still here", url: `${FILMS}still-here.webm` });
   await gotoApp("/");
   await expect(page.locator("#videoList").getByText("Still here").first()).toBeVisible({ timeout: 60_000 });
   expect(code).toEqual([]);
@@ -35,7 +47,7 @@ test("a relay that connects after five seconds: the waiting picture, then the vi
 }, testInfo) => {
   await shutOtherServers(page);
   await clearRelay();
-  await seedEvent({ title: "Came late", url: "https://films.example/came-late.mp4" });
+  await seedEvent({ title: "Came late", url: `${FILMS}came-late.webm` });
   await page.routeWebSocket(/^ws:/, async (socket) => {
     await new Promise((resolve) => setTimeout(resolve, 5500));
     socket.connectToServer();
