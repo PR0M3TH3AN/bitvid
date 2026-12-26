@@ -11,3 +11,4 @@
 - `npm run lint`: passed.
 - No real account was signed in for any of this.
 - `tests/ui/upload-and-bitlogin.test.mjs`: 3 passed, through the real upload window: published, locked on the way, signed out on the way. The same three are in `tests/e2e/follows-bitlogin.spec.ts`.
+- `tests/notice-colours.test.mjs`: 9 passed, solid ground and a contrast of at least 4.5 for four kinds of notice, light and dark. With the old colours five fail. Looked at in a browser pane at 375, light and dark.

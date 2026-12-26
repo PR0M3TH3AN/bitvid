@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Notices at the top of the page stand on a solid ground with the page's own text colour, so they can be read on light and dark.
 - The page follows a sign-out, a lock and an account change in BitLogin. While it is locked, what belongs to the account is covered and nothing is cleared.
 - An account signed in with an extension is no longer replaced at each page load by a BitLogin account remembered from the last visit. That one can still be chosen in the profile.
 - Every sign-out closes the account's other windows, empties the upload form and leaves Subscriptions and History.
