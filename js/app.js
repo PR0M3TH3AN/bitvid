@@ -59,6 +59,7 @@ import {
 } from "./feedEngine/index.js";
 import watchHistoryService from "./watchHistoryService.js";
 import { FILE_NOTES } from "./app/fileNotes.js";
+import { openListsEarly } from "./app/openListsEarly.js";
 import { removeUnusedFiles } from "./services/sharedFiles.js";
 import storageService from "./services/storageService.js";
 import { storageSyncService } from "./services/storageSyncService.js";
@@ -973,9 +974,9 @@ class Application {
     ]);
   }
 
-  async _initTrustedSeeds() {
+  async _initTrustedSeeds(options) {
     try {
-      await bootstrapTrustedSeeds();
+      await bootstrapTrustedSeeds(options);
     } catch (error) {
       devLogger.warn("[app.init()] Trusted seed bootstrap failed:", error);
     }
@@ -995,6 +996,7 @@ class Application {
   }
 
   async _initAccessControl() {
+    void accessControl.readFromHolder(); // Goes on until a relay has the lists.
     const aclRefreshPromise = accessControl
       .refresh()
       .then(() => {
@@ -1091,6 +1093,8 @@ class Application {
   }
 
   _initAccessControlListeners() {
+    // On a first visit the list was read before anybody listened for it.
+    this._rebuildBlacklistedEventIds();
     if (typeof accessControl.onEventBlacklistChange === "function") {
       accessControl.onEventBlacklistChange(() => {
         this._rebuildBlacklistedEventIds();
@@ -1262,13 +1266,26 @@ class Application {
     await this._initNostr();
   }
 
-  async initializeDataAndSession() {
-    await this._initTrustedSeeds();
+  async prepareLists() {
+    await this._initTrustedSeeds({ waitForLists: false });
     this._initViewCounter();
+    this._initAccessControlListeners();
+    // What is deleted, edited or muted from here on changes the cards too.
+    this.setupEventListeners();
+  }
+
+  async initializeDataAndSession() {
+    this.listsPrepared = await this.listsOpened;
+    if (!this.listsPrepared) {
+      await this._initTrustedSeeds();
+      this._initViewCounter();
+    }
     await this._initAccessControl();
 
     await this._initSessionActor();
-    this._initAccessControlListeners();
+    if (!this.listsPrepared) {
+      this._initAccessControlListeners();
+    }
   }
 
   initializeUserInterface() {
@@ -1280,12 +1297,22 @@ class Application {
   }
 
   async finalizeInitialization() {
-    this.setupEventListeners();
+    if (!this.listsPrepared) {
+      this.setupEventListeners();
+    }
     await this._initWatchHistory();
-    this.checkUrlParams();
+    // Somebody who opened a video from the list meanwhile keeps that one.
+    if (!this.currentVideo) {
+      this.checkUrlParams();
+    }
   }
 
-  async init() {
+  /**
+   * @param {object} [when]
+   * @param {() => void} [when.pageReady]  a view may be shown, without its videos
+   * @param {() => void} [when.listsReady] the lists of videos may begin
+   */
+  async init({ pageReady, listsReady } = {}) {
     try {
       await this.initializeServices();
 
@@ -1293,8 +1320,24 @@ class Application {
 
       // Initialize UI listeners early so buttons are responsive while network connects
       this.initializeUserInterface();
+      pageReady?.();
 
-      await this.initializeNetwork();
+      const network = this.initializeNetwork();
+      this.listsOpened = openListsEarly(this, {
+        poolReady: Promise.race([nostrClient.poolReady, network]),
+        accessControl,
+        dialogs: modalPromise,
+      }).then(
+        (open) => {
+          if (open) listsReady?.();
+          return open;
+        },
+        (error) => {
+          devLogger.warn("[app.init()] The lists begin with the rest:", error);
+          return false;
+        },
+      );
+      await network;
       await modalPromise;
 
       await this.initializeDataAndSession();

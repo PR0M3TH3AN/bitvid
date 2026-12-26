@@ -598,6 +598,7 @@ export class NostrClient {
     this.dmDecryptor = null;
     this.dmDecryptorPromise = null;
     this.isInitialized = false;
+    this.poolReady = new Promise((resolve) => (this.markPoolReady = resolve)); // Kept videos are read, relays can be asked.
     this.initPromise = null;
   }
 
@@ -1091,7 +1092,7 @@ export class NostrClient {
       }
 
       try {
-        await this.ensurePool();
+        this.markPoolReady(await this.ensurePool());
         const results = await this.connectToRelays();
         const successfulRelays = results
           .filter((r) => r.success)

@@ -12,6 +12,7 @@ import {
   loadAdminState,
   persistAdminState,
   readCachedAdminState,
+  readHeldAdminState,
 } from "./adminListStore.js";
 import { ensureNostrTools } from "./nostr/toolkit.js";
 import {
@@ -117,6 +118,9 @@ class AccessControl {
     this.eventBlacklist = new Set();
     this.whitelistEnabled = getWhitelistMode();
     this.hasLoaded = false;
+    // A relay had the lists, now or on an earlier visit. "Loaded" may mean that none had.
+    this.isRead = false;
+    this._reading = null;
     this.lastError = null;
     this._isRefreshing = false;
     this._refreshPromise = Promise.resolve();
@@ -333,6 +337,7 @@ class AccessControl {
 
     this.whitelistEnabled = getWhitelistMode();
     this.lastError = null;
+    this.isRead ||= state?.read === true;
 
     if (markLoaded) {
       this.hasLoaded = true;
@@ -435,7 +440,11 @@ class AccessControl {
     const operation = (async () => {
       try {
         const state = await loadAdminState();
-        this._applyState(state);
+        if (state.read || !this.isRead) {
+          this._applyState(state);
+        } else {
+          this.hasLoaded = true; // Nobody had them this time; what was read stays.
+        }
       } catch (error) {
         this.lastError = error;
         if (!this.hasLoaded && !this._hydratedFromCache) {
@@ -506,6 +515,30 @@ class AccessControl {
   // refresh when cached lists already allow accurate canAccess() checks.
   isHydrated() {
     return this.hasLoaded === true || this._hydratedFromCache === true;
+  }
+
+  // Asks until a relay that has the lists has answered, also after the first cards.
+  // False when every relay has answered and none has them.
+  readFromHolder() {
+    this._reading ||= this._askHolders().finally(() => (this._reading = null));
+    return this._reading;
+  }
+
+  async _askHolders() {
+    for (let pause = 2000; !this.isRead; pause *= 2) {
+      const state = await readHeldAdminState().catch(() => undefined);
+      if (this.isRead) {
+        break;
+      }
+      if (state?.read) {
+        this._applyState(state);
+      } else if (state === null) {
+        return false;
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, pause));
+      }
+    }
+    return true;
   }
 
   isSuperAdmin(npub) {

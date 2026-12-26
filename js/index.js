@@ -74,6 +74,14 @@ initThemeController();
 
 let application = null;
 let applicationReadyPromise = Promise.resolve();
+// Earlier marks on the way there. The end of the start passes both, however it ends.
+const waitFor = () => {
+  let done;
+  const promise = new Promise((resolve) => (done = resolve));
+  return { promise, done };
+};
+const pageReady = waitFor();
+const listsReady = waitFor();
 
 const LOCKDOWN_MODAL_ID = "lockdownModal";
 const LOCKDOWN_LOGIN_BUTTON_ID = "lockdownLoginButton";
@@ -405,13 +413,17 @@ function startApplication() {
 
     setApplication(application);
 
-    await application.init();
+    await application.init({ pageReady: pageReady.done, listsReady: listsReady.done });
     if (typeof application.start === "function") {
       await application.start();
     }
   })();
 
   applicationReadyPromise = startupPromise;
+  startupPromise.catch(() => {}).finally(() => {
+    pageReady.done();
+    listsReady.done();
+  });
   setApplicationReady(startupPromise);
 
   startupPromise.catch((error) => {
@@ -1195,6 +1207,12 @@ async function bootstrapInterface() {
     });
   }
 
+  handleQueryParams();
+
+  window.addEventListener("hashchange", handleHashChange);
+  reloadListAfterDisclaimer();
+  const firstView = handleHashChange();
+
   try {
     await applicationReadyPromise;
   } catch (error) {
@@ -1225,10 +1243,12 @@ async function bootstrapInterface() {
     }
   }
 
-  handleQueryParams();
+  await firstView;
 
-  window.addEventListener("hashchange", handleHashChange);
+  disclaimerModal.show();
+}
 
+function reloadListAfterDisclaimer() {
   // The feed view loads here while the disclaimer (opened above for first-time
   // visitors) holds the background inert, so its initial grid render is dropped.
   // When the user dismisses the disclaimer the background becomes interactive
@@ -1237,7 +1257,8 @@ async function bootstrapInterface() {
   // visitors never see it, so there's no redundant reload for them.
   document.addEventListener(
     "bitvid:disclaimer-dismissed",
-    () => {
+    async () => {
+      await listsReady.promise;
       // The playlist view (#37) reuses the shared #videoList but is NOT the
       // recent feed — force-loading loadVideos() here would race the playlist's
       // own fetch and replace it with recent videos. Re-run the current view's
@@ -1268,10 +1289,6 @@ async function bootstrapInterface() {
     },
     { once: true },
   );
-
-  await handleHashChange();
-
-  disclaimerModal.show();
 }
 
 async function initializeInterface() {
@@ -1398,6 +1415,8 @@ function handleQueryParams() {
 const handleHashChange = createHashChangeHandler({
   getApplication,
   getApplicationReady: () => applicationReadyPromise,
+  getPageReady: () => pageReady.promise,
+  getListsReady: () => listsReady.promise,
   loadView,
   viewInitRegistry,
   devLogger,

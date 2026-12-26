@@ -100,6 +100,7 @@ export class ConnectionManager {
     this.countRequestCounter = 0;
     this.onReconnected = null;
     this.openingRelays = new Map();
+    this.lateRelays = new Set();
   }
 
   async ensurePool() {
@@ -198,6 +199,7 @@ export class ConnectionManager {
   /**
    * One question waits only so long for a slow connection. The connection itself
    * goes on opening, and whoever asks next joins it instead of starting over.
+   * The questions that didn't wait are asked again once it is open.
    */
   async joinOpening(url, opening, waitMs) {
     this.openingRelays.set(url, (this.openingRelays.get(url) || 0) + 1);
@@ -210,9 +212,16 @@ export class ConnectionManager {
       }
     };
     opening.then(settled, settled);
+    opening.then(
+      () => this.lateRelays.delete(url) && this.onReconnected?.(),
+      () => this.lateRelays.delete(url),
+    );
     let timer;
     const tooLong = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error("connection timed out")), waitMs);
+      timer = setTimeout(() => {
+        this.lateRelays.add(url);
+        reject(new Error("connection timed out"));
+      }, waitMs);
     });
     try {
       return await Promise.race([opening, tooLong]);
