@@ -51,6 +51,9 @@ This document consolidates how bitvid authentication works today, with a focus o
 
 ### Logout and profile switching
 
+- What a relay or a signer answers after its account has left is thrown away
+  (relays, subscriptions, blocks, topics, direct messages, and the rest of
+  `handleAuthLogin`).
 - `logout()` clears the active pubkey/npub, resets moderation + caches, and
   keeps the saved profile list intact so users can quickly re-auth.
 - `switchProfile()` replays the login flow for a previously saved pubkey and
@@ -99,6 +102,27 @@ key; storage of the private key is optional and encrypted when persisted.
 **Key behavior:** signing happens on a remote device. Session material is stored
 in `bitvid:nip46:session:v1` as described in
 [`docs/nip46-remote-signers.md`](nip46-remote-signers.md).
+
+### BitLogin
+
+- The `<bitlogin-auth>` element in the sign-in window (`js/ui/bitloginModalIntegration.js`)
+  runs its own sign-in and hands over a signer (`js/nostr/adapters/bitloginAdapter.js`).
+- The element stays on the page, and the page follows what happens in it
+  (`js/app/bitloginFollower.js`):
+  - **Signed out there:** the same as bitvid's own sign-out, plus the line "You
+    signed out in BitLogin." with "Sign in". A playing video goes on.
+  - **Locked:** nothing is cleared. The account's windows, its own lists (For
+    You, Subscriptions, History) and its picture are covered
+    (`js/ui/accountCover.js`). Half-typed words and a running upload stay;
+    whatever has to be signed waits until it is open again.
+  - **Another account:** the first is signed out completely, then the next one
+    signs in.
+  - An account signed in another way isn't touched. If the element only remembers
+    a BitLogin account from the last visit, it doesn't replace that account.
+- A lock is `bitlogin-logout` with `detail.locked === true`, or without a detail
+  but followed by the element's `unlock` screen.
+- A view that belongs to the account carries `data-account-view`; a window goes
+  into the list in `js/ui/accountCover.js`. New ones need the same.
 
 ## Session state + persistence
 

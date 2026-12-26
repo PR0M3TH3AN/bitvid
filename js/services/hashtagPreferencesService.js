@@ -714,6 +714,9 @@ class HashtagPreferencesService {
       this.loaded = true;
       return;
     }
+    // Answers for somebody who has left since are thrown away.
+    const session = this.ownList.session;
+    const hasLeft = () => session !== this.ownList.session;
 
     // Try cache first
     if (this.loadFromCache(normalized)) {
@@ -782,6 +785,7 @@ class HashtagPreferencesService {
           error,
         );
       }
+      if (hasLeft()) return;
     }
     this.ensureHashtagPreferencesSubscription(normalized, relays);
 
@@ -835,6 +839,7 @@ class HashtagPreferencesService {
       );
       events = [];
     }
+    if (hasLeft()) return;
 
     if (!events.length) {
       if (fetchError) {
@@ -958,6 +963,7 @@ class HashtagPreferencesService {
     } catch (error) {
       decryptResult = { ok: false, error };
     }
+    if (hasLeft()) return;
 
     if (!decryptResult.ok) {
       this.ownList.doubt();

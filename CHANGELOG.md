@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Notices at the top of the page stand on a solid ground with the page's own text colour, so they can be read on light and dark.
+- The page follows a sign-out, a lock and an account change in BitLogin. While it is locked, what belongs to the account is covered and nothing is cleared.
+- An account signed in with an extension is no longer replaced at each page load by a BitLogin account remembered from the last visit. That one can still be chosen in the profile.
+- Every sign-out closes the account's other windows, empties the upload form and leaves Subscriptions and History.
 - A video published by its address no longer gets the length, size or fingerprint of a file that was chosen before it.
 - An uploaded picture is called "picture" in its address, not after the chosen file.
 - Closing the upload or edit window, or choosing another file, now stops a running video upload. It used to go on unseen.

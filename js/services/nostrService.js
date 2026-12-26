@@ -634,6 +634,8 @@ export class NostrService {
     this.dmMessageIndex = new Map();
     this.dmSubscription = null;
     this.dmActorPubkey = null;
+    // Goes up each time the messages are cleared: later answers don't count.
+    this.dmRound = 0;
     this.dmSubscriptionRelays = null;
     this.dmHydratedFromSnapshot = false;
     this.dmNotificationManager = new DmNotificationManager({
@@ -796,6 +798,7 @@ export class NostrService {
   // doesn't show the previous account's messages, while switching back stays fast
   // (its cached DMs survive). Logout still fully clears (keepSnapshot defaults off).
   clearDirectMessages({ actorPubkey = null, emit = true, keepSnapshot = false } = {}) {
+    this.dmRound += 1;
     this.dmMessages = [];
     this.dmMessageIndex = new Map();
     this.dmHydratedFromSnapshot = false;
@@ -986,6 +989,7 @@ export class NostrService {
       return [];
     }
 
+    const round = this.dmRound;
     let stored = [];
     try {
       stored = await loadDirectMessageSnapshot(activeActor);
@@ -993,6 +997,7 @@ export class NostrService {
       userLogger.warn("[nostrService] Failed to load DM snapshot", error);
       return [];
     }
+    if (round !== this.dmRound) return [];
 
     const hydrated = hydrateMessagesFromSnapshot(stored, activeActor);
 
@@ -1068,11 +1073,13 @@ export class NostrService {
     const forceHydration =
       this.dmActorPubkey && this.dmActorPubkey !== normalizedActor;
 
+    const round = this.dmRound;
     await this.hydrateDirectMessagesFromStore({
       actorPubkey: normalizedActor,
       emit: true,
       force: forceHydration,
     });
+    if (round !== this.dmRound) return [];
 
     this.dmActorPubkey = normalizedActor;
 
@@ -1113,6 +1120,7 @@ export class NostrService {
         ...(resolvedSince !== null ? { since: resolvedSince } : {}),
         ...(resolvedUntil !== null ? { until: resolvedUntil } : {}),
         onMessage: (message) => {
+          if (round !== this.dmRound) return;
           this.applyDirectMessage(message, { reason: "load-incremental" });
         },
       });
@@ -1120,6 +1128,7 @@ export class NostrService {
       userLogger.warn("[nostrService] Failed to load direct messages", error);
       return this.getDirectMessages();
     }
+    if (round !== this.dmRound) return [];
 
     const collected = [];
 
@@ -1237,10 +1246,12 @@ export class NostrService {
       this.stopDirectMessageSubscription();
     }
 
+    const round = this.dmRound;
     const relaySelection = await this.resolveDirectMessageRelaySelection(
       normalizedActor,
       relays,
     );
+    if (round !== this.dmRound) return null;
     const resolvedRelays = relaySelection.relays;
 
     try {
@@ -1250,6 +1261,7 @@ export class NostrService {
           relays: resolvedRelays,
           onEvent: handlers.onEvent,
           onMessage: (message, context = {}) => {
+            if (round !== this.dmRound) return;
             this.applyDirectMessage(message, {
               reason: "subscription",
               event: context.event || null,

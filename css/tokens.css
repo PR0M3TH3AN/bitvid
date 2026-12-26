@@ -167,29 +167,31 @@
   --notification-banner-text: var(--text-primary);
   --notification-banner-icon: var(--text-primary);
 
+  /* Notices lie over the page's header: a solid ground and the page's own text
+     colour in both looks. What kind it is, the edge and a tint say. */
   --notification-banner-critical-accent: var(--status-danger-strong);
   --notification-banner-critical-accent-strong: var(--status-danger);
   --notification-banner-critical-border: var(--color-ring-critical-soft);
-  --notification-banner-critical-background: var(--surface-raised-critical);
-  --notification-banner-critical-text: var(--status-danger-on);
+  --notification-banner-critical-background: var(--surface-base);
+  --notification-banner-critical-text: var(--text-primary);
 
   --notification-banner-success-accent: var(--status-success-strong);
   --notification-banner-success-accent-strong: var(--status-success);
   --notification-banner-success-border: var(--status-success-border);
-  --notification-banner-success-background: var(--status-success-surface);
-  --notification-banner-success-text: var(--status-success-on);
+  --notification-banner-success-background: var(--surface-base);
+  --notification-banner-success-text: var(--text-primary);
 
   --notification-banner-info-accent: var(--status-info-strong);
   --notification-banner-info-accent-strong: var(--status-info);
   --notification-banner-info-border: var(--status-info-border);
-  --notification-banner-info-background: var(--status-info-surface);
-  --notification-banner-info-text: var(--status-info-on);
+  --notification-banner-info-background: var(--surface-base);
+  --notification-banner-info-text: var(--text-primary);
 
   --notification-banner-warning-accent: var(--status-warning-strong);
   --notification-banner-warning-accent-strong: var(--status-warning);
   --notification-banner-warning-border: var(--status-warning-border);
-  --notification-banner-warning-background: var(--status-warning-surface);
-  --notification-banner-warning-text: var(--status-warning-on);
+  --notification-banner-warning-background: var(--surface-base);
+  --notification-banner-warning-text: var(--text-primary);
 
   /* Layout & stacking */
   --scrollbar-width: 0.5rem;
@@ -446,6 +448,9 @@
   --font-size-min-14: max(0.875rem, 14px);
   --video-place-press-min: 44px;
   --font-size-min-16: max(1rem, 16px);
+  /* A finger needs this much, whatever the text size is. */
+  --account-press-min: 44px;
+  --account-cover-min-block: 16rem;
   --font-size-lg: 1.125rem;
   --font-size-xl: 1.5rem;
   --font-size-2xl: 2rem;
