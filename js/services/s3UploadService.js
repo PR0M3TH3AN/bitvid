@@ -22,6 +22,7 @@ import {
   isLikelyCorsError,
   buildGenericCorsGuidance,
 } from "../utils/uploadErrorHints.js";
+import { pictureToPublish, pictureErrorText } from "../utils/pictureToPublish.js";
 
 const STATUS_VARIANTS = new Set(["info", "success", "error", "warning"]);
 const INFO_HASH_PATTERN = /^[a-f0-9]{40}$/;
@@ -74,6 +75,7 @@ const defaultDeps = {
   getVideoNoteErrorMessage,
   normalizeVideoNotePayload,
   calculateTorrentInfoHash,
+  preparePicture: pictureToPublish,
 };
 
 export class S3UploadService {
@@ -365,15 +367,16 @@ export class S3UploadService {
 
       if (thumbnailFile) {
         this.setUploadStatus("Uploading thumbnail...", "info");
-        const thumbExt = thumbnailFile.name.split(".").pop() || "jpg";
-        const thumbKey = key.replace(/\.[^/.]+$/, "") + `.thumb.${thumbExt}`;
         try {
+          const picture = await this.deps.preparePicture(thumbnailFile);
+          const thumbExt = picture.name.split(".").pop() || "jpg";
+          const thumbKey = key.replace(/\.[^/.]+$/, "") + `.thumb.${thumbExt}`;
           await this.deps.multipartUpload({
             s3,
             bucket: normalized.bucket,
             key: thumbKey,
-            file: thumbnailFile,
-            contentType: thumbnailFile.type || "image/jpeg",
+            file: picture,
+            contentType: picture.type || "image/jpeg",
             createBucketIfMissing,
             region: normalized.region,
           });
@@ -394,7 +397,7 @@ export class S3UploadService {
           );
           thumbnailFailed = true;
           this.setUploadStatus(
-            "Thumbnail upload failed — publishing without it.",
+            pictureErrorText(err, "Thumbnail upload failed — publishing without it."),
             "warning"
           );
         }

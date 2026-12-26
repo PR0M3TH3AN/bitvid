@@ -31,6 +31,7 @@ import {
   requestDefaultExtensionPermissions,
 } from "../../nostrClientFacade.js";
 import { UI_FEEDBACK_DELAY_MS } from "../../constants.js";
+import { pictureErrorText } from "../../utils/pictureToPublish.js";
 import { showConfirm } from "../confirmDialog.js";
 import {
   ensureStorageUnlockedForUpload,
@@ -745,7 +746,8 @@ export class UploadModal {
           userLogger.error("Thumbnail upload failed:", err);
           this.thumbnailUploadState.status = 'error';
           this.updateThumbnailProgress(null, "Failed.");
-          this.showError("Thumbnail upload failed.");
+          this.showError(pictureErrorText(err, "Thumbnail upload failed."));
+          this.resetThumbnailPicker(); // so the next choice is noticed
       }
   }
 
