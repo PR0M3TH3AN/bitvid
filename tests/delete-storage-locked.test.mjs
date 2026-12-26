@@ -5,6 +5,7 @@
 // video (nothing on the user's bucket) must NOT trigger a false alarm, even
 // while locked.
 
+import "./test-helpers/no-network-imports.mjs";
 import "./test-helpers/setup-localstorage.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";

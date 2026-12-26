@@ -1,3 +1,4 @@
+import "../../test-helpers/no-network-imports.mjs";
 import { describe, it, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert";
 import r2ServiceDefault from "../../../js/services/r2Service.js";
