@@ -269,7 +269,7 @@
     border-radius: var(--radius-full);
     border: var(--border-width-hairline) solid var(--color-page);
     background-color: var(--status-warning);
-    color: var(--color-warning-on);
+    color: var(--color-warning-solid-on);
     font-size: var(--font-size-3xs);
     line-height: 1;
     pointer-events: none;

@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Badges and small marks can be read in the light and the dark look.
+- Before something of yours is saved, bitvid asks your relays eight at a time, and each one has its own time to answer. Profiles are checked like lists.
 - While BitLogin is locked, the sign-in window shows only what unlocks. With an upload running, bitvid says that it goes on, and that signing out stops it. After too many wrong PINs the line says so. Notices stand below the header.
 - First visit: the welcome window no longer names a waiting time, and nothing lies over its button. "Loading videos…" appears only when loading takes long.
 - Tips: when your wallet's limit is reached, the form says whether the creator was paid and what to do next. The question before sending a part again names the sats.

@@ -2,6 +2,7 @@
 //   Given a notice over the page's header, light or dark,
 //   When somebody reads it,
 //   Then its ground is solid and its words stand out enough (WCAG AA, 4.5).
+//   The same for the badges and marks that stand on the page itself.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -55,6 +56,26 @@ for (const [name, look] of Object.entries(LOOKS)) {
       }
     });
   }
+}
+
+for (const [name, look] of Object.entries(LOOKS)) {
+  const words = (kind) => colour(look, `var(--status-${kind}-on)`).rgb;
+  const grounds = ["page", "card", "panel"].map((ground) => colour(look, `var(--color-${ground})`).rgb);
+  for (const kind of ["info", "success", "warning", "danger", "private", "neutral"]) {
+    test(`${kind} badge, ${name}: its words can be read, with its ground and without`, () => {
+      const own = colour(look, `var(--status-${kind}-surface)`);
+      for (const ground of grounds) {
+        for (const under of [ground, over(own.rgb, own.alpha, ground)]) {
+          const reached = contrast(words(kind), under);
+          assert.ok(reached >= 4.5, `on ${under.map(Math.round)}: ${reached.toFixed(2)}`);
+        }
+      }
+    });
+  }
+  test(`a mark on the solid warning colour, ${name}`, () => {
+    const mark = colour(look, "var(--color-warning-solid-on)").rgb;
+    assert.ok(contrast(mark, colour(look, "var(--status-warning)").rgb) >= 4.5);
+  });
 }
 
 test("notices take their ground and their words from these values", () => {
