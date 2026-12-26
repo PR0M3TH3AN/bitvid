@@ -7,10 +7,15 @@ import { readFileSync } from "node:fs";
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 let answer = "";
+let onPart = null;
 const asked = [];
 const storage = createServer((request, response) => {
   asked.push([request.method, request.url]);
   request.resume();
+  if (onPart && request.method === "PUT") {
+    onPart(); // and no answer
+    return;
+  }
   request.on("end", () => response.end(answer));
 });
 await new Promise((resolve) => storage.listen(0, "127.0.0.1", resolve));
@@ -30,7 +35,7 @@ const client = makeS3Client({
   forcePathStyle: true,
 });
 const list = () => client.send(new library.ListObjectsV2Command({ Bucket: "films", Prefix: "u/" }));
-const { listObjects } = await import("../js/storage/s3-multipart.js");
+const { listObjects, multipartUpload } = await import("../js/storage/s3-multipart.js");
 const { listVideoStorageObjects } = await import("../js/services/r2ServiceHelpers.js");
 const page = (files, before = "") =>
   `<?xml version="1.0" encoding="UTF-8"?>${before}<ListBucketResult><IsTruncated>false</IsTruncated>${files}</ListBucketResult>`;
@@ -89,6 +94,26 @@ test("an upload and a delete reach the storage", async () => {
   await client.send(new library.PutObjectCommand({ ...film, Body: new Uint8Array([1, 2, 3]) }));
   await client.send(new library.DeleteObjectCommand(film));
   assert.deepEqual(asked, [["PUT", "/films/u/me/film.mp4?x-id=PutObject"], ["DELETE", "/films/u/me/film.mp4?x-id=DeleteObject"]]);
+});
+
+test("a stopped upload stops in the middle of a part, and the storage is told", { timeout: 10000 }, async () => {
+  answer = `<?xml version="1.0"?><InitiateMultipartUploadResult><UploadId>one</UploadId></InitiateMultipartUploadResult>`;
+  asked.length = 0;
+  const stop = new AbortController();
+  onPart = () => stop.abort();
+  const file = new File([new Uint8Array(11 * 1024 * 1024)], "film.mp4", { type: "video/mp4" });
+  try {
+    await assert.rejects(
+      multipartUpload({ s3: client, bucket: "films", key: "u/me/film.mp4", file, signal: stop.signal }),
+      { name: "AbortError" },
+    );
+  } finally {
+    onPart = null;
+  }
+  assert.deepEqual(
+    asked.map(([method, url]) => [method, new URL(url, "http://a").searchParams.get("uploadId")]),
+    [["POST", null], ["PUT", "one"], ["DELETE", "one"]],
+  );
 });
 
 test("its versions are pinned, and its licences come with it", () => {
