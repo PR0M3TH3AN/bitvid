@@ -63,6 +63,7 @@ export function createHashChangeHandler({
   let currentViewName = null;
   // A list view that stands there and still waits for its videos.
   let waitingViewName = null;
+  let waitingViewLoad = null;
   let latest = 0;
 
   const getReadyPromise = () => {
@@ -99,7 +100,10 @@ export function createHashChangeHandler({
     if (LIST_VIEWS.has(viewName) && viewName !== waitingViewName && viewName !== currentViewName) {
       waitingViewName = viewName;
       currentViewName = null;
-      await loadView(`views/${viewName}.html`);
+      waitingViewLoad = loadView(`views/${viewName}.html`);
+    }
+    if (viewName === waitingViewName) {
+      await waitingViewLoad; // Whoever asks for it a second time waits for it too.
     }
     return LIST_VIEWS.has(viewName);
   };

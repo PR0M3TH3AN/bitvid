@@ -266,9 +266,10 @@ export const readCachedAdminState = () => {
 
   try {
     const parsed = JSON.parse(raw);
-    const state = { ...sanitizeAdminState(parsed || {}), read: true };
-    // Older versions kept "nothing" also when no relay had the lists.
-    return parsed?.read || hasAnyEntries(state) ? state : null;
+    const state = sanitizeAdminState(parsed || {});
+    // Older versions didn't say, and kept "nothing" also when no relay had the lists.
+    state.read = parsed?.read ?? hasAnyEntries(state);
+    return state.read || hasAnyEntries(state) ? state : null;
   } catch (error) {
     devLogger.warn(
       "[adminListStore] Failed to parse admin state cache:",
@@ -290,7 +291,7 @@ export const writeCachedAdminState = (state) => {
 
   try {
     const sanitized = sanitizeAdminState(state || {});
-    localStorage.setItem(ADMIN_STATE_CACHE_KEY, JSON.stringify({ ...sanitized, read: true }));
+    localStorage.setItem(ADMIN_STATE_CACHE_KEY, JSON.stringify({ ...sanitized, read: state?.read === true }));
   } catch (error) {
     devLogger.warn(
       "[adminListStore] Failed to write admin state cache:",
@@ -628,20 +629,22 @@ async function loadListEvent(identifier) {
 }
 
 /**
- * The lists out of their events. `read` says that a relay had the block list
- * itself: an empty list was read, a missing one wasn't.
+ * The lists out of their events. Each counts by itself: one that no relay had
+ * this time stays as this browser kept it. `read` says that a relay had the block
+ * list itself, now or earlier: an empty list was read, a missing one wasn't.
  */
 function stateFromEvents(events) {
-  const people = (name) => (events.get(name) ? extractNpubsFromEvent(events.get(name)) : []);
-  const videos = events.get(ADMIN_LIST_IDENTIFIERS.eventBlacklist);
+  const kept = readCachedAdminState();
+  const list = (name, key, extract) => (events.get(name) ? extract(events.get(name)) : kept?.[key] || []);
+  const names = ADMIN_LIST_IDENTIFIERS;
   return {
     ...sanitizeAdminState({
-      editors: people(ADMIN_LIST_IDENTIFIERS.editors),
-      whitelist: people(ADMIN_LIST_IDENTIFIERS.whitelist),
-      blacklist: people(ADMIN_LIST_IDENTIFIERS.blacklist),
-      eventBlacklist: videos ? extractEventIdsFromEvent(videos) : [],
+      editors: list(names.editors, "editors", extractNpubsFromEvent),
+      whitelist: list(names.whitelist, "whitelist", extractNpubsFromEvent),
+      blacklist: list(names.blacklist, "blacklist", extractNpubsFromEvent),
+      eventBlacklist: list(names.eventBlacklist, "eventBlacklist", extractEventIdsFromEvent),
     }),
-    read: Boolean(events.get(ADMIN_LIST_IDENTIFIERS.blacklist)),
+    read: Boolean(events.get(names.blacklist)) || kept?.read === true,
   };
 }
 
@@ -1057,16 +1060,11 @@ export async function loadAdminState() {
     throw error;
   }
 
-  if (!cachedState) {
-    cachedState = readCachedAdminState();
-  }
-
-  // Only what a relay really had is kept, and nothing else replaces it.
-  if (mergedState?.read) {
+  // "Nothing" isn't kept, unless a relay said so with an empty list.
+  if (mergedState.read || hasAnyEntries(mergedState)) {
     writeCachedAdminState(mergedState);
-    return mergedState;
   }
-  return cachedState || mergedState || sanitizeAdminState();
+  return mergedState;
 }
 
 /**

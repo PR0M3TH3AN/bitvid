@@ -149,7 +149,7 @@ test("handleHashChange respects explicit view regardless of login state", async 
 });
 
 /** A page that starts: its three marks are passed by hand. */
-const startingPage = ({ account = null, url = "https://example.com" } = {}) => {
+const startingPage = ({ account = null, url = "https://example.com", loading } = {}) => {
   const restore = setupDom(url);
   const mark = () => {
     let done;
@@ -164,7 +164,10 @@ const startingPage = ({ account = null, url = "https://example.com" } = {}) => {
     getApplicationReady: () => whole.promise,
     getPageReady: () => page.promise,
     getListsReady: () => lists.promise,
-    loadView: async (viewUrl) => void said.push(viewUrl.slice(6, -5)),
+    loadView: async (viewUrl) => {
+      await loading;
+      said.push(viewUrl.slice(6, -5));
+    },
     viewInitRegistry: { trending: init("trending"), "for-you": init("for-you"), kids: init("kids"), docs: init("docs") },
     devLogger: createLogger(),
     userLogger: createLogger(),
@@ -237,6 +240,25 @@ test("another list chosen while waiting: only that one gets its videos", async (
     visit.lists.pass();
     await Promise.all([first, second]);
     assert.deepEqual(visit.said, ["trending", "kids", "videos of kids"]);
+  } finally {
+    visit.restore();
+  }
+});
+
+test("the same list pressed again while its page still loads: the videos wait for the page", async () => {
+  let loaded;
+  const visit = startingPage({ loading: new Promise((resolve) => (loaded = resolve)) });
+  try {
+    visit.page.pass();
+    visit.lists.pass();
+    const first = visit.handle();
+    await visit.settle();
+    const second = visit.handle();
+    await visit.settle();
+    assert.deepEqual(visit.said, []);
+    loaded();
+    await Promise.all([first, second]);
+    assert.deepEqual(visit.said, ["trending", "videos of trending"]);
   } finally {
     visit.restore();
   }
