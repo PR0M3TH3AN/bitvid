@@ -136,6 +136,12 @@ export function createBitloginFollower({
     lockedPubkey = pubkey;
     cover.show({
       onUnlock: signInWindow.open,
+      // Escape on the unlock form takes only that away.
+      onEscape: () => {
+        if (signInWindow.isOpen()) {
+          signInWindow.close();
+        }
+      },
       onSignOut: () => {
         void enqueue(async () => {
           if (lockedPubkey !== pubkey) {

@@ -56,20 +56,37 @@ for (const [size, width, height] of [
     const title = page.locator("#uploadModal #input-title");
     await title.fill("Half a na");
 
+    // A file on its way: only the window's own progress, nothing is sent.
+    const setUpload = (status: string) =>
+      page.evaluate(async (status) => {
+        const { getApplication } = await import("/js/applicationContext.js" as string);
+        const upload = getApplication().uploadModal;
+        upload.videoUploadState = { ...upload.videoUploadState, status, progress: 0.4 };
+        upload.sourceSections.progress.classList.remove("hidden");
+        upload.updateVideoProgress(0.4, "Uploading video...");
+      }, status);
+    await setUpload("uploading");
+
     await tell(page, "locked");
     const cover = page.locator("#uploadModal .account-cover");
     await expect(cover.getByText(LOCKED)).toBeVisible();
     await expect(title).toBeHidden();
-    for (const name of ["Unlock", "Sign out", "Close"]) {
+    for (const name of ["Unlock", "Sign out", "Stop the upload"]) {
       const box = await cover.getByRole("button", { name }).boundingBox();
       expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width);
     }
     await page.screenshot({ path: testInfo.outputPath(`locked-upload-${size}.png`) });
+    await setUpload("idle");
+    await expect(cover.getByRole("button", { name: "Close" })).toBeVisible();
 
     await cover.getByRole("button", { name: "Unlock" }).click();
     await expect(page.getByText("Unlock BitLogin")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`unlock-form-${size}.png`) });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#loginModal")).toBeHidden();
+    await expect(cover).toBeVisible();
 
     await tell(page, "in");
     await expect(title).toBeVisible();
@@ -84,6 +101,30 @@ for (const [size, width, height] of [
     await page.screenshot({ path: testInfo.outputPath(`signed-out-${size}.png`) });
     await page.locator("#accountNotice").getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("#loginModal")).toBeVisible();
+  });
+}
+
+for (const [size, width, height] of [
+  ["phone", 375, 740],
+  ["computer", 1280, 800],
+] as const) {
+  test(`a lock covers the profile and Subscriptions (${size})`, async ({
+    page, gotoApp, openProfileModal,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await gotoApp("/");
+    await signIn(page);
+    await page.evaluate(() => {
+      window.location.hash = "#view=subscriptions";
+    });
+    await expect(page.locator("#viewContainer [data-account-view]")).toBeVisible();
+    await tell(page, "locked");
+    await expect(page.locator("#viewContainer > .account-cover").getByText(LOCKED)).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`locked-subscriptions-${size}.png`) });
+
+    await openProfileModal(page);
+    await expect(page.locator("#profileModal .account-cover").getByText(LOCKED)).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`locked-profile-${size}.png`) });
   });
 }
 

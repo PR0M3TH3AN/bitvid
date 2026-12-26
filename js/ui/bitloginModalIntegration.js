@@ -170,7 +170,13 @@ function createFollower(app, widget) {
       closeAccountWindows(doc);
       await done;
     },
-    cover: createAccountCover(doc),
+    cover: createAccountCover(doc, (windowId) =>
+      windowId === "uploadModal"
+        ? app.uploadModal
+        : windowId === "editVideoModal"
+        ? app.editModal
+        : null,
+    ),
     notice: createAccountNotice(doc),
     signInWindow: {
       isOpen: () => {

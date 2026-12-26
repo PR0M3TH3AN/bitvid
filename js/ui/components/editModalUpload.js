@@ -149,6 +149,13 @@ export function initEditModalUpload(modal, context) {
   // Monotonic guard so a stale upload (modal reused for another video) can't
   // overwrite fresh fields.
   modal._editUploadId = modal._editUploadId || 0;
+  const startUpload = () => {
+    modal._runningEditUpload = ++modal._editUploadId;
+    return modal._runningEditUpload;
+  };
+  const endUpload = (uploadId) => {
+    if (modal._runningEditUpload === uploadId) modal._runningEditUpload = 0;
+  };
 
   if (els.thumbBtn instanceof HTMLElement && els.thumbInput instanceof HTMLElement) {
     els.thumbBtn.addEventListener("click", () => els.thumbInput.click());
@@ -160,7 +167,7 @@ export function initEditModalUpload(modal, context) {
       const conn = await ensureUploadable(modal);
       if (!conn) return;
 
-      const uploadId = ++modal._editUploadId;
+      const uploadId = startUpload();
       setStatus(els.thumbStatus, "Uploading thumbnail…");
       try {
         const { url } = await modal.mediaUploader.uploadThumbnail(file, {
@@ -181,6 +188,8 @@ export function initEditModalUpload(modal, context) {
         userLogger.error("[editModalUpload] Thumbnail upload failed:", error);
         setStatus(els.thumbStatus, "Thumbnail upload failed.");
         modal.showError("Thumbnail upload failed.");
+      } finally {
+        endUpload(uploadId);
       }
     });
   }
@@ -195,7 +204,7 @@ export function initEditModalUpload(modal, context) {
       const conn = await ensureUploadable(modal);
       if (!conn) return;
 
-      const uploadId = ++modal._editUploadId;
+      const uploadId = startUpload();
       setStatus(els.videoStatus, "Uploading video…");
       try {
         const result = await modal.mediaUploader.uploadVideo(file, {
@@ -233,6 +242,8 @@ export function initEditModalUpload(modal, context) {
         userLogger.error("[editModalUpload] Video upload failed:", error);
         setStatus(els.videoStatus, "Video upload failed.");
         modal.showError("Video upload failed.");
+      } finally {
+        endUpload(uploadId);
       }
     });
   }

@@ -7,7 +7,12 @@
 import "./test-helpers/setup-localstorage.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setFieldUnlocked } from "../js/ui/components/editModalUpload.js";
+import { JSDOM } from "jsdom";
+import { EditModal } from "../js/ui/components/EditModal.js";
+import {
+  initEditModalUpload,
+  setFieldUnlocked,
+} from "../js/ui/components/editModalUpload.js";
 
 // Minimal input-element stand-in matching what setFieldUnlocked touches.
 function makeInput() {
@@ -46,4 +51,46 @@ test("setFieldUnlocked sets the value and marks the field edited so it persists"
 test("setFieldUnlocked is a no-op on a missing field", () => {
   assert.doesNotThrow(() => setFieldUnlocked(null, "x"));
   assert.doesNotThrow(() => setFieldUnlocked(undefined, "x"));
+});
+
+test("a file still on its way is dropped once the window is closed", async () => {
+  const { window } = new JSDOM(`<div>
+    <button id="editVideoFileBtn"></button><input type="file" id="editVideoFile">
+    <span id="editVideoUploadStatus"></span></div>`);
+  const before = globalThis.HTMLElement;
+  globalThis.HTMLElement = window.HTMLElement;
+  try {
+    let finish;
+    const url = makeInput();
+    const modal = Object.assign(Object.create(EditModal.prototype), {
+      fields: { url },
+      reset: () => {},
+      setGlobalModalState: () => {},
+      showSuccess: () => assert.fail("nobody is waiting for it"),
+      mediaUploader: {
+        resolveActiveConnection: async () => ({
+          configured: true,
+          unlocked: true,
+          credentials: {},
+        }),
+        uploadVideo: () => new Promise((resolve) => (finish = resolve)),
+      },
+    });
+    initEditModalUpload(modal, window.document);
+    const picker = window.document.getElementById("editVideoFile");
+    Object.defineProperty(picker, "files", { value: [{ name: "a.mp4" }] });
+    assert.equal(modal.isUploading(), false);
+    picker.dispatchEvent(new window.Event("change"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(modal.isUploading(), true);
+
+    modal.close();
+    assert.equal(modal.isUploading(), false);
+    finish({ url: "https://a.example/late.mp4" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(url.value, "original");
+  } finally {
+    if (before === undefined) delete globalThis.HTMLElement;
+    else globalThis.HTMLElement = before;
+  }
 });

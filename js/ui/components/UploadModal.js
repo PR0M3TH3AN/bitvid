@@ -1179,7 +1179,7 @@ export class UploadModal {
   async handleSubmit() {
       // Check upload state
       if (this.activeSource === "upload") {
-          if (this.videoUploadState.status === 'uploading' || this.thumbnailUploadState.status === 'uploading') {
+          if (this.isUploading()) {
               this.showError("Please wait for uploads to complete.");
               return;
           }
@@ -1535,9 +1535,21 @@ export class UploadModal {
     this.modalAccessibility?.activate({ triggerElement });
   }
 
-  close() {
+  /** Is a file on its way? Closing the window stops it. */
+  isUploading() {
+    return [this.videoUploadState, this.thumbnailUploadState].some(
+      (state) => state?.status === "uploading",
+    );
+  }
+
+  /** Closes the window, but keeps what was typed and uploaded in it. */
+  putAway() {
+    this.close({ keepUploads: true });
+  }
+
+  close({ keepUploads = false } = {}) {
     if (!this.root) return;
-    this.resetUploads();
+    if (!keepUploads) this.resetUploads();
     this.root.classList.add("hidden");
     this.setGlobalModalState("upload", false);
     this.isVisible = false;

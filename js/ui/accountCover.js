@@ -18,6 +18,7 @@ const ACCOUNT_WINDOWS = [
   "storageCorsModal",
 ];
 const PANEL = ".bv-modal__panel, .modal-sheet";
+const LOOK_AT_UPLOADS_MS = 500;
 const DEFAULT_PICTURE = "assets/svg/default-profile.svg";
 const BEHIND = "is-behind-cover";
 
@@ -40,8 +41,16 @@ export function closeAccountWindows(doc, { keepProfile = false } = {}) {
   }
 }
 
-export function createAccountCover(doc) {
-  const Observer = doc.defaultView?.MutationObserver;
+/**
+ * @param {Document} doc
+ * @param {(windowId: string) => { isUploading?: Function, putAway?: Function }|null} [windowOf]
+ *   the object behind a window: whether an upload runs in it, and a way to put
+ *   it away that keeps what is in it.
+ */
+export function createAccountCover(doc, windowOf = () => null) {
+  const view = doc.defaultView;
+  const Observer = view?.MutationObserver;
+  let uploadTimer = null;
   const covers = new Map();
   let handlers = null;
   let observers = [];
@@ -55,7 +64,57 @@ export function createAccountCover(doc) {
     return element;
   };
 
-  const buildCover = (host, closeWindow) => {
+  const isUploading = (id) => Boolean(windowOf(id)?.isUploading?.());
+
+  // The cover hides that something is still running, so its button says it.
+  const closeText = (id) => (isUploading(id) ? "Stop the upload" : "Close");
+
+  const updateCloseTexts = () => {
+    covers.forEach(({ windowId, closeButton }) => {
+      const text = closeButton && closeText(windowId);
+      if (closeButton && closeButton.textContent !== text) {
+        closeButton.textContent = text;
+      }
+    });
+  };
+
+  const closeWindow = (id) => {
+    const behind = windowOf(id);
+    if (behind?.putAway && !isUploading(id)) {
+      behind.putAway();
+      return;
+    }
+    doc.getElementById(id)?.querySelector(".modal-close")?.click();
+  };
+
+  const isOpen = (id) => {
+    const root = doc.getElementById(id);
+    return Boolean(root) && !root.classList.contains("hidden");
+  };
+
+  // Escape, or a press beside the window, would close it with everything in it,
+  // and nobody could see what they lose.
+  const onKeydown = (event) => {
+    if (event.key === "Escape" && ACCOUNT_WINDOWS.some(isOpen)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      handlers?.onEscape?.();
+    }
+  };
+  const onClick = (event) => {
+    const isBeside = ACCOUNT_WINDOWS.some(
+      (id) =>
+        isOpen(id) &&
+        doc.getElementById(id).contains(event.target) &&
+        !event.target.closest?.(PANEL),
+    );
+    if (isBeside) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
+
+  const buildCover = (windowId) => {
     const cover = doc.createElement("div");
     cover.className = "account-cover";
     cover.setAttribute("role", "group");
@@ -69,18 +128,22 @@ export function createAccountCover(doc) {
       button("btn", "Unlock", () => handlers?.onUnlock?.()),
       button("btn-ghost", "Sign out", () => handlers?.onSignOut?.()),
     );
-    if (closeWindow) {
-      buttons.append(button("btn-ghost", "Close", closeWindow));
+    let closeButton = null;
+    if (windowId) {
+      closeButton = button("btn-ghost", closeText(windowId), () =>
+        closeWindow(windowId),
+      );
+      buttons.append(closeButton);
     }
     cover.append(text, buttons);
-    return cover;
+    return { cover, closeButton, windowId };
   };
 
-  const coverHost = (host, closeWindow = null) => {
+  const coverHost = (host, windowId = "") => {
     let entry = covers.get(host);
     if (!entry) {
       entry = {
-        cover: buildCover(host, closeWindow),
+        ...buildCover(windowId),
         hidden: new Set(),
         focus: null,
         scrollTop: host.scrollTop,
@@ -156,14 +219,14 @@ export function createAccountCover(doc) {
       const root = doc.getElementById(id);
       const panel = root?.querySelector(PANEL);
       if (panel) {
-        coverHost(panel, () => root.querySelector(".modal-close")?.click());
+        coverHost(panel, id);
       }
     }
-    const view = doc.getElementById("viewContainer");
-    if (view && showsAccountView(doc)) {
-      coverHost(view);
-    } else if (view) {
-      uncoverHost(view);
+    const container = doc.getElementById("viewContainer");
+    if (container && showsAccountView(doc)) {
+      coverHost(container);
+    } else if (container) {
+      uncoverHost(container);
     }
   };
 
@@ -173,6 +236,11 @@ export function createAccountCover(doc) {
     show(nextHandlers) {
       handlers = nextHandlers || {};
       apply();
+      if (!uploadTimer && view) {
+        uploadTimer = view.setInterval(updateCloseTexts, LOOK_AT_UPLOADS_MS);
+        view.addEventListener("keydown", onKeydown, true);
+        view.addEventListener("click", onClick, true);
+      }
       if (typeof Observer !== "function" || observers.length) {
         return;
       }
@@ -189,6 +257,12 @@ export function createAccountCover(doc) {
 
     hide() {
       handlers = null;
+      if (uploadTimer) {
+        view.clearInterval(uploadTimer);
+        uploadTimer = null;
+        view.removeEventListener("keydown", onKeydown, true);
+        view.removeEventListener("click", onClick, true);
+      }
       observers.forEach((observer) => observer.disconnect());
       observers = [];
       Array.from(covers.keys()).forEach(uncoverHost);

@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 
+import { UploadModal } from "../../js/ui/components/UploadModal.js";
 import {
   closeAccountWindows,
   createAccountCover,
@@ -75,12 +76,85 @@ test("the buttons unlock, sign out and close the window", () => {
   const doc = makePage();
   const pressed = [];
   doc.querySelector(".modal-close").addEventListener("click", () => pressed.push("closed"));
-  createAccountCover(doc).show({
+  const cover = createAccountCover(doc);
+  cover.show({
     onUnlock: () => pressed.push("unlock"),
     onSignOut: () => pressed.push("sign out"),
   });
   doc.querySelectorAll("#uploadModal .account-cover button").forEach((b) => b.click());
   assert.deepEqual(pressed, ["unlock", "sign out", "closed"]);
+  cover.hide();
+});
+
+test("while an upload runs, the button says what it does", async () => {
+  const doc = makePage();
+  let isUploading = true;
+  const did = [];
+  doc.querySelector(".modal-close").addEventListener("click", () => did.push("stopped"));
+  const cover = createAccountCover(doc, () => ({
+    isUploading: () => isUploading,
+    putAway: () => did.push("put away"),
+  }));
+  cover.show({});
+  const last = () =>
+    Array.from(doc.querySelectorAll("#uploadModal .account-cover button")).at(-1);
+  assert.equal(last().textContent, "Stop the upload");
+  last().click();
+
+  isUploading = false;
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(last().textContent, "Close");
+  last().click();
+  assert.deepEqual(did, ["stopped", "put away"]);
+  cover.hide();
+});
+
+test("putting the upload window away keeps a finished upload, × doesn't", () => {
+  const doc = makePage();
+  const upload = Object.assign(Object.create(UploadModal.prototype), {
+    root: doc.getElementById("uploadModal"),
+    setGlobalModalState: () => {},
+    videoUploadState: { status: "uploading" },
+    thumbnailUploadState: { status: "idle" },
+    videoUploadId: 1,
+    thumbnailUploadId: 1,
+    sourceSections: {},
+  });
+  assert.equal(upload.isUploading(), true);
+  upload.videoUploadState = { status: "complete", url: "https://a.example/v.mp4" };
+  assert.equal(upload.isUploading(), false);
+  upload.putAway();
+  assert.equal(upload.root.classList.contains("hidden"), true);
+  assert.equal(upload.videoUploadState.url, "https://a.example/v.mp4");
+  upload.close();
+  assert.equal(upload.videoUploadState.url, "");
+});
+
+test("Escape and a press beside don't close what nobody can see", () => {
+  const doc = makePage();
+  const { KeyboardEvent } = doc.defaultView;
+  const did = [];
+  doc.addEventListener("keydown", () => did.push("escape"), true);
+  const upload = doc.getElementById("uploadModal");
+  upload.addEventListener("click", () => did.push("beside"));
+  const escape = () =>
+    doc.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  const cover = createAccountCover(doc);
+  cover.show({ onEscape: () => did.push("unlock form") });
+  escape();
+  upload.click();
+  assert.deepEqual(did, ["unlock form"]);
+
+  upload.classList.add("hidden");
+  escape();
+  assert.deepEqual(did, ["unlock form", "escape"], "others may close");
+  cover.hide();
+  upload.classList.remove("hidden");
+  escape();
+  upload.click();
+  assert.deepEqual(did.slice(2), ["escape", "beside"]);
 });
 
 test("signing out closes the open windows, but no hidden one and no video", () => {
