@@ -9,3 +9,4 @@
 - Switching starts the upload again, so an upload can now be stopped, at the storage too. Closing a window uses the same stop.
 - An upload that was finished before switching stays in the storage. It isn't deleted by itself, because the same file may belong to another video.
 - Two unused helpers in the upload window went; the shared uploader has had them for a while.
+- An uploaded picture is called "picture". A profile picture and a banner also get the time into their address, because one address would mean one picture, kept by browsers for a year.
