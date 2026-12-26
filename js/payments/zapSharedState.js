@@ -254,27 +254,3 @@ export function isZapAllowanceExhaustedError(error) {
   return false;
 }
 
-const ALLOWANCE_GUIDANCE_SUFFIX =
-  "Increase your wallet zap limit or reduce the platform split to continue.";
-const DEFAULT_ALLOWANCE_MESSAGE =
-  "Your wallet's zap allowance has been exhausted. " + ALLOWANCE_GUIDANCE_SUFFIX;
-
-export function buildZapAllowanceExhaustedMessage(error) {
-  const baseMessage = extractErrorMessage(error).trim();
-  if (!baseMessage) {
-    return DEFAULT_ALLOWANCE_MESSAGE;
-  }
-  const normalized = baseMessage.toLowerCase();
-  const punctuation = /[.!?]$/.test(baseMessage) ? "" : ".";
-  if (
-    normalized.includes("zap allowance") &&
-    normalized.includes("increase") &&
-    normalized.includes("platform split")
-  ) {
-    return baseMessage;
-  }
-  if (normalized.includes("zap") && normalized.includes("allowance")) {
-    return `${baseMessage}${punctuation} ${ALLOWANCE_GUIDANCE_SUFFIX}`;
-  }
-  return `${baseMessage}${punctuation} ${DEFAULT_ALLOWANCE_MESSAGE}`;
-}

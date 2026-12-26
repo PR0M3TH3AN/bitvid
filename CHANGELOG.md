@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Tips: when your wallet's limit is reached, the form says whether the creator was paid and what to do next. The question before sending a part again names the sats.
 - Tips: Send again pays only what is still open. If the wallet doesn't answer, bitvid asks it about that payment, and the next Send uses the same invoice, which can be paid only once.
 - Profiles are checked before a tip: the newest one that the creator signed counts. When only bitvid's part of a tip is missing, the page says so, and "Send" sends that part.
 - Documentation alignment and updates. (PR #2563 by PR0M3TH3AN)

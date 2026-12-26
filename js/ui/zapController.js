@@ -12,7 +12,6 @@ import {
   normalizeLightningAddressKey,
   rememberLightningMetadata,
   setCachedPlatformLightningAddress,
-  buildZapAllowanceExhaustedMessage,
   validateInvoiceAmount,
 } from "../payments/zapSharedState.js";
 import {
@@ -22,9 +21,11 @@ import {
 } from "../payments/zapSplitRules.js";
 import {
   asksFirst,
+  describeLimit,
   describeOpenParts,
   describeOpenTip,
   describePaidRest,
+  describeTipAgain,
   describeUnclearTip,
   keepTip,
   keptTip,
@@ -391,8 +392,7 @@ export default class ZapController {
         if (isUnclear) {
           warningMessage = describeUnclearTip(keptTip(key));
         } else if (isBudgetExceeded) {
-          warningMessage =
-            "Budget exceeded. Increase your wallet zap limit or reduce the platform fee, then retry the remaining shares.";
+          warningMessage = describeLimit(receipts.some((receipt) => !isFailedReceipt(receipt)));
         } else if (failureMessage) {
           warningMessage = failureMessage;
         } else {
@@ -400,7 +400,7 @@ export default class ZapController {
             "Some zap shares failed. Press Send again to retry the remaining shares.";
         }
 
-        if (shareSummary && !isUnclear) {
+        if (shareSummary && !isUnclear && !isBudgetExceeded) {
           const normalized = warningMessage.replace(/\.*$/, "");
           warningMessage = `${normalized}. Remaining share(s): ${shareSummary}.`;
         }
@@ -1213,7 +1213,7 @@ export default class ZapController {
 
   /** Asks before a new payment for a part that may have been paid already. */
   async maySendAgain(key, rest) {
-    const again = await this.videoModal?.askZapAgain?.(describeUnclearTip(rest));
+    const again = await this.videoModal?.askZapAgain?.(describeTipAgain(rest));
     if (key !== this.getTipKey()) {
       return false;
     }
@@ -1340,15 +1340,7 @@ export default class ZapController {
 
     if (failureShares.length) {
       if (allowanceExhausted) {
-        const allowanceShare = failureShares.find((share) =>
-          isZapAllowanceExhaustedError(share?.error)
-        );
-        const allowanceSource = isZapAllowanceExhaustedError(error)
-          ? error
-          : allowanceShare?.error;
-        const allowanceMessage = buildZapAllowanceExhaustedMessage(
-          allowanceSource
-        );
+        const allowanceMessage = describeLimit(false);
         this.videoModal?.setZapStatus(allowanceMessage, "error");
         this.notifyError(allowanceMessage);
       } else {
@@ -1371,7 +1363,7 @@ export default class ZapController {
     } else {
       this.resetRetryState();
       if (allowanceExhausted) {
-        const allowanceMessage = buildZapAllowanceExhaustedMessage(error);
+        const allowanceMessage = describeLimit(false);
         this.videoModal?.setZapStatus(allowanceMessage, "error");
         this.notifyError(allowanceMessage);
       } else {

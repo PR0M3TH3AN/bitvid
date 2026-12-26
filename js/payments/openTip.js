@@ -6,7 +6,7 @@
 
 import { getPubkey } from "../state/appState.js";
 import { isUnclearPayment, MAYBE_PAID_MESSAGE } from "./paymentOutcome.js";
-import { buildZapAllowanceExhaustedMessage, isZapAllowanceExhaustedError } from "./zapSharedState.js";
+import { isZapAllowanceExhaustedError } from "./zapSharedState.js";
 import { assertRetriedSharePaid } from "./zapSplitRules.js";
 
 const kept = new Map(); // account and what was tipped -> what is open, for this visit
@@ -55,12 +55,32 @@ const canUseAgain = (share) => share.kept?.expiresAt > Date.now() / 1000;
 /** True when the invoice is over: only the person can say whether a new one is right. */
 export const asksFirst = (rest) => Boolean(rest?.shares.some((share) => share.unclear && !canUseAgain(share)));
 
+const LIMIT_REACHED = "Your wallet's limit is reached.";
+
+/** The line when the wallet's limit stopped a tip. `paid`: whether the creator was paid. */
+export const describeLimit = (paid) =>
+  `${paid ? "The creator was paid." : "Nothing was sent."} ${LIMIT_REACHED} Raise it, then press Send again.`;
+
+const sats = (share) => `${share.type === "platform" ? "bitvid's" : "The creator's"} ${share.amount} sats`;
+
+/** The question before a new payment for a part that may have been paid already. */
+export function describeTipAgain(rest) {
+  const share = rest.shares.find((entry) => entry.unclear);
+  const also = rest.shares.find((entry) => entry !== share && entry.type === "platform");
+  return `${sats(share)} may have been paid already. Look in your wallet first.${
+    also ? ` "Send it again" also sends ${sats(also)}.` : ""
+  }`;
+}
+
 /** The line about what is open, for a tip of which a part may have been paid. */
 export function describeUnclearTip(rest) {
   const share = rest.shares.find((entry) => entry.unclear);
+  const reason = isZapAllowanceExhaustedError(share.error)
+    ? LIMIT_REACHED
+    : (share.error?.message || "").replace(/([^.!?])$/, "$1.");
   const message = isUnclearPayment(share.error)
     ? share.error.message
-    : `${share.error?.message || ""} ${MAYBE_PAID_MESSAGE}`.trim();
+    : `${reason} ${MAYBE_PAID_MESSAGE}`.trim();
   return rest.paid ? `The creator was paid. bitvid's part isn't clear. ${message}` : message;
 }
 
@@ -88,9 +108,8 @@ export function describePaidRest(rest) {
 /** The line under a tip that stopped half way. */
 export function describeOpenTip(rest, error) {
   if (rest.unclear) return describeUnclearTip(rest);
-  const reason = isZapAllowanceExhaustedError(error)
-    ? buildZapAllowanceExhaustedMessage(error)
-    : error?.message || "Retry failed.";
+  if (isZapAllowanceExhaustedError(error)) return describeLimit(rest.paid);
+  const reason = error?.message || "Retry failed.";
   return `${rest.paid ? "The creator was paid. " : ""}${reason} Press Send again to retry what is left.`;
 }
 

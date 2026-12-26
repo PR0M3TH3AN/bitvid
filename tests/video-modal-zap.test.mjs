@@ -731,13 +731,9 @@ await (async () => {
 
   const lastStatus = modalStub.statusMessages[modalStub.statusMessages.length - 1];
   assert.equal(lastStatus.tone, "warning", "warning tone should be emitted for receipt failure");
-  assert.ok(
-    /increase your wallet zap limit or reduce the platform fee/i.test(lastStatus.message),
-    "status message should translate budget exceeded guidance",
-  );
-  assert.ok(
-    /Remaining share\(s\): Platform 100 sats\./.test(lastStatus.message),
-    "status message should summarize remaining platform share",
+  assert.equal(
+    lastStatus.message,
+    "The creator was paid. Your wallet's limit is reached. Raise it, then press Send again.",
   );
 
   assert.equal(
@@ -919,17 +915,10 @@ await (async () => {
     "warning",
     "partial allowance exhaustion should produce a warning tone",
   );
-  assert.ok(
-    /zap allowance/i.test(lastStatus.message),
-    "status message should mention zap allowance exhaustion",
+  assert.equal(
+    lastStatus.message,
+    "The creator was paid. Your wallet's limit is reached. Raise it, then press Send again.",
   );
-  assert.ok(
-    /increase your wallet zap limit or reduce the platform split/i.test(
-      lastStatus.message,
-    ),
-    "status message should advise adjusting allowance or platform split",
-  );
-  assert.match(lastStatus.message, /^The creator was paid\. .*Press Send again to retry what is left\.$/);
   assert.deepEqual(
     app.zapController.modalZapRetryState?.shares.map((share) => [share.type, share.amount]),
     [["platform", tracker.at(-1).amount]],

@@ -943,7 +943,7 @@ export class ZapController {
     }
 
     if (this.modalZapSendBtn.dataset.retryPending === "true") {
-      this.modalZapSendBtn.textContent = "Retry";
+      this.modalZapSendBtn.textContent = "Send";
       this.modalZapSendBtn.setAttribute(
         "aria-label",
         "Retry failed zap shares"
