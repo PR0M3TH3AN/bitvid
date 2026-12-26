@@ -244,6 +244,9 @@ function createVideoModalStub() {
     setZapRetryPending(pending, { summary } = {}) {
       this.retryState = { pending, summary };
     },
+    showOpenZap(open) {
+      this.openZap = open;
+    },
     resetZapForm({ amount, comment }) {
       this.resetForms.push({ amount, comment });
       this.currentAmount = amount;
@@ -721,9 +724,9 @@ await (async () => {
     "controller should queue failing receipt for retry",
   );
   assert.equal(
-    modalStub.retryState?.pending,
-    true,
-    "modal should display retry pending state for failed share",
+    modalStub.openZap,
+    100,
+    "modal should show the sats that are still open",
   );
 
   const lastStatus = modalStub.statusMessages[modalStub.statusMessages.length - 1];
@@ -901,6 +904,7 @@ await (async () => {
   modalStub.retryState = undefined;
 
   app.zapController.handleZapError({
+    key: app.zapController.getTipKey(),
     error: walletError,
     amount: 1000,
     comment: "",
@@ -925,20 +929,11 @@ await (async () => {
     ),
     "status message should advise adjusting allowance or platform split",
   );
-  assert.equal(
-    lastStatus.message.includes("Press Send again"),
-    false,
-    "allowance exhaustion should not prompt a retry",
-  );
-  assert.equal(
-    app.zapController.modalZapRetryState,
-    null,
-    "controller should clear retry state when allowance exhausted",
-  );
-  assert.equal(
-    modalStub.retryState?.pending,
-    false,
-    "modal should not mark retry pending when allowance exhausted",
+  assert.match(lastStatus.message, /^The creator was paid\. .*Press Send again to retry what is left\.$/);
+  assert.deepEqual(
+    app.zapController.modalZapRetryState?.shares.map((share) => [share.type, share.amount]),
+    [["platform", tracker.at(-1).amount]],
+    "what is open stays open",
   );
 
   app.destroy();

@@ -164,6 +164,12 @@ A profile (kind 0) is replaced as a whole, so everything that isn't sent again i
 
 `js/payments/creatorAddress.js` reads it right before a tip: the newest profile that the creator signed counts, and none that is older than one this browser has checked before. The tip form asks when it opens, and "Send" uses that answer for a minute. Without a checked address nothing is sent. In tests, hand `ZapController` a `payments.readCreatorAddress`.
 
+### When a Payment Gets No Answer
+
+`js/payments/paymentOutcome.js` decides what is known. After a refusal from its list (`isRefusal`) nothing was paid. After anything else, silence included, the wallet is asked about that very invoice with `lookup_invoice`. If that brings no clear answer, the error carries `paymentUnclear`.
+
+Both tip forms hand what is open to `js/payments/openTip.js`. It keeps it for that account and that video or channel, for this visit, and forgets it only when nothing was paid (`mayForgetTip`). `payOpenTip` sends a part that may have been paid with the same invoice (`sendPayment(…, { again: true })`): the wallet is asked first, and a refusal because it is already paid counts as paid. When the invoice is over, a new one is made only after the person presses "Send it again" (`js/ui/openTipForm.js`).
+
 ## Common Pitfalls
 
 1.  **Direct State Mutation**:

@@ -4,6 +4,13 @@ import { nostrToolsReady } from "../nostrToolsBootstrap.js";
 import { signEventWithPrivateKey } from "../nostr/publishHelpers.js";
 import { userLogger } from "../utils/logger.js";
 import { isZapAllowanceExhaustedError } from "./zapSharedState.js";
+import {
+  findEarlierPayment,
+  findPayment,
+  isRefusal,
+  isUnanswered,
+  saysAlreadyPaid,
+} from "./paymentOutcome.js";
 import { HEX64_REGEX } from "../utils/hex.js";
 
 
@@ -17,10 +24,14 @@ const REQUEST_KIND = 23194;
 const RESPONSE_KIND = 23195;
 const DEFAULT_REQUEST_TIMEOUT_MS = 25_000;
 const INFO_REQUEST_TIMEOUT_MS = 7_500;
+const LOOKUP_REQUEST_TIMEOUT_MS = 8_000;
 
 let activeState = null;
 let pendingRequests = new Map();
 let pendingRequestsByPayloadId = new Map();
+let unansweredPayments = new Map(); // request id -> invoice
+let latePayments = new Map(); // invoice -> the answer that came after all
+let mayBeDead = false; // the connection on which a payment got no answer
 let socket = null;
 let subscriptionId = null;
 let connectionPromise = null;
@@ -1015,6 +1026,10 @@ function resetInfoRequestState() {
 
 function closeSocket({ keepState = false } = {}) {
   if (socket) {
+    // Its "close" comes later, when a new connection may stand already.
+    socket.removeEventListener?.("close", handleSocketClose);
+    socket.removeEventListener?.("error", handleSocketError);
+    socket.removeEventListener?.("message", handleSocketMessage);
     try {
       socket.close();
     } catch (error) {
@@ -1024,6 +1039,7 @@ function closeSocket({ keepState = false } = {}) {
   socket = null;
   connectionPromise = null;
   subscriptionId = null;
+  mayBeDead = false;
   resetInfoRequestState();
 
   if (!keepState) {
@@ -1145,6 +1161,10 @@ async function handleSocketMessage(messageEvent) {
     }
 
     if (!pending) {
+      const invoice = unansweredPayments.get(requestId);
+      if (invoice && response?.result && !response.error) {
+        latePayments.set(invoice, { requestId, result: response.result, response, event });
+      }
       return;
     }
 
@@ -1289,6 +1309,8 @@ function ensureActiveState(settings) {
 
   pendingRequests = new Map();
   pendingRequestsByPayloadId = new Map();
+  unansweredPayments = new Map();
+  latePayments = new Map();
   return activeState.context;
 }
 
@@ -1352,7 +1374,8 @@ function registerPendingRequest(eventId, payloadId, { resolve, reject, timeoutMs
   }
 }
 
-async function dispatchWalletRequest(context, payload, { timeoutMs } = {}) {
+async function dispatchWalletRequest(context, payload, { timeoutMs, onSent } = {}) {
+  onSent?.("");
   if (!isSocketOpen()) {
     await connectSocket(context);
   }
@@ -1364,6 +1387,7 @@ async function dispatchWalletRequest(context, payload, { timeoutMs } = {}) {
   });
 
   socket.send(JSON.stringify(["EVENT", event]));
+  onSent?.(event.id);
   return promise;
 }
 
@@ -1376,9 +1400,9 @@ const NWC_SPENDING_METHODS = new Set([
   "multi_pay_keysend",
 ]);
 
-async function sendWalletRequest(context, payload, { timeoutMs, __internalRetry = false } = {}) {
+async function sendWalletRequest(context, payload, { timeoutMs, onSent, __internalRetry = false } = {}) {
   try {
-    return await dispatchWalletRequest(context, payload, { timeoutMs });
+    return await dispatchWalletRequest(context, payload, { timeoutMs, onSent });
   } catch (error) {
     const encryption = context?.encryption || null;
     if (
@@ -1389,7 +1413,7 @@ async function sendWalletRequest(context, payload, { timeoutMs, __internalRetry 
     ) {
       rememberUnsupportedEncryption(context, encryption.scheme);
       context.encryption = null;
-      return sendWalletRequest(context, payload, { timeoutMs, __internalRetry: true });
+      return sendWalletRequest(context, payload, { timeoutMs, onSent, __internalRetry: true });
     }
     throw error;
   }
@@ -1600,12 +1624,16 @@ function buildPayInvoiceParams({ invoice, amountSats, zapRequest, lnurl }) {
   return params;
 }
 
+/** `again`: this invoice was sent before, and nobody knows whether it was paid. */
 export async function sendPayment(
   bolt11,
-  { settings, amountSats, zapRequest, lnurl, timeoutMs } = {}
+  { settings, amountSats, zapRequest, lnurl, timeoutMs, again = false } = {}
 ) {
-  const context = await ensureWallet({ settings });
   const invoice = sanitizeInvoice(bolt11);
+  if (mayBeDead && !latePayments.has(invoice)) {
+    closeSocket({ keepState: true });
+  }
+  const context = await ensureWallet({ settings });
   const params = buildPayInvoiceParams({ invoice, amountSats, zapRequest, lnurl });
   const amountInfo = resolvePaymentAmountMsats({
     invoice,
@@ -1614,6 +1642,38 @@ export async function sendPayment(
   });
   const chargeMsats = amountInfo.msats;
   const tracker = context?.budgetTracker || null;
+  const paid = (response) => {
+    if (tracker && typeof chargeMsats === "bigint" && chargeMsats > 0n) {
+      incrementBudgetSpend(tracker, chargeMsats);
+    }
+    return response;
+  };
+  const lookup = {
+    invoice,
+    again,
+    methods: context.infoEvent?.content,
+    late: () => latePayments.get(invoice) || null,
+    ask: async (question) => {
+      if (activeState?.context !== context) {
+        throw new Error("The wallet was disconnected.");
+      }
+      if (mayBeDead) {
+        closeSocket({ keepState: true });
+      }
+      return dispatchWalletRequest(
+        context,
+        { id: `req-${Date.now()}-${++requestCounter}`, method: "lookup_invoice", params: question },
+        { timeoutMs: LOOKUP_REQUEST_TIMEOUT_MS }
+      );
+    },
+  };
+
+  if (again) {
+    const earlier = await findEarlierPayment(lookup);
+    if (earlier) {
+      return paid(earlier);
+    }
+  }
 
   if (tracker) {
     const remaining = getBudgetRemainingMsats(tracker);
@@ -1640,17 +1700,31 @@ export async function sendPayment(
     params,
   };
 
+  let sent = "";
   try {
-    const response = await sendWalletRequest(context, payload, { timeoutMs });
-    if (tracker && typeof chargeMsats === "bigint" && chargeMsats > 0n) {
-      incrementBudgetSpend(tracker, chargeMsats);
-    }
-    return response;
+    return paid(
+      await sendWalletRequest(context, payload, {
+        timeoutMs,
+        onSent: (id) => {
+          sent = id;
+        },
+      })
+    );
   } catch (error) {
     if (tracker && isBudgetOrAllowanceError(error)) {
       markBudgetTrackerExhausted(tracker);
     }
-    throw error;
+    if (!sent || isRefusal(error)) {
+      throw error;
+    }
+    if (again && saysAlreadyPaid(error)) {
+      return paid({ requestId: sent, result: null, response: null, event: null });
+    }
+    if (isUnanswered(error)) {
+      unansweredPayments.set(sent, invoice);
+      mayBeDead = true;
+    }
+    return paid(await findPayment({ ...lookup, error }));
   }
 }
 

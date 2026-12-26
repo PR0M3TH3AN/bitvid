@@ -10,6 +10,7 @@ import {
   encodeLnurlBech32,
 } from "./lnurl.js";
 import { ensureWallet, sendPayment } from "./nwcClient.js";
+import { invoiceExpiry, isUnclearPayment } from "./paymentOutcome.js";
 import { getPlatformLightningAddress } from "./platformAddress.js";
 import { RELAY_URLS } from "../nostr/toolkit.js";
 import { signEventWithPrivateKey } from "../nostr/publishHelpers.js";
@@ -22,6 +23,7 @@ import {
 } from "./platformFee.js";
 import {
   PLATFORM_SHARE_HELD_MESSAGE,
+  PLATFORM_SHARE_WAITS_MESSAGE,
   PLATFORM_SHARE_NOT_SENT_MESSAGE,
   isFailedReceipt,
 } from "./zapSplitRules.js";
@@ -515,6 +517,16 @@ async function processShare({
       `[zapSplit] Failed to send ${recipientType} zap share.`,
       error
     );
+    if (isUnclearPayment(error)) {
+      // It can be paid only once, so the same one is safe to send again.
+      error.kept = {
+        invoice: invoice.invoice,
+        amountSats,
+        zapRequest,
+        lnurl: lnurlTag,
+        expiresAt: invoiceExpiry(invoice.invoice),
+      };
+    }
     return {
       recipientType,
       address,
@@ -605,7 +617,13 @@ export async function splitAndZap(
       error: new Error(message),
     });
     if (receipts.some(isFailedReceipt)) {
-      receipts.push(notSent(PLATFORM_SHARE_HELD_MESSAGE));
+      receipts.push(
+        notSent(
+          receipts.some((receipt) => isUnclearPayment(receipt.error))
+            ? PLATFORM_SHARE_WAITS_MESSAGE
+            : PLATFORM_SHARE_HELD_MESSAGE
+        )
+      );
     } else {
       try {
         receipts.push(
