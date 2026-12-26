@@ -31,6 +31,7 @@ import blossomServiceDefault, {
 } from "../../services/blossomService.js";
 import { buildTorrentMetadataEvent } from "../../nostrEventSchemas.js";
 import { FEATURE_BLOSSOM_TORRENT_METADATA } from "../../constants.js";
+import { pictureToPublish } from "../../utils/pictureToPublish.js";
 
 const INFO_HASH_PATTERN = /^[a-f0-9]{40}$/;
 
@@ -56,7 +57,9 @@ export class MediaUploader {
     blossomService,
     getSigner,
     signAndPublishEvent,
+    preparePicture = pictureToPublish,
   } = {}) {
+    this.preparePicture = preparePicture;
     this.r2Service = r2Service || null;
     this.s3Service = s3Service || null;
     this.storageService = storageService || null;
@@ -145,9 +148,11 @@ export class MediaUploader {
   }
 
   /**
-   * Upload a standalone thumbnail file. Returns { url, key }.
+   * Upload a standalone thumbnail file. Returns { url, key }. What goes out is
+   * a drawing of the chosen picture, whichever storage it goes to.
    */
-  async uploadThumbnail(file, { provider, credentials, onProgress } = {}) {
+  async uploadThumbnail(chosenFile, { provider, credentials, onProgress } = {}) {
+    const file = await this.preparePicture(chosenFile);
     const pubkey = this.getCurrentPubkey();
     const npub = this.safeEncodeNpub(pubkey);
     // Route by the credentials' own provider (see uploadVideo) to avoid wrong-service
@@ -236,14 +241,16 @@ export class MediaUploader {
    *   { url, key, storagePointer, infoHash, magnet, torrentUrl, torrentFile,
    *     hasValidInfoHash }
    * onProgress is called as ({ fraction, label }) so the caller can render its
-   * own progress UI matching the original UploadModal labels.
+   * own progress UI matching the original UploadModal labels. An aborted signal
+   * stops the upload and rejects.
    */
-  async uploadVideo(file, { provider, credentials, onProgress } = {}) {
+  async uploadVideo(file, { provider, credentials, onProgress, signal } = {}) {
     const emit = (fraction, label) => {
       if (typeof onProgress === "function") onProgress({ fraction, label });
     };
 
     const identifier = await this.resolveUploadIdentifier(file);
+    signal?.throwIfAborted();
 
     const pubkey = this.getCurrentPubkey();
     const npub = this.safeEncodeNpub(pubkey);
@@ -252,7 +259,7 @@ export class MediaUploader {
     const effectiveProvider =
       credentials?.provider || credentials?.meta?.provider || provider;
     if (isBlossomProvider(effectiveProvider)) {
-      return this.uploadVideoToBlossom(file, { credentials, onProgress });
+      return this.uploadVideoToBlossom(file, { credentials, onProgress, signal });
     }
     const service = this.serviceFor(effectiveProvider);
 
@@ -277,6 +284,7 @@ export class MediaUploader {
       secretAccessKey: settings.secretAccessKey,
       forcePathStyle: settings.forcePathStyle,
       createBucketIfMissing: true,
+      signal,
       onProgress: (fraction) => emit(fraction, null),
     });
 
@@ -287,6 +295,7 @@ export class MediaUploader {
     });
 
     const [, torrentResult] = await Promise.all([uploadPromise, torrentPromise]);
+    signal?.throwIfAborted();
 
     const storagePrefix = buildStoragePrefixFromKey({
       publicBaseUrl: baseDomain,
@@ -411,7 +420,7 @@ export class MediaUploader {
     };
   }
 
-  async uploadVideoToBlossom(file, { credentials, onProgress } = {}) {
+  async uploadVideoToBlossom(file, { credentials, onProgress, signal } = {}) {
     const emit = (fraction, label) => {
       if (typeof onProgress === "function") onProgress({ fraction, label });
     };
@@ -428,6 +437,7 @@ export class MediaUploader {
       signer,
       generateTorrent: (args) => this.generateTorrentMetadata(args),
       onProgress: (fraction) => emit(fraction, null),
+      signal,
       publishTorrentMetadata: this.resolveTorrentMetadataPublisher(),
     });
     emit(

@@ -187,6 +187,8 @@ describe("UploadModal Reset Logic", () => {
 
       // Start the async process without awaiting it yet
       const uploadPromise = modal.handleVideoSelection(event);
+      // The file is looked at first; the upload begins right after.
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
       // Verify it started
       assert.strictEqual(modal.videoUploadState.status, 'uploading');

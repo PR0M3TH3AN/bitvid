@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- An MP4 or MOV that says where it was filmed is uploaded without that, and the window says so, with "Keep it in" beside it. The file keeps its length and isn't converted. A track of positions can't be taken out yet; bitvid asks before it uploads one.
 - New views for Kids, History, Search, Subscriptions, and Docs. (PR #2129, PR #2153 by PR0M3TH3AN)
 - Comprehensive test suite for Nostr features and UI components. (PR #2153 by PR0M3TH3AN)
 - Provider-agnostic S3 multipart upload helpers to support large file uploads and bucket management. (PR #1620 by PR0M3TH3AN)
@@ -28,7 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The page follows a sign-out, a lock and an account change in BitLogin. While it is locked, what belongs to the account is covered and nothing is cleared.
 - An account signed in with an extension is no longer replaced at each page load by a BitLogin account remembered from the last visit. That one can still be chosen in the profile.
 - Every sign-out closes the account's other windows, empties the upload form and leaves Subscriptions and History.
-- A replaced file that is still uploading is dropped when the edit window is closed. It no longer ends up in the video that is edited next.
+- An uploaded picture is called "picture" in its address, not after the chosen file.
+- Closing the upload or edit window, or choosing another file, now stops a running video upload. It used to go on unseen.
+- Pictures are made ready before upload (thumbnails, profile picture, banner): drawn anew the right way up, at most 1,600 pixels on the longest side, banners 2,000. See-through pictures stay see-through, moving ones keep moving. One that can't be opened isn't uploaded, and the page says so.
+- After a failed thumbnail upload the address field can be used again, and the same file can be chosen again.
 - Reverted webseed regression fix (PR #2002 by thePR0M3TH3AN)
 
 ### Security
