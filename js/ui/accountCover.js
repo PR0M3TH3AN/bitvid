@@ -67,16 +67,14 @@ export function createAccountCover(doc, windowOf = () => null) {
   const isUploading = (id) => Boolean(windowOf(id)?.isUploading?.());
 
   // The cover hides that something is still running, so its button says it.
-  const closeText = (id) => (isUploading(id) ? "Stop the upload" : "Close");
-
-  const updateCloseTexts = () => {
-    covers.forEach(({ windowId, closeButton }) => {
-      const text = closeButton && closeText(windowId);
-      if (closeButton && closeButton.textContent !== text) {
-        closeButton.textContent = text;
-      }
-    });
+  const labelClose = ({ windowId, closeButton }) => {
+    const text = isUploading(windowId) ? "Stop the upload" : "Close";
+    if (closeButton && closeButton.textContent !== text) {
+      closeButton.textContent = text;
+      closeButton.dataset.variant = text === "Close" ? "" : "critical";
+    }
   };
+  const updateCloseTexts = () => covers.forEach(labelClose);
 
   const closeWindow = (id) => {
     const behind = windowOf(id);
@@ -130,9 +128,8 @@ export function createAccountCover(doc, windowOf = () => null) {
     );
     let closeButton = null;
     if (windowId) {
-      closeButton = button("btn-ghost", closeText(windowId), () =>
-        closeWindow(windowId),
-      );
+      closeButton = button("btn-ghost", "", () => closeWindow(windowId));
+      labelClose({ windowId, closeButton });
       buttons.append(closeButton);
     }
     cover.append(text, buttons);

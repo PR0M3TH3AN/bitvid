@@ -99,11 +99,13 @@ test("while an upload runs, the button says what it does", async () => {
   const last = () =>
     Array.from(doc.querySelectorAll("#uploadModal .account-cover button")).at(-1);
   assert.equal(last().textContent, "Stop the upload");
+  assert.equal(last().dataset.variant, "critical");
   last().click();
 
   isUploading = false;
   await new Promise((resolve) => setTimeout(resolve, 600));
   assert.equal(last().textContent, "Close");
+  assert.notEqual(last().dataset.variant, "critical");
   last().click();
   assert.deepEqual(did, ["stopped", "put away"]);
   cover.hide();
