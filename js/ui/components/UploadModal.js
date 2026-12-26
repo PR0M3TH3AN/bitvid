@@ -538,14 +538,16 @@ export class UploadModal {
   // upload; failures just leave the metadata unset.
   async captureVideoMetadata(file) {
       this.capturedMetadata = null;
+      this.capturedFrom = file;
       if (!file || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
           return;
       }
       const objectUrl = URL.createObjectURL(file);
       try {
-          this.capturedMetadata = await probeVideoMetadata(objectUrl);
+          const found = await probeVideoMetadata(objectUrl);
+          if (this.capturedFrom === file) this.capturedMetadata = found;
       } catch (error) {
-          this.capturedMetadata = null;
+          if (this.capturedFrom === file) this.capturedMetadata = null;
       } finally {
           try {
               URL.revokeObjectURL(objectUrl);
@@ -1218,6 +1220,9 @@ export class UploadModal {
           isForKids: this.toggles.kids?.checked || false,
       };
 
+      const isUpload = this.activeSource === "upload";
+      const uploaded = isUpload ? this.capturedMetadata : null;
+
       // Base Metadata
       const metadata = {
           title: this.inputs.title?.value?.trim() || "",
@@ -1239,9 +1244,10 @@ export class UploadModal {
 
           // Auto-captured at file-select (best-effort; absent ⇒ omitted). Drives
           // 34236 short selection + a future "shorts" feed (height > width).
-          width: this.capturedMetadata?.width || 0,
-          height: this.capturedMetadata?.height || 0,
-          duration: this.capturedMetadata?.duration || 0,
+          // Only of the uploaded file: an address given by hand is another film.
+          width: uploaded?.width || 0,
+          height: uploaded?.height || 0,
+          duration: uploaded?.duration || 0,
 
           // These might be empty depending on mode, filled below
           url: "",
@@ -1249,7 +1255,7 @@ export class UploadModal {
           storagePointer: "",
           ws: this.inputs.ws?.value?.trim() || "",
           xs: this.inputs.xs?.value?.trim() || "",
-          infoHash: this.torrentState.infoHash || "",
+          infoHash: (isUpload && this.torrentState.infoHash) || "",
       };
 
       // NIP-71 Advanced Data

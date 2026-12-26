@@ -254,6 +254,98 @@ describe("UploadModal Reset Logic", () => {
       assert.equal(modal.results.videoUrl.value, "https://films.example/third.mp4");
   });
 
+  it("what is published has the length and size of its own film only", async () => {
+      const films = { // width, height, seconds
+          "track.mp4": [100, 50, 11],
+          "own.mp4": [640, 360, 22],
+          "slow.mp4": [900, 900, 33],
+      };
+      const slow = [];
+      const before = { createObjectURL: URL.createObjectURL, createElement: document.createElement };
+      URL.createObjectURL = ({ name }) => name;
+      document.createElement = (tag) => {
+          if (tag !== "video") return before.createElement.call(document, tag);
+          let ready;
+          return {
+              addEventListener: (type, run) => { if (type === "loadedmetadata") ready = run; },
+              removeAttribute() {},
+              load() {},
+              set src(name) {
+                  [this.videoWidth, this.videoHeight, this.duration] = films[name];
+                  if (name === "slow.mp4") slow.push(ready);
+                  else queueMicrotask(ready);
+              },
+          };
+      };
+      try {
+          const container = document.createElement("div");
+          document.body.appendChild(container);
+          const published = [];
+          const errors = [];
+          const modal = new UploadModal({
+              storageService: mockStorageService,
+              r2Service: mockR2Service,
+              getCurrentPubkey: () => "pk1",
+              removeTrackingScripts: () => {},
+              setGlobalModalState: () => {},
+              showError: (message) => errors.push(message),
+              showSuccess: () => {},
+          });
+          await modal.load({ container });
+          modal.storageConfigured = true;
+          modal.isStorageUnlocked = true;
+          modal.publish = async (metadata) => { published.push(metadata); };
+          modal.deriveExternalWebseed = async () => null;
+          const hash = "a".repeat(40);
+          const address = (name) => `https://films.example/${name}`;
+          modal.mediaUploader.uploadVideo = async ({ name }, { signal }) => {
+              if (name === "slow.mp4") {
+                  await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+              }
+              return { url: address(name), key: name, hasValidInfoHash: true, infoHash: hash, magnet: "" };
+          };
+          const pick = (name, isCancelled = false) => {
+              modal.videoPlaceNote.choose = async (file) => (isCancelled ? null : file);
+              return modal.handleVideoSelection({ target: { files: [{ name }], value: name } });
+          };
+          const publish = async (source) => {
+              modal.inputs.title.value = "A film";
+              modal.setSourceMode(source);
+              await modal.handleSubmit();
+              const { url, width, height, duration, infoHash } = published.at(-1);
+              return [url, width, height, duration, infoHash];
+          };
+          const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+          // Cancelled, then an address by hand.
+          await pick("track.mp4", true);
+          modal.inputs.url.value = address("by-hand.mp4");
+          assert.deepEqual(await publish("external"), [address("by-hand.mp4"), 0, 0, 0, ""]);
+
+          // Finished, then another one cancelled: its own.
+          await pick("own.mp4");
+          await tick();
+          await pick("track.mp4", true);
+          assert.deepEqual(await publish("upload"), [address("own.mp4"), 640, 360, 22, hash]);
+
+          // Finished, then an address by hand after all: nothing of the finished one.
+          assert.deepEqual(await publish("external"), [address("by-hand.mp4"), 0, 0, 0, ""]);
+
+          // One whose length comes late, after the next was chosen.
+          const first = pick("slow.mp4");
+          await tick();
+          await pick("own.mp4");
+          slow[0]();
+          await first;
+          await tick();
+          assert.deepEqual(await publish("upload"), [address("own.mp4"), 640, 360, 22, hash]);
+          assert.deepEqual(errors, []);
+      } finally {
+          URL.createObjectURL = before.createObjectURL;
+          document.createElement = before.createElement;
+      }
+  });
+
   it("should call resetUploads when close is called", async () => {
       const container = document.createElement("div");
       container.id = "modalContainer3";
