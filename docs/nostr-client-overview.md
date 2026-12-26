@@ -25,8 +25,8 @@ The client maintains three primary state maps to ensure data consistency:
     *   **Invariant**: Only one entry exists per "video entity", ensuring the UI displays the most recent edit.
 
 *   **`tombstones`** (`Map<string, timestamp>`):
-    *   Tracks deletions (Kind 5).
-    *   Keys are the `activeKey` of the deleted item.
+    *   Tracks deletions ("deleted" entries and Kind 5).
+    *   Keys name the author and the video's number, its address, or one version.
     *   Values are the timestamp of the deletion.
     *   **Invariant**: Events older than the tombstone are strictly ignored, preventing "zombie" events from reappearing.
 
@@ -90,8 +90,18 @@ The `revertVideo` method publishes a new version of the video where the content 
 The `deleteAllVersions` method attempts to physically remove data from relays (NIP-09):
 1.  **Hydration**: Fetches the full history to identify every Event ID (`e` tags) and Address (`a` tags).
 2.  **Tombstone**: Publishes a "Soft Delete" event to ensure immediate hiding.
-3.  **Pruning**: Publishes a Kind 5 (Deletion) event listing *all* historical IDs. Relays respecting NIP-09 will delete the data.
-4.  **Local Guard**: Once at least one relay has taken the marker or the Kind 5 event, a local tombstone is recorded to prevent the client from re-displaying cached versions. When no relay has confirmed either, nothing is marked: the video stays in sight, its file stays in storage, and the page says so.
+3.  **Pruning**: Publishes a Kind 5 (Deletion) event listing all historical IDs and addresses, but not the "deleted" entries: they stay, so that they beat an old copy from a relay that missed the deletion. The request's time is just before theirs.
+4.  **Every relay's own answer**: `js/nostr/sendDeletion.js` returns `places`: one `{ url, state, isTaken }` for each relay. `state` is what stands there now: `gone`, `refused` (it still gives a version out) or `waiting` (no answer). `isTaken` is true once the relay has taken the deletion, and only that lets a file go. The page's words come from `js/app/deletionWords.js`. A silent relay is kept in `bitvid:deletionsWaiting:v1` (signed events only, 30 days at most) and tried again after 15 s, 1, 5 and then every 15 minutes while the page is open, when the connection is back, and at the next visit.
+
+### Reading deletions
+`js/nostr/deletions.js` and `js/nostr/tombstones.js`:
+
+*   A "deleted" entry counts without a title or an address too. A Kind 5 counts for its author's own videos. Both are checked in `js/nostr/listCheck.js`, where every relay's events pass, whatever was asked for.
+*   What is deleted is remembered by the video's number, its address or a version's ID, always with the author, and covers what was there up to that time. A later version counts again.
+*   bitvid's own videos in a list are asked about once a visit, with small questions that nothing waits for. `videos:gone` then takes them out of every open list, and closes the player.
+*   A link waits at most 1.5 s for the question and says "This video was deleted by its author."
+*   Videos from other apps aren't asked about.
+5.  **Local Guard**: Once at least one relay has taken the marker or the Kind 5 event, a local tombstone is recorded to prevent the client from re-displaying cached versions. When no relay has confirmed either, nothing is marked: the video stays in sight, its file stays in storage, and the page says so.
 
 ### What the page shows
 `js/app/listAfterChange.js` listens for `videos:deleted` and `videos:edited`. It takes a deleted card away, or shows the edited version, from the page's own copy at once. Then it draws the open lists again, and once more after a load that was still running. It doesn't wait for a relay to send the change back, but a delete that no relay has confirmed changes nothing.
@@ -116,7 +126,7 @@ The `sendDirectMessage` method automatically selects the appropriate protocol ba
 
 ## Caching Strategy (`EventsCacheStore`)
 
-To provide an "app-like" experience, the client persists its state to IndexedDB (`bitvid-events-cache-2`). `js/nostr/forgetOlderVideos.js` removes what earlier versions kept under other names.
+To provide an "app-like" experience, the client persists its state to IndexedDB (`bitvid-events-cache-3`). `js/nostr/forgetOlderVideos.js` removes what earlier versions kept under other names.
 
 *   **Fingerprinting**: To minimize I/O, the store tracks JSON fingerprints (hashes) of all persisted events.
 *   **Incremental Persistence**: Only changed events (where fingerprint differs) are written to IDB during a snapshot.

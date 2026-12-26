@@ -421,7 +421,7 @@ export function createWatchHistoryHydrationStage() {
         }
         try {
           const video = convertEventToVideo(event);
-          if (video && !video.invalid) {
+          if (video && !video.invalid && !video.deleted && !nostrClient.isOlderThanTombstone?.(video)) {
             // Match by ID
             if (event.id) {
               const targets = idMap.get(event.id);

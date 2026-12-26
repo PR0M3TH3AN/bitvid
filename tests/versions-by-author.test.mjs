@@ -209,7 +209,7 @@ test("what an earlier version kept isn't read, and goes", async () => {
     assert.equal(await client.restoreLocalData(), false);
     assert.equal(client.tombstones.size, 0);
     assert.equal(localStorage.getItem("bitvid:eventsCache:v1"), null);
-    assert.deepEqual(removed, ["bitvid-events-cache"]);
+    assert.deepEqual(removed, ["bitvid-events-cache", "bitvid-events-cache-2"]);
   } finally {
     delete globalThis.indexedDB;
   }

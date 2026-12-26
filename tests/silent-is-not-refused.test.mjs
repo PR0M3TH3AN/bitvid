@@ -142,13 +142,38 @@ test("delete: both relays say no to every part of it", async () => {
   second.close();
 });
 
+test("delete: one relay stays silent, the other one refuses after a while and never had the video", async () => {
+  const second = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await new Promise((resolve) => second.once("listening", resolve));
+  let isSlow = true;
+  second.on("connection", (socket) => socket.on("message", (data) => {
+    const [type, event] = JSON.parse(data);
+    if (type === "EVENT" && isSlow) {
+      isSlow = event.kind !== 5; // silent up to the first request
+      return;
+    }
+    socket.send(JSON.stringify(type === "EVENT" ? ["OK", event.id, false, "blocked: not here"] : ["EOSE", event]));
+  }));
+  const url = `ws://127.0.0.1:${second.address().port}`;
+  nostrClient.relays = nostrClient.writeRelays = [RELAY, url];
+  answer = () => null;
+  const video = existing();
+  const { result } = await service.handleFullDeleteVideo({ videoRootId: "one", video, pubkey: ME, confirm: false });
+  assert.deepEqual(result.places.map(({ state }) => state), ["waiting", "gone"]);
+  assert.equal(result.confirmed, false, "so its file stays");
+  assert.ok(!nostrClient.allEvents.get(video.id).deleted, "and it stays in sight");
+  nostrClient.pool.close([url]);
+  second.clients.forEach((socket) => socket.terminate());
+  second.close();
+});
+
 for (const [name, run] of Object.entries(steps)) {
   test(`${name}: the relay takes it and never answers`, async () => {
     answer = () => null;
     const said = await run();
     assert.ok(got.length, "the relay has it");
     assert.equal(said.length, 1, said.join(" | "));
-    assert.ok(said[0].startsWith(SENT), said[0]);
+    assert.ok(said[0].startsWith(name === "delete" ? "Not deleted yet. No answer so far from: " : SENT), said[0]);
     assert.doesNotMatch(said[0], /fail|error|success/i);
   });
 

@@ -157,6 +157,8 @@ bitvid will verify your credentials by attempting to list or upload a test file.
 
 ### Replacing and Deleting Files
 
+When you delete a video, each of your relays has to take the deletion. If one doesn't answer, bitvid names it and tries again by itself while the page is open, and at your next visit. A link to a deleted video says that its author deleted it.
+
 When you replace a video file or thumbnail, or delete a video, bitvid removes the old file from your R2 or S3 storage once a relay has taken the change. The file stays if another of your videos uses it, or if bitvid can't tell, for example because one of your relays doesn't answer. After a delete, bitvid says when the file is still there: because another video uses it, because your storage is locked, or because it couldn't be removed. **My Videos** in your profile lists files in your storage that no video uses, once it's unlocked, and you can remove them there. Files from the last 24 hours aren't listed, because their video may not be published yet. If one of your relays doesn't answer, bitvid says that some of the files may still be in use. Files on a Blossom server always stay, because other apps may show them too.
 
 ### Moderation & Visibility

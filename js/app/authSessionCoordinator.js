@@ -19,7 +19,7 @@ import {
   createListCacheProbe,
   waitForListCaches,
 } from "./feedListCacheGate.js";
-import { clearSignedOutPage } from "./clearSignedOutPage.js";
+import { clearAccountSentences, clearSignedOutPage } from "./clearSignedOutPage.js";
 
 /**
  * Kick a background watch-history refresh after login, once the feed-driving
@@ -224,6 +224,7 @@ export function createAuthSessionCoordinator(deps) {
       }
 
       if (detail?.identityChanged) {
+        clearAccountSentences(this);
         this.resetViewLoggingState();
 
         // Account switch: clear the PREVIOUS account's app-wide DM store + stop

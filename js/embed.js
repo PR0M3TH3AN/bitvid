@@ -13,6 +13,7 @@ import {
   isNeverShownVideo,
   wasNeverShown,
 } from "./neverShown.js";
+import { DELETED_MESSAGE, settleDeletion, wasDeleted } from "./nostr/deletions.js";
 
 // Set accent color from instance config
 try {
@@ -215,6 +216,7 @@ const resolveEventFromPointer = async (pointer) => {
           });
           if (raw) {
             video = convertEventToVideo(raw);
+            await settleDeletion(nostrClient, video, buildRelayList(relays));
           }
         } catch (error) {
           devLogger.warn("[embed] Failed to fetch nevent via relays:", error);
@@ -223,6 +225,9 @@ const resolveEventFromPointer = async (pointer) => {
 
       if (!video) {
         video = await nostrClient.getEventById(eventId);
+      }
+      if (!video && (await wasDeleted(nostrClient, eventId, decoded.data?.author, buildRelayList(relays)))) {
+        video = { id: eventId, deleted: true };
       }
       diag?.emit("event-request", {
         type: "done",
@@ -290,6 +295,7 @@ const resolveEventFromPointer = async (pointer) => {
     }
 
     const video = rawEvent ? convertEventToVideo(rawEvent) : null;
+    await settleDeletion(nostrClient, video, relayList);
     diag?.emit("event-request", {
       type: "done",
       naddr: { kind, pubkey, identifier },
@@ -405,6 +411,10 @@ const startEmbed = async () => {
     isNeverShownVideo(video)
   ) {
     setStatus(NOT_AVAILABLE_MESSAGE, "error");
+    return;
+  }
+  if (video?.deleted) {
+    setStatus(DELETED_MESSAGE, "error");
     return;
   }
   if (!video) {

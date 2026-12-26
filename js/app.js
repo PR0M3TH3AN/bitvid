@@ -59,6 +59,9 @@ import {
 } from "./feedEngine/index.js";
 import watchHistoryService from "./watchHistoryService.js";
 import { FILE_NOTES } from "./app/fileNotes.js";
+import { describeDeletion, describeLateAnswer } from "./app/deletionWords.js";
+import { DELETED_MESSAGE } from "./nostr/deletions.js";
+import { keepSendingDeletions } from "./nostr/sendDeletion.js";
 import { openListsEarly } from "./app/openListsEarly.js";
 import { removeUnusedFiles } from "./services/sharedFiles.js";
 import storageService from "./services/storageService.js";
@@ -97,8 +100,6 @@ import {
   assertAnyRelayAccepted,
   describePublishOutcome,
   readRelayPublishSummary,
-  anyRelayAcceptedInSummaries,
-  SENT_UNCONFIRMED,
 } from "./nostrPublish.js";
 import {
   getActiveSigner,
@@ -3022,6 +3023,29 @@ class Application {
       });
     }
 
+    // A relay has said that videos are deleted: they leave every open list.
+    this.nostrService?.on?.("videos:gone", ({ videos = [] } = {}) => {
+      const reverts = videos.map(({ id }) => ({ targetId: id }));
+      showVideoChange(this, { result: { reverts } }, {
+        subscriptions,
+        refreshChannelGrid: refreshActiveChannelVideoGrid,
+      }).catch((error) => devLogger.error("Failed to show a deletion:", error));
+      const isOpen = ({ id, pubkey }) => id && id === this.currentVideo?.id && pubkey !== this.pubkey;
+      if (videos.some(isOpen)) {
+        void this.hideModal();
+        this.showError(DELETED_MESSAGE);
+      }
+    });
+    this.waitingDeletions = keepSendingDeletions(
+      () => nostrClient.ensurePool(),
+      (answer) => {
+        // Only for the person whose video it was.
+        if (answer.pubkey === this.pubkey) {
+          this.showStatus(describeLateAnswer(answer), { autoHideMs: 8000, showSpinner: false });
+        }
+      },
+    );
+
     if (moderationService && typeof moderationService.on === "function") {
       moderationService.on("trusted-mutes", () => {
         if (!this.isUserLoggedIn()) {
@@ -5129,55 +5153,56 @@ class Application {
     this.deleteModal.setBusy(true, "Deleting…");
     // The delete empties the page's own copy, so keep the file's address.
     const { url, thumbnail } = targetVideo;
+    const { pubkey } = this;
     let deleteDetail = null;
+    let missing = "";
     this.showStatus("Deleting. Please wait.", { showSpinner: true });
 
     try {
       deleteDetail = await this.nostrService.handleFullDeleteVideo({
         videoRootId: rootId,
         video: targetVideo,
-        pubkey: this.pubkey,
+        pubkey,
         confirm: false,
       });
+      this.waitingDeletions?.soon();
+      if (this.pubkey !== pubkey) {
+        return; // Another person's page by now.
+      }
 
-      // #49 conservative delete semantics: only claim "deleted" when at least
-      // one relay ACKed something. An all-timeout run (tombstones + kind-5 sent
-      // but unconfirmed) must not read as a confirmed delete — the video may
-      // linger on relays until they catch up.
-      const deleteSummaries = [
-        ...(deleteDetail?.result?.reverts || []),
-        ...(deleteDetail?.result?.deletes || []),
-      ].map((entry) => entry?.summary);
-      if (anyRelayAcceptedInSummaries(deleteSummaries)) {
-        this.showSuccess("All versions deleted successfully!");
+      // Only what each place really answered (#49).
+      const places = deleteDetail?.result?.places || [];
+      if (places.length && places.every(({ state }) => state === "gone")) {
+        this.showSuccess(describeDeletion(places));
       } else {
-        this.showSuccess(
-          `${SENT_UNCONFIRMED} Your video may still be up, and its file stays in your storage. Try again in a bit.`,
-        );
+        missing = describeDeletion(places);
       }
       this.deleteModal.close();
       this.forceRefreshAllProfiles();
     } catch (err) {
       devLogger.error("Failed to delete all versions:", err);
-      this.showError("Failed to delete all versions. Please try again.");
+      if (this.pubkey === pubkey) {
+        this.showError("Failed to delete all versions. Please try again.");
+      }
       return;
     } finally {
       if (this.deleteModal) {
         this.deleteModal.setBusy(false);
       }
-      this.showStatus("");
+      this.showStatus(missing, { autoHideMs: 20000, showSpinner: false });
     }
 
     const stays = await removeUnusedFiles({
       isTaken: deleteDetail?.result?.confirmed === true,
       client: this.nostrService.nostrClient,
-      pubkey: this.pubkey,
+      pubkey,
       files: { url, thumbnail },
       deleted: deleteDetail,
     });
     const fileNote = FILE_NOTES[stays];
-    if (fileNote) {
-      this.showStatus(fileNote, { autoHideMs: 12000, showSpinner: false });
+    if (fileNote && this.pubkey === pubkey) {
+      const text = [missing, fileNote].filter(Boolean).join(" ");
+      this.showStatus(text, { autoHideMs: missing ? 20000 : 12000, showSpinner: false });
     }
   }
 

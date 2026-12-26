@@ -27,7 +27,8 @@ export function collapseUserVideos(videos, pubkey) {
   const latestByKey = new Map();
 
   for (const video of list) {
-    if (!video || typeof video !== "object" || video.invalid) {
+    // The "deleted" entry itself is no version: the versions it names are marked.
+    if (!video || typeof video !== "object" || video.invalid || video.isDeletionEntry) {
       continue;
     }
     const videoPubkey =

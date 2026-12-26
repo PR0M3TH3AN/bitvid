@@ -20,7 +20,7 @@ const { nostrClient: pageClient } = await import("../js/nostrClientFacade.js");
 const yes = { accepted: [{ url: "wss://one" }], failed: [] };
 const nothing = { accepted: [], failed: [{ url: "wss://one" }], unconfirmed: true };
 
-async function deleteAll(answer, { remove, unlocked = true } = {}) {
+async function deleteAll(answer, { remove, unlocked = true, next } = {}) {
   const said = [];
   storageService.isUnlocked = () => unlocked;
   const removed = [];
@@ -44,34 +44,38 @@ async function deleteAll(answer, { remove, unlocked = true } = {}) {
     removed.push(...videos.map(({ url }) => url));
     return { deleted: ["film.mp4"], failed: [], skipped: false, reason: "" };
   };
+  let app;
   const video = { id: "v", videoRootId: "root", url: "https://files.example/film.mp4" };
   await Application.prototype.handleDeleteModalConfirm.call(
-    {
+    (app = {
       pubkey: "a".repeat(64),
-      nostrService: { nostrClient, handleFullDeleteVideo: async () => answer() },
+      nostrService: { nostrClient, handleFullDeleteVideo: async () => {
+        app.pubkey = next || app.pubkey;
+        return answer();
+      } },
       deleteModal: { setBusy() {}, close() {} },
       showStatus: (message) => message && said.push(message),
       showSuccess: (message) => said.push(message),
       showError: (message) => said.push(message),
       forceRefreshAllProfiles() {},
-    },
+    }),
     { detail: { video } },
   );
   return { said, removed };
 }
 
 const sent = (revert, hard) => () => ({
-  result: { confirmed: true, reverts: [{ summary: revert }], deletes: [{ summary: hard }] },
+  result: { confirmed: true, places: [{ url: "wss://one", state: "gone" }], reverts: [{ summary: revert }], deletes: [{ summary: hard }] },
 });
 
 test("no relay has confirmed the delete: the file stays, and the page says so", async () => {
   const { said, removed } = await deleteAll(() => ({
-    result: { confirmed: false, reverts: [{ summary: nothing }], deletes: [{ summary: nothing }] },
+    result: { confirmed: false, places: [{ url: "wss://one", state: "waiting" }], reverts: [{ summary: nothing }], deletes: [{ summary: nothing }] },
   }));
   assert.deepEqual(removed, []);
   assert.deepEqual(said, [
     "Deleting. Please wait.",
-    "Sent, but no relay has confirmed it yet. Your video may still be up, and its file stays in your storage. Try again in a bit.",
+    "Not deleted yet. No answer so far from: one. bitvid tries again by itself while it's open.",
   ]);
 });
 
@@ -87,7 +91,15 @@ test("one relay's yes to either half takes the file away", async () => {
   for (const answer of [sent(yes, nothing), sent(nothing, yes)]) {
     const { said, removed } = await deleteAll(answer);
     assert.deepEqual(removed, ["https://files.example/film.mp4"]);
-    assert.deepEqual(said, ["Deleting. Please wait.", "All versions deleted successfully!"]);
+    assert.deepEqual(said, ["Deleting. Please wait.", "Your video is deleted."]);
+  }
+});
+
+test("another account is signed in when the answer comes: it hears nothing of it, and no file goes", async () => {
+  for (const answer of [sent(yes, yes), () => { throw new Error("no relay"); }]) {
+    const { said, removed } = await deleteAll(answer, { next: "b".repeat(64) });
+    assert.deepEqual(said, ["Deleting. Please wait."]);
+    assert.deepEqual(removed, []);
   }
 });
 

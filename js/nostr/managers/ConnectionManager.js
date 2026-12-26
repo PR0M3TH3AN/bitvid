@@ -101,10 +101,12 @@ export class ConnectionManager {
     this.relayReconnectAttempt = 0;
     this.countRequestCounter = 0;
     this.onReconnected = null;
+    this.onDeletion = null;
     this.openingRelays = new Map();
     this.lateRelays = new Set();
     this.listCheck = createListCheck({
       verifyEvent: (event) => getCachedNostrTools()?.verifyEvent(event),
+      onDeletion: (event) => this.onDeletion?.(event),
     });
   }
 

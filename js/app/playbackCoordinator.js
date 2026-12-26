@@ -20,6 +20,7 @@ import {
   isNeverShownVideo,
   wasNeverShown,
 } from "../neverShown.js";
+import { DELETED_MESSAGE, wasDeleted } from "../nostr/deletions.js";
 
 /**
  * Normalize a deep-link / caller "force this playback source" value to the
@@ -106,11 +107,13 @@ export function createPlaybackCoordinator(deps) {
           } else {
             // 2) fallback => getOldEventById
             this.getOldEventById(eventId)
-              .then((video) => {
+              .then(async (video) => {
                 if (video) {
                   this.playVideoByEventId(eventId, { relay, forcedSource });
                 } else if (wasNeverShown(eventId)) {
                   this.showError(NOT_AVAILABLE_MESSAGE);
+                } else if (await wasDeleted(nostrClient, eventId, decoded.data.author)) {
+                  this.showError(DELETED_MESSAGE);
                 } else {
                   this.showError("No matching video found for that link.");
                 }
@@ -793,7 +796,11 @@ export function createPlaybackCoordinator(deps) {
         this.showError(NOT_AVAILABLE_MESSAGE);
         return;
       }
-      if (!video) {
+      if (!video || nostrClient?.isOlderThanTombstone?.(video)) {
+        if (video || (await wasDeleted(nostrClient, eventId))) {
+          this.showError(DELETED_MESSAGE);
+          return;
+        }
         if (fallbackUrl || fallbackMagnetCandidate) {
           return this.playVideoWithoutEvent({
             url: fallbackUrl,

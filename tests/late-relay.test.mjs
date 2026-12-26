@@ -53,7 +53,8 @@ const server = createServer().on("upgrade", (request, socket, head) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const RELAY = `ws://127.0.0.1:${server.address().port}`;
 let current;
-afterEach(() => {
+afterEach(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 600)); // the question about deletions, on the same connection
   current?.service.clearVideoSubscription();
   current?.client.resetRelayReconnectState();
   current?.client.pool?.close?.([RELAY]);
@@ -120,8 +121,9 @@ for (const seconds of [5.5, 11]) {
     const visit = page();
     await start(visit);
     await until(() => visit.said.includes("film"), 20000);
+    await new Promise((resolve) => setTimeout(resolve, 600));
     assert.deepEqual(visit.said, ["waiting", "film"]);
-    assert.equal(connections, 1);
+    assert.equal(connections, 1, "the question about deletions takes the same connection");
   });
 }
 
