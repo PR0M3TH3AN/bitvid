@@ -1,5 +1,6 @@
 // js/searchView.js
 
+import { askAboutDeletions } from "./nostr/deletions.js";
 import { nostrClient } from "./nostrClientFacade.js";
 import { getApplication } from "./applicationContext.js";
 import { renderChannelVideosFromList } from "./channelProfile.js";
@@ -715,6 +716,7 @@ async function performVideoSearch(query, token, filters = {}) {
                     }
                     return vid;
                 }).filter(Boolean);
+                askAboutDeletions(nostrClient, relayVideos);
             }
         } catch (e) {
             devLogger.warn("Video search error", e);

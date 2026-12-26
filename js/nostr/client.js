@@ -49,6 +49,9 @@ import { RelayBatchFetcher } from "./relayBatchFetcher.js";
 // caused deleted legacy videos to resurrect — keep this imported, not duplicated.
 import { getActiveKey } from "./utils.js";
 import { videoKey } from "../utils/videoKey.js";
+import { isOlderThanTombstone, recordTombstones } from "./tombstones.js";
+import { askAboutDeletions, noteDeletion, settleDeletion } from "./deletions.js";
+import { sendDeletion } from "./sendDeletion.js";
 import { createPersistedPlaintextCache } from "./persistedPlaintextCache.js";
 import {
   createWatchHistoryManager,
@@ -440,6 +443,7 @@ export class NostrClient {
    */
   constructor() {
     this.connectionManager = new ConnectionManager();
+    this.connectionManager.onDeletion = (event) => noteDeletion(this, event);
     this.connectionManager.onReconnected = () => this.getSubscriptionManager().handleReconnect();
     this.signerManager = new SignerManager(this);
     this.relayBatchFetcher = new RelayBatchFetcher(this);
@@ -648,79 +652,11 @@ export class NostrClient {
    * @param {number} createdAt - The timestamp of the deletion event.
    */
   recordTombstone(activeKey, createdAt) {
-    const key = typeof activeKey === "string" ? activeKey.trim() : "";
-    if (!key) {
-      return;
-    }
-
-    let timestamp = Number(createdAt);
-    if (!Number.isFinite(timestamp)) {
-      return;
-    }
-    timestamp = Math.max(0, Math.floor(timestamp));
-    if (timestamp <= 0) {
-      return;
-    }
-
-    const previous = this.tombstones.get(key);
-    const previousTimestamp = Number.isFinite(previous)
-      ? Math.max(0, Math.floor(previous))
-      : 0;
-    if (previousTimestamp >= timestamp) {
-      return;
-    }
-
-    this.tombstones.set(key, timestamp);
-    this.dirtyTombstones.add(key);
-
-    const activeVideo = this.activeMap.get(key);
-    if (activeVideo) {
-      const activeCreated = Number.isFinite(activeVideo?.created_at)
-        ? Math.floor(activeVideo.created_at)
-        : 0;
-      if (activeCreated && activeCreated <= timestamp) {
-        activeVideo.deleted = true;
-        this.activeMap.delete(key);
-      }
-    }
-
-    for (const video of this.allEvents.values()) {
-      if (!video || typeof video !== "object") {
-        continue;
-      }
-      if (getActiveKey(video) !== key) {
-        continue;
-      }
-      const createdAtValue = Number.isFinite(video?.created_at)
-        ? Math.floor(video.created_at)
-        : 0;
-      if (createdAtValue && createdAtValue <= timestamp) {
-        video.deleted = true;
-      }
-    }
+    recordTombstones(this, [activeKey], createdAt);
   }
 
   isOlderThanTombstone(video) {
-    if (!video || typeof video !== "object") {
-      return false;
-    }
-
-    const activeKey = getActiveKey(video);
-    if (!activeKey) {
-      return false;
-    }
-
-    const tombstone = this.tombstones.get(activeKey);
-    if (!Number.isFinite(tombstone)) {
-      return false;
-    }
-
-    const normalizedTombstone = Math.max(0, Math.floor(tombstone));
-    const createdAtValue = Number.isFinite(video?.created_at)
-      ? Math.floor(video.created_at)
-      : 0;
-
-    return createdAtValue > 0 && createdAtValue <= normalizedTombstone;
+    return isOlderThanTombstone(this, video);
   }
 
   /**
@@ -3359,6 +3295,8 @@ export class NostrClient {
   async _softDeleteVersions(matchingEvents, inferredRoot, targetVideo, pubkey) {
     const revertSummaries = [];
     const revertEvents = [];
+    // Each entry is newer than every version, see _hardDeleteVersions.
+    const newest = Math.max(0, ...Array.from(matchingEvents.values(), (vid) => vid.created_at || 0));
 
     await Promise.all(
       Array.from(matchingEvents.values()).map(async (vid) => {
@@ -3390,9 +3328,9 @@ export class NostrClient {
           {
             id: vid.id,
             pubkey: vid.pubkey,
-            // Preserve the original timestamp so the tombstone is published with
-            // a strictly-newer created_at and actually replaces the live version.
-            created_at: vid.created_at,
+            // The tombstone is published with a strictly-newer created_at and
+            // actually replaces the live version.
+            created_at: newest,
             content: JSON.stringify(contentPayload),
             tags: Array.isArray(vid.tags) ? vid.tags : [],
           },
@@ -3429,7 +3367,7 @@ export class NostrClient {
    * Collects all event IDs (`e` tags) and addresses (`a` tags) and publishes a deletion request.
    *
    * @param {Map} matchingEvents - The original events to delete.
-   * @param {object[]} revertEvents - The soft-delete events created in the previous step (also deleted).
+   * @param {object[]} revertEvents - The soft-delete events created in the previous step (these stay).
    * @param {object} targetVideo - The main video object.
    * @param {string} inferredRoot - The root ID.
    * @param {string} pubkey - The active user's pubkey.
@@ -3468,8 +3406,11 @@ export class NostrClient {
       }
     };
 
+    // Not the "deleted" entries themselves: they stay, so that they beat an old
+    // copy from a relay that has missed this. A request covers an address up to
+    // its own time, so its time is just before theirs.
     matchingEvents.forEach((event) => collectIdentifiersFromEvent(event));
-    revertEvents.forEach((event) => collectIdentifiersFromEvent(event));
+    const createdAt = Math.min(Math.floor(Date.now() / 1000), ...revertEvents.map((event) => event.created_at - 1));
     if (targetVideo) {
       collectIdentifiersFromEvent(targetVideo);
     }
@@ -3525,7 +3466,7 @@ export class NostrClient {
 
         const deleteEvent = buildDeletionEvent({
           pubkey,
-          created_at: Math.floor(Date.now() / 1000),
+          created_at: createdAt,
           eventIds,
           addresses,
           reason: inferredRoot
@@ -3537,8 +3478,7 @@ export class NostrClient {
         const publishResults = await publishEventToRelays(
           this.pool,
           this.getDeletePublishRelays(),
-          signedDelete,
-          { waitForAll: true }
+          signedDelete
         );
         const publishSummary = summarizePublishResults(publishResults);
 
@@ -3598,7 +3538,7 @@ export class NostrClient {
    *    with `content: { deleted: true }`. This ensures that even if NIP-09 fails, clients resolving "latest"
    *    will see a tombstone.
    * 3. **Hard Delete (NIP-09)**: We construct a Kind 5 event referencing:
-   *    - Every single Event ID (`e` tag) in the history.
+   *    - Every single Event ID (`e` tag) in the history, but not the "deleted" entries from step 2.
    *    - Every NIP-33 address (`a` tag) found.
    *    - The video root ID.
    *    Relays that respect Kind 5 will physically delete these rows.
@@ -3650,17 +3590,17 @@ export class NostrClient {
     );
 
     // Gone here only once a relay has taken it. Until then everybody sees it.
-    const markIfTaken = (sent) => {
-      const confirmed = anyRelayAcceptedInSummaries(sent.map(({ summary }) => summary));
-      if (confirmed) {
+    const markIfTaken = (isTaken) => {
+      if (isTaken) {
         markVersionsDeleted(this, matchingEvents.values(), {
           reverts: revertSummaries,
           root: inferredRoot || targetVideo?.videoRootId || targetVideo?.id,
         });
       }
-      return confirmed;
+      return isTaken;
     };
-    const markersTaken = markIfTaken(revertSummaries);
+    const hasAny = (sent) => anyRelayAcceptedInSummaries(sent.map(({ summary }) => summary));
+    const markersTaken = markIfTaken(hasAny(revertSummaries));
 
     const deleteSummaries = await this._hardDeleteVersions(
       matchingEvents,
@@ -3670,13 +3610,19 @@ export class NostrClient {
       pubkey
     );
 
+    // Until here one relay was enough. Now each one is asked for its own answer.
+    const places = await sendDeletion({
+      pool: this.pool,
+      relays: this.getDeletePublishRelays(),
+      events: [...revertEvents, ...deleteSummaries.map(({ event }) => event)],
+      ids: Array.from(matchingEvents.keys()),
+    });
+    // Taken by a relay, or no relay has it any more.
+    const isTaken = markersTaken || hasAny(deleteSummaries) || places.some((place) => place.isTaken);
+    markIfTaken(!markersTaken && (isTaken || places.every(({ state }) => state === "gone")));
     this.saveLocalData("delete-events", { immediate: true });
 
-    return {
-      reverts: revertSummaries,
-      deletes: deleteSummaries,
-      confirmed: markersTaken || markIfTaken(deleteSummaries),
-    };
+    return { reverts: revertSummaries, deletes: deleteSummaries, places, confirmed: isTaken };
   }
 
   /**
@@ -3834,6 +3780,7 @@ export class NostrClient {
       onEose: async () => {
         await buffer.handleEose();
         options.onEose?.();
+        askAboutDeletions(this, this.getActiveVideos());
       },
     });
 
@@ -4138,6 +4085,7 @@ export class NostrClient {
     }
     this.allEvents.set(eventId, video);
     this.dirtyEventIds.add(eventId);
+    await settleDeletion(this, video);
 
     if (includeRaw) {
       return { video, rawEvent };
@@ -4221,7 +4169,7 @@ export class NostrClient {
     const seen = new Set();
 
     for (const candidate of this.allEvents.values()) {
-      if (!candidate || typeof candidate !== "object") continue;
+      if (!candidate || typeof candidate !== "object" || candidate.isDeletionEntry) continue;
 
       if (targetPubkey) {
         const candidatePubkey = typeof candidate.pubkey === "string"

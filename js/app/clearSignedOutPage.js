@@ -1,6 +1,12 @@
 import { closeAccountWindows, showsAccountView } from "../ui/accountCover.js";
 import { devLogger } from "../utils/logger.js";
 
+/** What the page has just said was about the account that is gone. */
+export function clearAccountSentences(app) {
+  app.showStatus?.("");
+  app.showSuccess?.("");
+}
+
 /**
  * Takes away what only the signed-in person may see or press: the buttons that
  * need an account, their open windows with what was typed there, their own lists
@@ -12,6 +18,7 @@ import { devLogger } from "../utils/logger.js";
  */
 export function clearSignedOutPage(app) {
   app.applyLoggedOutUiState();
+  clearAccountSentences(app);
 
   const doc = typeof document === "undefined" ? null : document;
   const hadAccountView = showsAccountView(doc);

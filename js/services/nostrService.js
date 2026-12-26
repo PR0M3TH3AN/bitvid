@@ -21,6 +21,7 @@ import {
 import { writeMessages } from "../storage/dmDb.js";
 import { DmNotificationManager } from "./dmNotificationManager.js";
 import { listPages } from "../nostr/listPages.js";
+import { askAboutDeletions } from "../nostr/deletions.js";
 import { getDmDecryptWorkerQueueSize } from "../nostr/dmDecryptWorkerClient.js";
 import {
   getVideosMap as getStoredVideosMap,
@@ -604,6 +605,9 @@ function hydrateMessagesFromSnapshot(snapshot, actorPubkey = "") {
 export class NostrService {
   constructor({ logger } = {}) {
     this.nostrClient = nostrClient;
+    if (nostrClient) {
+      nostrClient.onVideosGone = (videos) => this.emit("videos:gone", { videos });
+    }
     this.accessControl = accessControl;
     this.logger = normalizeLogger(logger);
     this.emitter = new SimpleEventEmitter((message, error) => {
@@ -1468,6 +1472,7 @@ export class NostrService {
     setStoredVideosMap(map);
     this.markAuthorIndexDirty();
     this.emit("videos:cache", { size: map.size });
+    askAboutDeletions(this.nostrClient, videos);
   }
 
   /**

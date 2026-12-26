@@ -22,6 +22,7 @@ import {
   getStoragePointerFromTags,
   resolveInfoJsonUrl,
 } from "../utils/storagePointer.js";
+import { isDeletedEntry } from "./deletions.js";
 import { getCachedNostrTools } from "./toolkit.js";
 import {
   validateEventAgainstSchema,
@@ -1567,6 +1568,31 @@ export function convertEventToVideo(event = {}) {
     }
   }
 
+  // A deletion counts also without a title or an address: it has nothing to play.
+  if (isDeletedEntry(event)) {
+    return {
+      id: event.id,
+      kind: event.kind,
+      pubkey: event.pubkey,
+      created_at: event.created_at,
+      tags,
+      videoRootId: safeTrim(parsedContent.videoRootId),
+      title: safeTrim(parsedContent.title),
+      isPrivate: parsedContent.isPrivate === true,
+      url: "",
+      magnet: "",
+      thumbnail: "",
+      description: "",
+      deleted: true,
+      isDeletionEntry: true,
+    };
+  }
+
+  // Another kind of event can't delete a video.
+  if (parsedContent.deleted === true) {
+    return { id: event.id, invalid: true, reason: "not a video" };
+  }
+
   const directUrl = safeTrim(parsedContent.url);
   const directMagnetRaw = safeTrim(parsedContent.magnet);
 
@@ -1604,7 +1630,6 @@ export function convertEventToVideo(event = {}) {
   const description = safeTrim(parsedContent.description);
   const rawMode = safeTrim(parsedContent.mode);
   const mode = rawMode || "live";
-  const deleted = parsedContent.deleted === true;
   const isPrivate = parsedContent.isPrivate === true;
   const isNsfw = parsedContent.isNsfw === true;
   const isForKids = parsedContent.isForKids === true && !isNsfw;
@@ -1724,7 +1749,7 @@ export function convertEventToVideo(event = {}) {
     thumbnail,
     description,
     mode,
-    deleted,
+    deleted: false,
     hashtags,
     width,
     height,
