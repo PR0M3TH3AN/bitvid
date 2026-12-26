@@ -1,5 +1,6 @@
 import { test, expect } from "./helpers/instrumentedTest";
 import { finalizeEvent, getPublicKey } from "nostr-tools";
+import { CLIP } from "./helpers/clip";
 
 // The line appears only at bitvid's own addresses, so the local build is served
 // under one of them here. Every other request, relays included, stays inside
@@ -32,11 +33,6 @@ const videoEvent = finalizeEvent(
   TEST_SK,
 );
 const AUTHOR = getPublicKey(TEST_SK);
-// Two grey seconds: a card is shown only once its video answered.
-const CLIP = Buffer.from(
-  "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAKxEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggEeTbuMU6uEHFO7a1OsggKb7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjAuMTYuMTAwV0GNTGF2ZjYwLjE2LjEwMESJiECfQAAAAAAAFlSua8GuAQAAAAAAADjXgQFzxYhWWL+YIbAfEJyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAvrwgDgibCBILqBEpqBAhJUw2f8c3OgY8CAZ8iaRaOHRU5DT0RFUkSHjUxhdmY2MC4xNi4xMDBzc9ZjwItjxYhWWL+YIbAfEGfIoUWjh0VOQ09ERVJEh5RMYXZjNjAuMzEuMTAyIGxpYnZweGfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDIuMDAwMDAwMDAwAB9DtnVA9ueBAKOigQAAgDACAJ0BKiAAEgAARwiFhYiFhIgCAgAHkSjZYP5oAKOVgQDIALEBAAEQEAAYABhYL/QACHAAo5WBAZAAsQEAARAQABgAGFgv9AAIcACjlYECWACxAQABEBAAGAAYWC/0AAhwAKOVgQMgALEBAAEQEAAYABhYL/QACHAAo5WBA+gAsQEAARAQABgAGFgv9AAIcACjlYEEsACxAQABEBAAGAAYWC/0AAhwAKOVgQV4ALEBAAEQEBRgAGFgv9AAIcAAo5WBBkAAsQEAARAQABgAGFgv9AAIcACjlYEHCACxAQABEBAAGAAYWC/0AAhwABxTu2uRu4+zgQC3iveBAfGCAZ/wgQM=",
-  "base64",
-);
 
 function wantsVideo(filter: any) {
   return (

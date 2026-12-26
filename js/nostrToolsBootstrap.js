@@ -1,10 +1,8 @@
 import { devLogger, userLogger } from "./utils/logger.js";
-const REMOTE_IMPORT_TIMEOUT = 4500;
 const LOCAL_IMPORT_TIMEOUT = 2500;
 const NODE_IMPORT_TIMEOUT = 1500;
-const SCRIPT_FALLBACK_TIMEOUT = 6000;
-const CDN_BUNDLE_URL =
-  "https://cdn.jsdelivr.net/npm/nostr-tools@2.17.0/lib/nostr.bundle.min.js";
+// There is nothing to fall back to, so a slow connection gets its time.
+const BUNDLE_TIMEOUT = 30000;
 const LOCAL_BUNDLE_RELATIVE_URL = "../vendor/nostr-tools.bundle.min.js";
 
 const moduleUrl =
@@ -253,7 +251,7 @@ const loadScriptBundle = (scope, url, label) => {
 
         target.appendChild(script);
       }),
-    SCRIPT_FALLBACK_TIMEOUT,
+    BUNDLE_TIMEOUT,
     label
   );
 };
@@ -311,8 +309,7 @@ export function bootstrapNostrTools() {
 
   bootstrapPromise = (async () => {
     // Test Environment / Fallback Guard
-    // If we are clearly in a test runner that doesn't support remote fetching,
-    // we return a mock immediately to avoid timeouts.
+    // Without a page to load the bundle into, a test runner gets a mock.
     const isTestEnv =
       (typeof process !== "undefined" && process.env?.NODE_ENV === "test") ||
       (scope && scope.__TEST_MODE__);
@@ -356,35 +353,6 @@ export function bootstrapNostrTools() {
         ]
       : [];
 
-    const remoteImports = [
-      withTimeout(
-        () => import("https://cdn.jsdelivr.net/npm/nostr-tools@2.17.0/+esm"),
-        REMOTE_IMPORT_TIMEOUT,
-        "jsdelivr-main"
-      ),
-      withTimeout(
-        () => import("https://esm.sh/nostr-tools@2.17.0"),
-        REMOTE_IMPORT_TIMEOUT,
-        "esm-main"
-      ),
-      withTimeout(
-        () =>
-          import(
-            "https://esm.sh/nostr-tools@2.17.0?target=es2022&exports=nip04"
-          ),
-        REMOTE_IMPORT_TIMEOUT,
-        "esm-nip04"
-      ),
-      withTimeout(
-        () =>
-          import(
-            "https://esm.sh/nostr-tools@2.17.0/nip44?target=es2022"
-          ),
-        REMOTE_IMPORT_TIMEOUT,
-        "esm-nip44"
-      ),
-    ];
-
     const localEntrypoints = discoverLocalEntrypoints(scope);
     const localImports = localEntrypoints.map((entry, index) =>
       withTimeout(
@@ -396,7 +364,6 @@ export function bootstrapNostrTools() {
 
     const dynamicResults = await Promise.allSettled([
       ...nodeImports,
-      ...remoteImports,
       ...localImports,
     ]);
 
@@ -418,17 +385,6 @@ export function bootstrapNostrTools() {
       });
       if (!result.ok) {
         return;
-      }
-      if (result.label === "esm-nip04" && hasWorkingNip04(result.value?.nip04)) {
-        resolvedNip04 = result.value.nip04;
-        return;
-      }
-      if (!resolvedNip44 && result.label === "esm-nip44") {
-        const nip44Candidate = selectNip44Candidate(result.value);
-        if (nip44Candidate) {
-          resolvedNip44 = nip44Candidate;
-          return;
-        }
       }
       const extracted = extractToolsFromModule(result.value);
       if (extracted && Object.keys(extracted).length > 0) {
@@ -471,64 +427,28 @@ export function bootstrapNostrTools() {
 
     const needsAdditionalCrypto = !resolvedNip04 || !resolvedNip44;
 
-    const allDynamicTimedOut =
-      attempts.length > 0 &&
-      attempts.every(
-        (attempt) =>
-          attempt &&
-          attempt.target &&
-          attempt.target.startsWith("esm")
-            ? attempt.timedOut
-            : true
-      );
+    const alreadyLoaded =
+      typeof scope.NostrTools?.SimplePool === "function" &&
+      hasWorkingNip04(scope.NostrTools.nip04) &&
+      hasWorkingNip44(scope.NostrTools.nip44);
 
-    const shouldAttemptScriptFallback =
-      !!scope.document &&
-      (resolvedModules.length === 0 || allDynamicTimedOut || needsAdditionalCrypto);
-
-    if (shouldAttemptScriptFallback) {
-      const scriptSources = [
-        LOCAL_BUNDLE_URL
-          ? { url: LOCAL_BUNDLE_URL, label: "local-bundle" }
-          : null,
-        { url: CDN_BUNDLE_URL, label: "cdn-bundle" },
-      ].filter(Boolean);
-
-      for (const source of scriptSources) {
-        const scriptLoadResult = await loadScriptBundle(
-          scope,
-          source.url,
-          source.label
-        );
-
-        attempts.push({
-          target: scriptLoadResult.label,
-          ok: scriptLoadResult.ok,
-          timedOut: !!scriptLoadResult.timedOut,
-          duration: scriptLoadResult.duration,
-          error: scriptLoadResult.ok
-            ? null
-            : toSerializableError(scriptLoadResult.error),
-        });
-
-        if (!scriptLoadResult.ok) {
-          continue;
+    // The page's own copy. No other server is asked.
+    if (scope.document && needsAdditionalCrypto && !alreadyLoaded) {
+      const loaded = await loadScriptBundle(scope, LOCAL_BUNDLE_URL, "local-bundle");
+      attempts.push({
+        target: loaded.label,
+        ok: loaded.ok,
+        timedOut: !!loaded.timedOut,
+        duration: loaded.duration,
+        error: loaded.ok ? null : toSerializableError(loaded.error),
+      });
+      const extracted = loaded.ok ? extractToolsFromModule(loaded.value) : null;
+      if (extracted && Object.keys(extracted).length > 0) {
+        resolvedModules.push({ source: loaded.label, tools: extracted });
+        if (!resolvedNip04 && hasWorkingNip04(extracted.nip04)) {
+          resolvedNip04 = extracted.nip04;
         }
-
-        const extracted = extractToolsFromModule(scriptLoadResult.value);
-        if (extracted && Object.keys(extracted).length > 0) {
-          resolvedModules.push({ source: source.label, tools: extracted });
-          if (!resolvedNip04 && hasWorkingNip04(extracted?.nip04)) {
-            resolvedNip04 = extracted.nip04;
-          }
-          if (!resolvedNip44) {
-            const nip44Candidate = selectNip44Candidate(extracted);
-            if (nip44Candidate) {
-              resolvedNip44 = nip44Candidate;
-            }
-          }
-          break;
-        }
+        resolvedNip44 ||= selectNip44Candidate(extracted);
       }
     }
 

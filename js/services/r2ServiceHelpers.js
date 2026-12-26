@@ -123,6 +123,7 @@ export async function verifyPublicAccess(ctx, { settings, npub }) {
 
   try {
     // 1. Initialize S3
+    await ensureS3SdkLoaded();
     const s3 = ctx.makeR2Client({
       accountId,
       accessKeyId,

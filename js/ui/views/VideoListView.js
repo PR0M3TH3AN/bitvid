@@ -8,7 +8,9 @@ import { createZapTotalBinder } from "./videoCardZapTotals.js";
 import { normalizeDesignSystemContext } from "../../designSystem.js";
 import { userLogger } from "../../utils/logger.js";
 
-const EMPTY_VIDEO_LIST_SIGNATURE = "__EMPTY__";
+const NO_VIDEOS = "No public videos available yet. Be the first to upload one!";
+const NO_RELAY =
+  "bitvid can't connect right now, so it has no videos to show. Check your internet connection, then reload the page.";
 
 export class VideoListView {
   constructor(options = {}) {
@@ -267,6 +269,7 @@ export class VideoListView {
     if (typeof markup === "string") {
       this.teardownHealthBadgeObservers();
       this.container.innerHTML = markup;
+      this.lastRenderedVideoSignature = null;
     }
   }
 
@@ -384,14 +387,15 @@ export class VideoListView {
     if (!displayVideos.length) {
       this.renderedVideoIds.clear();
       this.videoCardInstances = [];
-      if (this.lastRenderedVideoSignature === EMPTY_VIDEO_LIST_SIGNATURE) {
+      const words = normalizedMetadata?.noRelayConnected ? NO_RELAY : NO_VIDEOS;
+      if (this.lastRenderedVideoSignature === words) {
         return displayVideos;
       }
-      this.lastRenderedVideoSignature = EMPTY_VIDEO_LIST_SIGNATURE;
+      this.lastRenderedVideoSignature = words;
       this.teardownHealthBadgeObservers();
       this.container.innerHTML = `
         <p class="flex justify-center items-center h-full w-full text-center text-subtle">
-          No public videos available yet. Be the first to upload one!
+          ${words}
         </p>`;
       return displayVideos;
     }

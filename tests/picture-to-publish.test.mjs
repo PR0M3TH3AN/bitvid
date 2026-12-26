@@ -2,6 +2,7 @@
 // place that uploads one. How a picture is drawn needs a browser:
 // tests/e2e/pictures-ready-before-upload.spec.ts.
 
+import "./test-helpers/no-network-imports.mjs";
 import "./test-helpers/setup-localstorage.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";

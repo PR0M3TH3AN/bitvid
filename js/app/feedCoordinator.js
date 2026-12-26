@@ -19,6 +19,12 @@ import {
   buildMostZappedFeedRuntime,
 } from "../feedEngine/mostZappedFeed.js";
 
+/** True only when the library says so; before the first connection there's no answer. */
+const noRelayConnected = (pool) => {
+  const states = pool?.listConnectionStatus?.();
+  return states ? ![...states.values()].some(Boolean) : false;
+};
+
 /**
  * @param {object} deps - Injected dependencies.
  * @returns {object} Methods to be bound to the Application instance.
@@ -1158,6 +1164,11 @@ export function createFeedCoordinator(deps) {
             initialRefreshPromise = promise;
           }
         },
+        onAnswered: () => {
+          if (isCurrentLoad() && this.latestListIsEmpty) {
+            void refreshMethod({ reason: "answered", fallbackVideos: [] });
+          }
+        },
       });
 
       if (!isCurrentLoad()) return;
@@ -1927,6 +1938,16 @@ export function createFeedCoordinator(deps) {
         if (payload.metadata && typeof payload.metadata === "object") {
           metadata = { ...payload.metadata };
         }
+      }
+
+      // A list with a sentence of its own, such as an empty playlist, isn't waiting.
+      this.latestListIsEmpty = !videos.length && !metadata?.emptyStateMessage;
+      if (this.latestListIsEmpty && this.nostrService?.isWaitingForRelays?.()) {
+        this.videoListView.showLoading("Fetching videos\u2026");
+        return;
+      }
+      if (!videos.length && noRelayConnected(nostrClient?.pool)) {
+        metadata = { ...metadata, noRelayConnected: true };
       }
 
       this.latestFeedMetadata = metadata;

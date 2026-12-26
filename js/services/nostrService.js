@@ -202,6 +202,8 @@ function resolveDirectMessageSortValue(message) {
   );
 }
 
+// How long an empty list shows the waiting picture before it says that nothing connects.
+const RELAY_PATIENCE_MS = 15000;
 const SNAPSHOT_PREVIEW_LIMIT = 160;
 
 function sanitizeSnapshotPreview(value) {
@@ -1431,6 +1433,11 @@ export class NostrService {
     this.emit("subscription:changed", { subscription: subscription || null });
   }
 
+  /** While relays are still connecting or answering, an empty list means nothing. */
+  isWaitingForRelays() {
+    return Boolean(this.videoFeedNotification && !this.videoFeedNotification.answered);
+  }
+
   clearVideoSubscription() {
     this.videoFeedNotification = null;
     const current = getStoredVideoSubscription();
@@ -1722,6 +1729,7 @@ export class NostrService {
     blacklistedEventIds,
     isAuthorBlocked,
     onVideos,
+    onAnswered,
   } = {}) {
     this.ensureInitialLoadDeferred();
 
@@ -1745,6 +1753,7 @@ export class NostrService {
       const notification =
         (getStoredVideoSubscription() && this.videoFeedNotification) || {};
       notification.onVideos = onVideos;
+      notification.onAnswered = onAnswered;
       this.videoFeedNotification = notification;
 
       const applyAndNotify = (videos, reason) => {
@@ -1818,11 +1827,27 @@ export class NostrService {
       }
 
       if (!getStoredVideoSubscription()) {
+        const answered = () => {
+          clearTimeout(patience);
+          if (this.videoFeedNotification === notification) {
+            notification.answered = true;
+            notification.onAnswered?.();
+          }
+        };
+        // Some networks take a connection and never open it.
+        const patience = setTimeout(answered, RELAY_PATIENCE_MS);
+        patience.unref?.();
         const subscriptionOptions = {
           // Start from the freshest cached timestamp to avoid replaying the full history;
           // use loadOlderVideos when the user scrolls for backfill.
           since: this.nostrClient.getLatestCachedCreatedAt() || undefined,
           limit: this.nostrClient.clampVideoRequestLimit(200),
+          // Every relay has answered or given up; one that is still opening hasn't.
+          onEose: () => {
+            if (!this.nostrClient.connectionManager?.isStillOpening()) {
+              answered();
+            }
+          },
         };
         const subscription = this.nostrClient.subscribeVideos(
           (updatedVideos) => {
