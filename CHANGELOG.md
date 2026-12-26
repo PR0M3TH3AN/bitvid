@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An account signed in with an extension is no longer replaced at each page load by a BitLogin account remembered from the last visit. That one can still be chosen in the profile.
 - Every sign-out closes the account's other windows, empties the upload form and leaves Subscriptions and History.
 - A video published by its address no longer gets the length, size or fingerprint of a file that was chosen before it.
+- Editing your profile keeps everything you didn't change.
 - An uploaded picture is called "picture" in its address, not after the chosen file.
 - Closing the upload or edit window, or choosing another file, now stops a running video upload. It used to go on unseen.
 - Pictures are made ready before upload (thumbnails, profile picture, banner): drawn anew the right way up, at most 1,600 pixels on the longest side, banners 2,000. See-through pictures stay see-through, moving ones keep moving. One that can't be opened isn't uploaded, and the page says so.

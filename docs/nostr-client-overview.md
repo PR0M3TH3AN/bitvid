@@ -134,6 +134,14 @@ Maintaining these invariants is critical for the stability of the application:
 3.  **History Integrity**: All versions in a history chain must share the same `videoRootId` (V3) or `d` tag (V2).
     *   *Violation*: The history log will be fragmented or incomplete.
 
+## Saving a Profile
+
+A profile (kind 0) is replaced as a whole, so everything that isn't sent again is gone. `js/ownProfile.js` is the only place that writes one:
+
+*   `readOwnProfile` asks every relay and takes the newest event that its owner signed. The browser's profile cache holds only what bitvid shows, so it never fills the form.
+*   `withChanges` writes the changed fields anew and keeps every other field exactly as it was. Tags stay too.
+*   It is read once more right before signing. Where the same field changed elsewhere, the form says so and nothing is saved.
+
 ## Common Pitfalls
 
 1.  **Direct State Mutation**:

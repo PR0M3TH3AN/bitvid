@@ -1,4 +1,5 @@
-import { buildProfileMetadataEvent } from "../../nostrEventSchemas.js";
+import { changedElsewhere, fieldsOf, readOwnProfile, saveOwnProfile } from "../../ownProfile.js";
+import { askAboutFirstProfile } from "../firstListQuestion.js";
 import { buildPublicUrl, buildR2Key } from "../../r2.js";
 import { devLogger } from "../../utils/logger.js";
 import {
@@ -7,6 +8,24 @@ import {
   pictureErrorText,
   pictureToPublish,
 } from "../../utils/pictureToPublish.js";
+
+const NOT_LOADED =
+  "bitvid couldn't load your profile. Nothing was changed. Try again.";
+const INPUTS = {
+  name: ["editNameInput", "Username"],
+  display_name: ["editDisplayNameInput", "Display Name"],
+  about: ["editAboutInput", "About"],
+  website: ["editWebsiteInput", "Website"],
+  nip05: ["editNip05Input", "NIP-05 Verification"],
+  lud16: ["editLud16Input", "Lightning Address"],
+  picture: ["editPictureInput", "Profile Picture URL"],
+  banner: ["editBannerInput", "Banner Image URL"],
+};
+
+/** Is there more here than what stands in for a profile that wasn't found? */
+const isKept = (profile) =>
+  Boolean(profile && (profile.about || profile.lud16 || profile.banner || profile.website)) ||
+  Boolean(profile?.name && !["Unknown", "User"].includes(profile.name));
 
 export class ProfileEditController {
   constructor(mainController, { preparePicture = pictureToPublish } = {}) {
@@ -37,6 +56,15 @@ export class ProfileEditController {
     this.editSaveBtn = null;
     this.editCancelBtn = null;
     this.editStatusText = null;
+    this.editLoadStatus = null;
+    this.editRetryBtn = null;
+
+    // The profile the form was filled from: { pubkey, profile }. Null until it's read.
+    this.filledFrom = null;
+    this.shown = {}; // The form's fields as they were filled.
+    this.hasStorage = false;
+    this.saving = false;
+    this.opened = 0;
   }
 
   cacheDomReferences() {
@@ -65,6 +93,8 @@ export class ProfileEditController {
     this.editSaveBtn = document.getElementById("editSaveBtn") || null;
     this.editCancelBtn = document.getElementById("editCancelBtn") || null;
     this.editStatusText = document.getElementById("editStatusText") || null;
+    this.editLoadStatus = document.getElementById("editLoadStatus") || null;
+    this.editRetryBtn = document.getElementById("editRetryBtn") || null;
 
     // Backwards compatibility aliases
     this.mainController.profileEditBtn = this.profileEditBtn;
@@ -115,6 +145,16 @@ export class ProfileEditController {
       });
     }
 
+    if (this.editRetryBtn instanceof HTMLElement) {
+      this.editRetryBtn.addEventListener("click", () => {
+        void this.populateEditPane();
+      });
+    }
+
+    for (const [name] of Object.values(INPUTS)) {
+      this[name]?.addEventListener?.("input", () => this.updateSaveButton());
+    }
+
     if (this.editPictureUploadBtn instanceof HTMLElement) {
       this.editPictureUploadBtn.addEventListener("click", () => {
         if (this.editPictureFile) this.editPictureFile.click();
@@ -159,28 +199,90 @@ export class ProfileEditController {
     void this.populateEditPane();
   }
 
+  activePubkey() {
+    return this.mainController.normalizeHexPubkey(this.mainController.getActivePubkey());
+  }
+
+  /** Fills the form from the newest profile the relays have. Until then it can't be saved. */
   async populateEditPane() {
-    const pubkey = this.mainController.normalizeHexPubkey(this.mainController.getActivePubkey());
+    const pubkey = this.activePubkey();
     if (!pubkey) {
       return;
     }
 
-    const cacheEntry = this.mainController.services.getProfileCacheEntry(pubkey);
-    const profile = cacheEntry?.profile || {};
-
-    if (this.editNameInput) this.editNameInput.value = profile.name || "";
-    if (this.editDisplayNameInput)
-      this.editDisplayNameInput.value = profile.display_name || "";
-    if (this.editAboutInput) this.editAboutInput.value = profile.about || "";
-    if (this.editWebsiteInput)
-      this.editWebsiteInput.value = profile.website || "";
-    if (this.editNip05Input) this.editNip05Input.value = profile.nip05 || "";
-    if (this.editLud16Input) this.editLud16Input.value = profile.lud16 || "";
-    if (this.editPictureInput)
-      this.editPictureInput.value = profile.picture || "";
-    if (this.editBannerInput) this.editBannerInput.value = profile.banner || "";
-
+    const opened = (this.opened += 1);
+    this.filledFrom = null;
+    this.fill(fieldsOf({}));
+    this.setLoadState("Loading your profile…");
+    this.showStatus("");
     void this.checkStorageForUploads(pubkey);
+
+    const profile = await this.readProfile(pubkey);
+    if (opened !== this.opened) {
+      return;
+    }
+    if (!profile) {
+      this.setLoadState(NOT_LOADED, { retry: true });
+      return;
+    }
+    this.filledFrom = { pubkey, profile };
+    this.fill(fieldsOf(profile.data));
+    this.setLoadState(profile.event ? "" : "You have no profile yet. Fill in what you like.");
+  }
+
+  async readProfile(pubkey) {
+    const profile = await readOwnProfile(pubkey).catch((error) => {
+      devLogger.warn("[profile] Couldn't read the profile to edit", error);
+      return null;
+    });
+    // This browser has shown one before, so there is one.
+    const kept = this.mainController.services.getProfileCacheEntry?.(pubkey)?.profile;
+    return profile && !profile.event && isKept(kept) ? null : profile;
+  }
+
+  fill(values) {
+    for (const [field, [name]] of Object.entries(INPUTS)) {
+      if (this[name]) {
+        this[name].value = values[field];
+        this.shown[field] = this[name].value; // Some inputs tidy up line breaks.
+      }
+    }
+  }
+
+  setLoadState(text, { retry = false } = {}) {
+    for (const [name] of Object.values(INPUTS)) {
+      if (this[name]) this[name].disabled = !this.filledFrom;
+    }
+    if (this.editLoadStatus) this.editLoadStatus.textContent = text;
+    this.editRetryBtn?.classList?.toggle("hidden", !retry);
+    this.updateUploadButtons();
+    this.updateSaveButton();
+  }
+
+  showStatus(text) {
+    if (this.editStatusText) this.editStatusText.textContent = text;
+  }
+
+  /** Only what the person changed. */
+  changes() {
+    if (!this.filledFrom) {
+      return {};
+    }
+    const changes = {};
+    for (const [field, [name]] of Object.entries(INPUTS)) {
+      const value = this[name]?.value;
+      if (value !== undefined && value.trim() !== this.shown[field].trim()) {
+        changes[field] = value.trim();
+      }
+    }
+    return changes;
+  }
+
+  updateSaveButton() {
+    if (this.editSaveBtn) {
+      this.editSaveBtn.disabled = this.saving || !Object.keys(this.changes()).length;
+      this.editSaveBtn.textContent = this.saving ? "Saving..." : "Save Profile";
+    }
   }
 
   async checkStorageForUploads(pubkey) {
@@ -195,24 +297,22 @@ export class ProfileEditController {
       hasStorage = false;
     }
 
-    const updateUI = (uploadBtn, hint, has) => {
-      if (uploadBtn) {
-        uploadBtn.disabled = !has;
-        if (!has) uploadBtn.setAttribute("aria-disabled", "true");
-        else uploadBtn.removeAttribute("aria-disabled");
-      }
-      if (hint) {
-        if (has) hint.classList.add("hidden");
-        else hint.classList.remove("hidden");
-      }
-    };
+    this.hasStorage = hasStorage;
+    for (const hint of [this.editPictureStorageHint, this.editBannerStorageHint]) {
+      hint?.classList.toggle("hidden", hasStorage);
+    }
+    this.updateUploadButtons();
+  }
 
-    updateUI(
-      this.editPictureUploadBtn,
-      this.editPictureStorageHint,
-      hasStorage,
-    );
-    updateUI(this.editBannerUploadBtn, this.editBannerStorageHint, hasStorage);
+  updateUploadButtons() {
+    const canUpload = this.hasStorage && Boolean(this.filledFrom);
+    for (const button of [this.editPictureUploadBtn, this.editBannerUploadBtn]) {
+      if (button) {
+        button.disabled = !canUpload;
+        if (canUpload) button.removeAttribute("aria-disabled");
+        else button.setAttribute("aria-disabled", "true");
+      }
+    }
   }
 
   async handleUpload(type) {
@@ -260,6 +360,7 @@ export class ProfileEditController {
 
       const url = buildPublicUrl(credentials.baseDomain, key);
       if (urlInput) urlInput.value = url;
+      this.updateSaveButton();
 
       fileInput.value = "";
     } catch (error) {
@@ -277,51 +378,66 @@ export class ProfileEditController {
   }
 
   async handleSaveProfile() {
-    const pubkey = this.mainController.normalizeHexPubkey(this.mainController.getActivePubkey());
-    if (!pubkey) return;
-
-    const profile = {
-      name: this.editNameInput?.value?.trim() || "",
-      display_name: this.editDisplayNameInput?.value?.trim() || "",
-      about: this.editAboutInput?.value?.trim() || "",
-      website: this.editWebsiteInput?.value?.trim() || "",
-      nip05: this.editNip05Input?.value?.trim() || "",
-      lud16: this.editLud16Input?.value?.trim() || "",
-      picture: this.editPictureInput?.value?.trim() || "",
-      banner: this.editBannerInput?.value?.trim() || "",
-    };
-
-    if (this.editSaveBtn) {
-      this.editSaveBtn.disabled = true;
-      this.editSaveBtn.textContent = "Saving...";
+    const from = this.filledFrom;
+    const changes = this.changes();
+    if (this.saving || !Object.keys(changes).length) return;
+    if (from.pubkey !== this.activePubkey()) {
+      void this.populateEditPane(); // Another account is signed in by now.
+      return;
     }
 
+    this.saving = true;
+    this.showStatus("");
+    this.updateSaveButton();
     try {
-      const event = buildProfileMetadataEvent({
-        pubkey,
-        created_at: Math.floor(Date.now() / 1000),
-        metadata: profile,
-      });
-
-      const result =
-        await this.mainController.services.nostrClient.signAndPublishEvent(event);
-
-      if (result && result.signedEvent) {
-        if (this.mainController.services.nostrClient.handleEvent) {
-          this.mainController.services.nostrClient.handleEvent(result.signedEvent);
+      // Another app may have saved it since the form was opened.
+      const latest = await this.readProfile(from.pubkey);
+      if (from !== this.filledFrom || from.pubkey !== this.activePubkey()) return;
+      if (!latest) {
+        this.showStatus(NOT_LOADED);
+        return;
+      }
+      const elsewhere = changedElsewhere(changes, from.profile.data, latest.data);
+      if (elsewhere.length) {
+        this.takeOver(from.pubkey, latest, changes, elsewhere);
+        return;
+      }
+      if (!latest.event && !latest.isNew) {
+        const answer = await askAboutFirstProfile(latest);
+        if (answer === "again") {
+          this.saving = false;
+          return await this.handleSaveProfile();
         }
+        if (answer !== "start" || from !== this.filledFrom) return;
       }
 
+      const signed = await saveOwnProfile(from.pubkey, latest, changes);
+      this.mainController.services.nostrClient?.handleEvent?.(signed);
+      if (from === this.filledFrom) this.filledFrom = null;
       this.mainController.showSuccess("Profile updated!");
       this.mainController.selectPane("account");
       this.mainController.renderSavedProfiles();
     } catch (error) {
       this.mainController.showError("Failed to save profile: " + error.message);
     } finally {
-      if (this.editSaveBtn) {
-        this.editSaveBtn.disabled = false;
-        this.editSaveBtn.textContent = "Save Profile";
-      }
+      this.saving = false;
+      this.updateSaveButton();
     }
+  }
+
+  /** The newer profile is under the form now; what the person typed stays in it. */
+  takeOver(pubkey, latest, changes, elsewhere) {
+    this.filledFrom = { pubkey, profile: latest };
+    const values = fieldsOf(latest.data);
+    this.fill(values);
+    for (const [field, value] of Object.entries(changes)) {
+      this[INPUTS[field][0]].value = value;
+    }
+    const news = elsewhere
+      .map((field) => `${INPUTS[field][1]} is now ${values[field] ? `"${values[field]}"` : "empty"}.`)
+      .join(" ");
+    this.showStatus(
+      `Another app changed your profile in the meantime. ${news} Nothing was saved. Press "Save Profile" again to use what you typed.`,
+    );
   }
 }
