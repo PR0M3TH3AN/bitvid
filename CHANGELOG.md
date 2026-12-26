@@ -29,9 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - bitvid starts from its own files alone. The library for a person's own storage comes with the page too, instead of from another server.
 - When no relay can be reached, an empty list says so instead of "Be the first to upload one!". A relay that refused is tried again, and the open list fills by itself once one answers.
 - When the files in a person's storage can't be listed, My Videos says so instead of showing nothing.
+- Notices at the top of the page stand on a solid ground with the page's own text colour, so they can be read on light and dark.
 - The page follows a sign-out, a lock and an account change in BitLogin. While it is locked, what belongs to the account is covered and nothing is cleared.
 - An account signed in with an extension is no longer replaced at each page load by a BitLogin account remembered from the last visit. That one can still be chosen in the profile.
 - Every sign-out closes the account's other windows, empties the upload form and leaves Subscriptions and History.
+- The page no longer waits for the slowest relay. The view stands at once, and a signed-out visitor's videos come as soon as the admins' lists are read, or after five seconds. Relays that connect later still add theirs, without moving what is on the screen.
 - A video published by its address no longer gets the length, size or fingerprint of a file that was chosen before it.
 - An uploaded picture is called "picture" in its address, not after the chosen file.
 - Closing the upload or edit window, or choosing another file, now stops a running video upload. It used to go on unseen.

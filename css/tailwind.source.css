@@ -4929,6 +4929,10 @@
     flex: 1 1 auto;
   }
 
+  .account-notice::before {
+    content: none;
+  }
+
   .account-cover__buttons {
     display: flex;
     flex-wrap: wrap;

@@ -32,9 +32,27 @@ const noopLogger = {
   error() {},
 };
 
+// These show a list of videos, and say themselves that they are fetching it.
+const LIST_VIEWS = new Set([
+  FEED_TYPES.RECENT,
+  FEED_TYPES.FOR_YOU,
+  FEED_TYPES.KIDS,
+  FEED_TYPES.EXPLORE,
+  FEED_TYPES.TRENDING,
+  FEED_TYPES.MOST_ZAPPED,
+]);
+
+/**
+ * @param {object} options
+ * @param {() => Promise} options.getApplicationReady the whole start is done
+ * @param {() => Promise} [options.getPageReady] a view may be shown, without its videos
+ * @param {() => Promise} [options.getListsReady] the lists of videos may begin
+ */
 export function createHashChangeHandler({
   getApplication,
   getApplicationReady,
+  getPageReady,
+  getListsReady,
   loadView,
   viewInitRegistry,
   devLogger = defaultDevLogger,
@@ -43,6 +61,9 @@ export function createHashChangeHandler({
   const devLog = createLoggerFacade(devLogger, noopLogger);
   const userLog = createLoggerFacade(userLogger, noopLogger);
   let currentViewName = null;
+  // A list view that stands there and still waits for its videos.
+  let waitingViewName = null;
+  let latest = 0;
 
   const getReadyPromise = () => {
     if (typeof getApplicationReady === "function") {
@@ -62,6 +83,35 @@ export function createHashChangeHandler({
     return Boolean(app.isUserLoggedIn());
   };
 
+  // While the page starts, a saved account counts: it is about to be signed in.
+  const defaultView = ({ starting = false } = {}) =>
+    resolveIsLoggedIn() || (starting && getApplication?.()?.activeProfilePubkey)
+      ? FEED_TYPES.FOR_YOU
+      : FEATURE_TRENDING_FEED
+      ? FEED_TYPES.TRENDING
+      : FEED_TYPES.RECENT;
+
+  const viewInHash = () => (window.location?.hash || "").match(/^#view=([^&]+)/)?.[1];
+
+  const showWaitingView = async () => {
+    await getPageReady();
+    const viewName = viewInHash() || defaultView({ starting: true });
+    if (LIST_VIEWS.has(viewName) && viewName !== waitingViewName && viewName !== currentViewName) {
+      waitingViewName = viewName;
+      currentViewName = null;
+      await loadView(`views/${viewName}.html`);
+    }
+    return LIST_VIEWS.has(viewName);
+  };
+
+  const showView = async (viewName) => {
+    if (waitingViewName !== viewName) {
+      await loadView(`views/${viewName}.html`);
+    }
+    waitingViewName = null;
+    currentViewName = viewName;
+  };
+
   return async function handleHashChange() {
     const currentHash =
       typeof window !== "undefined" && window.location
@@ -69,13 +119,19 @@ export function createHashChangeHandler({
         : undefined;
     devLog.log("handleHashChange called, current hash =", currentHash);
 
+    const own = (latest += 1);
     try {
-      await getReadyPromise();
+      const isList = getPageReady ? await showWaitingView() : false;
+      await (isList && getListsReady ? getListsReady() : getReadyPromise());
     } catch (error) {
       userLog.warn(
         "Proceeding with hash handling despite application initialization failure:",
         error,
       );
+    }
+
+    if (own !== latest) {
+      return; // Another view was chosen meanwhile, and that one goes on.
     }
 
     const hash =
@@ -92,18 +148,13 @@ export function createHashChangeHandler({
       if (!match || !match[1]) {
         // Logged in → personalized For You; logged out → Trending (the best
         // not-personalized landing), falling back to Recent if Trending is off.
-        const defaultViewName = resolveIsLoggedIn()
-          ? FEED_TYPES.FOR_YOU
-          : FEATURE_TRENDING_FEED
-          ? FEED_TYPES.TRENDING
-          : FEED_TYPES.RECENT;
+        const defaultViewName = defaultView();
 
         if (defaultViewName === currentViewName) {
           return;
         }
 
-        await loadView(`views/${defaultViewName}.html`);
-        currentViewName = defaultViewName;
+        await showView(defaultViewName);
 
         const initFn = viewInitRegistry?.[defaultViewName];
         if (typeof initFn === "function") {
@@ -126,10 +177,7 @@ export function createHashChangeHandler({
 
       if (typeof viewName === "string" && viewName.toLowerCase() === FEED_TYPES.HISTORY) {
       }
-      const viewUrl = `views/${viewName}.html`;
-
-      await loadView(viewUrl);
-      currentViewName = viewName;
+      await showView(viewName);
 
       const initFn = viewInitRegistry?.[viewName];
       if (typeof initFn === "function") {

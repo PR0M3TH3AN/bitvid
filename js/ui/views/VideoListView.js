@@ -8,6 +8,7 @@ import { createZapTotalBinder } from "./videoCardZapTotals.js";
 import { normalizeDesignSystemContext } from "../../designSystem.js";
 import { userLogger } from "../../utils/logger.js";
 
+const LATE_RELAYS_MS = 30000;
 const NO_VIDEOS = "No public videos available yet. Be the first to upload one!";
 const NO_RELAY =
   "bitvid can't connect right now, so it has no videos to show. Check your internet connection, then reload the page.";
@@ -353,6 +354,30 @@ export class VideoListView {
     }
   }
 
+  /**
+   * In the first half minute slower relays still add their videos. What is on the
+   * screen by then, or was scrolled past, stays where it is; the others follow it.
+   */
+  keepPlacesOnScreen(videos, reason) {
+    if (!this.videoCardInstances?.length || !this.container.querySelector('[data-component="video-card"]')) {
+      this.firstCardsAt = Date.now();
+      return;
+    }
+    if (reason !== "subscription" || Date.now() - this.firstCardsAt > LATE_RELAYS_MS) {
+      return;
+    }
+    const idOf = (video) => video.videoRootId || video.id;
+    const screenEnd = this.window?.innerHeight || 0;
+    const places = new Map();
+    for (const { root, video } of this.videoCardInstances) {
+      if (root?.isConnected && root.getBoundingClientRect().top < screenEnd) {
+        places.set(idOf(video), places.size);
+      }
+    }
+    const placeOf = (video) => places.get(idOf(video)) ?? places.size;
+    videos.sort((a, b) => placeOf(a) - placeOf(b));
+  }
+
   render(videos, metadata = null) {
     if (!this.container) {
       return [];
@@ -410,6 +435,7 @@ export class VideoListView {
           this.getVideoPostedAtForSort(b) - this.getVideoPostedAtForSort(a),
       );
     }
+    this.keepPlacesOnScreen(displayVideos, normalizedMetadata?.reason);
     this.currentVideos = displayVideos.slice();
 
     const signaturePayload = displayVideos.map((video) => ({
