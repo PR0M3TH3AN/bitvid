@@ -760,10 +760,12 @@
 
   .video-place-note__presses {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-xs);
   }
 
   .video-place-note__press {
+    white-space: nowrap;
     min-height: var(--video-place-press-min);
     font-size: var(--font-size-min-14);
   }
