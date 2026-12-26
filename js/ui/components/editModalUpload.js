@@ -192,6 +192,7 @@ export function initEditModalUpload(modal, context) {
     let stop = null;
     modal.stopVideoUpload = () => {
       stop?.abort();
+      stop = null;
       placeNote.clear();
       setStatus(els.videoStatus, "");
     };
@@ -205,6 +206,11 @@ export function initEditModalUpload(modal, context) {
       const conn = await ensureUploadable(modal);
       if (!conn) return;
 
+      if (stop) {
+        // One still on its way stops, a finished one stays.
+        modal._editUploadId += 1;
+        modal.stopVideoUpload();
+      }
       const chosen = await placeNote.choose(file, (other) => upload(other, conn));
       if (chosen) await upload(chosen, conn);
     });
@@ -228,6 +234,8 @@ export function initEditModalUpload(modal, context) {
           },
         });
         if (modal._editUploadId !== uploadId) return;
+        stop = null;
+        placeNote.uploaded();
 
         // Write the new source into the (unlocked) fields. The magnet carries
         // the new infohash + ws/xs; EditModal.collect re-derives hints from it.
@@ -248,6 +256,7 @@ export function initEditModalUpload(modal, context) {
         modal.showSuccess?.("Video uploaded. Save changes to publish it.");
       } catch (error) {
         if (modal._editUploadId !== uploadId) return;
+        stop = null;
         userLogger.error("[editModalUpload] Video upload failed:", error);
         setStatus(els.videoStatus, "Video upload failed.");
         modal.showError("Video upload failed.");
