@@ -538,14 +538,16 @@ export class UploadModal {
   // upload; failures just leave the metadata unset.
   async captureVideoMetadata(file) {
       this.capturedMetadata = null;
+      this.capturedFrom = file;
       if (!file || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
           return;
       }
       const objectUrl = URL.createObjectURL(file);
       try {
-          this.capturedMetadata = await probeVideoMetadata(objectUrl);
+          const found = await probeVideoMetadata(objectUrl);
+          if (this.capturedFrom === file) this.capturedMetadata = found;
       } catch (error) {
-          this.capturedMetadata = null;
+          if (this.capturedFrom === file) this.capturedMetadata = null;
       } finally {
           try {
               URL.revokeObjectURL(objectUrl);
@@ -558,9 +560,6 @@ export class UploadModal {
   async handleVideoSelection(e) {
       const file = e.target.files?.[0];
       if (!file) return;
-
-      // Probe dimensions/duration in the background while the upload proceeds.
-      void this.captureVideoMetadata(file);
 
       if (!this.storageConfigured) {
           this.showError("Please configure storage before selecting a file.");
@@ -578,12 +577,29 @@ export class UploadModal {
           }
       }
 
+      this.dropRunningVideoUpload();
       const chosen = await this.videoPlaceNote.choose(file, (other) => this.startVideoUpload(other));
       if (chosen === null) {
           e.target.value = ""; // Cancelled
       }
       if (chosen) {
+          // Probe dimensions/duration in the background while the upload proceeds.
+          void this.captureVideoMetadata(file);
           await this.startVideoUpload(chosen);
+      }
+  }
+
+  /** Another file was chosen: one still on its way stops, a finished one stays. */
+  dropRunningVideoUpload() {
+      if (this.videoUploadState.status !== 'uploading') return;
+      this.videoUploadId++;
+      this.videoUploadStop?.abort();
+      this.videoUploadState = { status: 'idle', progress: 0, url: '', key: '', file: null };
+      this.torrentState = { status: 'idle', infoHash: '', magnet: '', url: '', file: null };
+      this.sourceSections.progress?.classList.add("hidden");
+      this.sourceSections.results?.classList.add("hidden");
+      for (const field of Object.values(this.results)) {
+          if (field) field.value = "";
       }
   }
 
@@ -641,6 +657,7 @@ export class UploadModal {
 
           // Video Complete
           this.videoUploadState.status = 'complete';
+          this.videoPlaceNote?.uploaded();
           this.videoUploadState.url = result.url;
           this.videoUploadState.key = result.key;
           this.videoUploadState.storagePointer = result.storagePointer;
@@ -1203,6 +1220,9 @@ export class UploadModal {
           isForKids: this.toggles.kids?.checked || false,
       };
 
+      const isUpload = this.activeSource === "upload";
+      const uploaded = isUpload ? this.capturedMetadata : null;
+
       // Base Metadata
       const metadata = {
           title: this.inputs.title?.value?.trim() || "",
@@ -1224,9 +1244,10 @@ export class UploadModal {
 
           // Auto-captured at file-select (best-effort; absent ⇒ omitted). Drives
           // 34236 short selection + a future "shorts" feed (height > width).
-          width: this.capturedMetadata?.width || 0,
-          height: this.capturedMetadata?.height || 0,
-          duration: this.capturedMetadata?.duration || 0,
+          // Only of the uploaded file: an address given by hand is another film.
+          width: uploaded?.width || 0,
+          height: uploaded?.height || 0,
+          duration: uploaded?.duration || 0,
 
           // These might be empty depending on mode, filled below
           url: "",
@@ -1234,7 +1255,7 @@ export class UploadModal {
           storagePointer: "",
           ws: this.inputs.ws?.value?.trim() || "",
           xs: this.inputs.xs?.value?.trim() || "",
-          infoHash: this.torrentState.infoHash || "",
+          infoHash: (isUpload && this.torrentState.infoHash) || "",
       };
 
       // NIP-71 Advanced Data
