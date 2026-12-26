@@ -4839,8 +4839,10 @@
     align-items: center;
     gap: var(--space-md);
     /* Below the header, which keeps its logo, search and account button. */
-    padding: calc(var(--app-header-centerline) + var(--app-header-centerline-offset)) var(--space-lg)
-      var(--space-lg);
+    padding: calc(
+        var(--app-header-centerline) + var(--app-header-centerline-offset)
+      )
+      var(--space-lg) var(--space-lg);
     pointer-events: none;
     opacity: 0;
     transform: translateY(var(--toast-translate));
