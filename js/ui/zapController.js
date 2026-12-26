@@ -16,10 +16,28 @@ import {
   validateInvoiceAmount,
 } from "../payments/zapSharedState.js";
 import {
-  assertRetriedSharePaid,
   describeZapSplit,
+  isFailedReceipt,
   resolveSharesForAddresses,
 } from "../payments/zapSplitRules.js";
+import {
+  asksFirst,
+  describeOpenParts,
+  describeOpenTip,
+  describePaidRest,
+  describeUnclearTip,
+  keepTip,
+  keptTip,
+  mayForgetTip,
+  openAmount,
+  openTip,
+  payInvoiceAgain,
+  payOpenTip,
+  startTip,
+  TIP_DROPPED_MESSAGE,
+  tipKey,
+  TIP_UNDER_WAY_MESSAGE,
+} from "../payments/openTip.js";
 import {
   resolveLightningAddress,
   fetchPayServiceData,
@@ -162,6 +180,7 @@ export default class ZapController {
       return false;
     }
     this.applyDefaultAmount();
+    this.showOpenTip();
     this.preloadLightningMetadata().catch((error) => {
       devLogger.warn("[zap] Preload metadata error:", error);
     });
@@ -178,7 +197,33 @@ export default class ZapController {
     const value = Number.isFinite(rawAmount) ? rawAmount : fallback;
     this.modalZapAmountValue = Math.max(0, Math.round(value || 0));
     this.resetFeedback();
+    if (mayForgetTip(this.modalZapRetryState)) {
+      this.resetRetryState();
+    }
+    this.showOpenTip();
     this.updateSplitSummary();
+  }
+
+  /** Where this tip belongs: this account's, for this video. */
+  getTipKey() {
+    const video = this.getCurrentVideo() || {};
+    return tipKey(`video:${video.videoRootId || video.id || ""}`);
+  }
+
+  /** A hint about the creator's host. What is open of a tip matters more. */
+  showHint(message, tone) {
+    if (!keptTip(this.getTipKey())) {
+      this.videoModal?.setZapStatus(message, tone);
+    }
+  }
+
+  /** Says again what is still open, after the form was closed or another video shown. */
+  showOpenTip() {
+    const rest = keptTip(this.getTipKey());
+    if (rest) {
+      this.markRetryPending(rest);
+      this.videoModal?.setZapStatus(rest.message || "", "warning");
+    }
   }
 
   setComment(comment) {
@@ -207,7 +252,9 @@ export default class ZapController {
       typeof comment === "string" ? comment.trim() : this.modalZapCommentValue;
     this.modalZapCommentValue = trimmedComment;
 
-    if (!roundedAmount) {
+    const key = this.getTipKey();
+    const rest = keptTip(key) || this.modalZapRetryState;
+    if (!roundedAmount && !rest) {
       const message = "Enter a zap amount greater than zero.";
       this.videoModal?.setZapStatus(message, "error");
       this.notifyError(message);
@@ -219,7 +266,21 @@ export default class ZapController {
       return;
     }
 
+    const tipOver = startTip(key);
+    if (!tipOver) {
+      this.videoModal?.setZapStatus(TIP_UNDER_WAY_MESSAGE, "warning");
+      return;
+    }
     this.modalZapInFlight = true;
+    if (keptTip(key)) {
+      this.videoModal?.showOpenZap?.(openAmount(rest)); // without "Don't send the rest"
+    }
+    if (asksFirst(rest) && !(await this.maySendAgain(key, rest))) {
+      tipOver();
+      this.modalZapInFlight = false;
+      this.showOpenTip();
+      return;
+    }
     this.videoModal?.setZapPending(true);
     // In-flight/pending status is informational, not a warning — "warning" colored
     // it alarmingly (text-warning-strong) and counted as a warning in the flow.
@@ -227,11 +288,10 @@ export default class ZapController {
     this.videoModal?.clearZapReceipts();
 
     try {
-      if (
-        Array.isArray(this.modalZapRetryState?.shares) &&
-        this.modalZapRetryState.shares.length
-      ) {
+      if (rest) {
         const retrySuccess = await this.executeRetry({
+          key,
+          rest,
           walletSettings,
           comment: trimmedComment,
         });
@@ -241,6 +301,9 @@ export default class ZapController {
           this.videoModal?.setZapCompleted(true);
         }
         this.applyDefaultAmount();
+        if (retrySuccess && rest.unclear) {
+          this.videoModal?.setZapStatus(describePaidRest(rest), "success");
+        }
         return;
       }
 
@@ -286,8 +349,10 @@ export default class ZapController {
           .filter((share) => share.amount > 0);
 
         if (failureShares.length) {
-          this.markRetryPending(failureShares, trimmedComment);
+          const paid = receipts.some((receipt) => !isFailedReceipt(receipt));
+          this.rememberTip(key, openTip(failureShares, paid), trimmedComment);
         }
+        const isUnclear = keptTip(key)?.unclear === true;
 
         const shareSummary = failureShares
           .map((share) => {
@@ -322,7 +387,9 @@ export default class ZapController {
             /budget exceeded/i.test(failureMessage));
 
         let warningMessage;
-        if (isBudgetExceeded) {
+        if (isUnclear) {
+          warningMessage = describeUnclearTip(keptTip(key));
+        } else if (isBudgetExceeded) {
           warningMessage =
             "Budget exceeded. Increase your wallet zap limit or reduce the platform fee, then retry the remaining shares.";
         } else if (failureMessage) {
@@ -332,13 +399,12 @@ export default class ZapController {
             "Some zap shares failed. Press Send again to retry the remaining shares.";
         }
 
-        if (shareSummary) {
+        if (shareSummary && !isUnclear) {
           const normalized = warningMessage.replace(/\.*$/, "");
           warningMessage = `${normalized}. Remaining share(s): ${shareSummary}.`;
         }
 
-        this.videoModal?.setZapStatus(warningMessage, "warning");
-        this.notifyError(warningMessage);
+        this.showTipStopped(key, warningMessage);
         return;
       }
 
@@ -430,8 +496,9 @@ export default class ZapController {
       this.videoModal?.setZapCompleted(true);
       this.applyDefaultAmount();
     } catch (error) {
-      this.handleZapError({ error, amount: roundedAmount, comment: trimmedComment, walletSettings });
+      this.handleZapError({ key, error, amount: roundedAmount, comment: trimmedComment, walletSettings });
     } finally {
+      tipOver();
       this.modalZapInFlight = false;
       this.videoModal?.setZapPending(false);
     }
@@ -461,6 +528,9 @@ export default class ZapController {
   }
 
   applyDefaultAmount() {
+    if (!mayForgetTip(this.modalZapRetryState)) {
+      return; // The form shows what is open.
+    }
     const settings = this.getActiveNwcSettings();
     let defaultAmount = 0;
     if (Number.isFinite(settings?.defaultZap) && settings.defaultZap > 0) {
@@ -474,7 +544,7 @@ export default class ZapController {
   }
 
   updateSplitSummary() {
-    if (!this.videoModal) {
+    if (!this.videoModal || !mayForgetTip(this.modalZapRetryState)) {
       return;
     }
 
@@ -530,7 +600,7 @@ export default class ZapController {
         // Reachable from the browser. If the host doesn't advertise Nostr zaps,
         // a payment may still go through but won't yield a zap receipt — note it.
         if (entry?.metadata && entry.metadata.allowsNostr === false) {
-          this.videoModal?.setZapStatus(
+          this.showHint(
             "This creator's Lightning host doesn't advertise Nostr zaps — a payment may not produce a zap receipt.",
             "warning",
           );
@@ -542,7 +612,7 @@ export default class ZapController {
         // up front so they aren't surprised mid-send. (sendZap overwrites this with
         // its own status once they try.)
         if (error?.code === "lnurl-unreachable") {
-          this.videoModal?.setZapStatus(
+          this.showHint(
             "This creator's Lightning address can't be reached from a browser (its host may be " +
               "offline or blocking browser requests), so zapping them on bitvid may fail.",
             "warning",
@@ -1052,113 +1122,54 @@ export default class ZapController {
     }
   }
 
-  async executeRetry({ walletSettings, comment }) {
-    const retryState = this.modalZapRetryState;
-    const shares = Array.isArray(retryState?.shares) ? retryState.shares : [];
-    if (!shares.length) {
-      this.resetRetryState();
-      return null;
-    }
-
-    const summary = shares
-      .map((share) => {
-        const label =
-          share.type === "platform"
-            ? "Platform"
-            : share.type === "creator"
-            ? "Creator"
-            : "Lightning";
-        return `${label} ${share.amount} sats`;
-      })
-      .join(", ");
+  async executeRetry({ key, rest, walletSettings, comment }) {
+    const video = this.getCurrentVideo();
+    const { shares } = rest;
     this.videoModal?.setZapStatus(
-      `Retrying failed share(s): ${summary}`,
+      rest.unclear
+        ? "Asking your wallet about the last payment…"
+        : `Retrying failed share(s): ${this.summarizeShares(shares)}`,
       "warning"
     );
     this.videoModal?.clearZapReceipts();
 
-    const aggregatedReceipts = [];
-    const aggregatedTracker = [];
-
-    for (const [index, share] of shares.entries()) {
-      const overrideFee = share.type === "platform" ? 100 : 0;
-      try {
-        const attempt = await this.runZapAttempt({
+    const sendPayment = this.payments?.sendPayment || sendPaymentDefault;
+    const { receipts: aggregatedReceipts, rest: left, error, share: stopped } = await payOpenTip(rest, {
+      payAgain: (share) => payInvoiceAgain(share, { sendPayment, settings: walletSettings }),
+      payAnew: (share) =>
+        this.runZapAttempt({
           amount: share.amount,
-          overrideFee,
+          overrideFee: share.type === "platform" ? 100 : 0,
           walletSettings,
-          comment: retryState?.comment || comment || "",
-        });
-        if (!attempt) {
-          this.videoModal?.setZapStatus("", "neutral");
-          return null;
-        }
-        assertRetriedSharePaid(attempt);
-        if (Array.isArray(attempt?.result?.receipts)) {
-          aggregatedReceipts.push(...attempt.result.receipts);
-        } else if (Array.isArray(attempt?.shareTracker)) {
-          aggregatedTracker.push(...attempt.shareTracker);
-        }
-      } catch (error) {
-        const tracker = Array.isArray(error?.__zapShareTracker)
-          ? error.__zapShareTracker
-          : [];
-        userLogger.error(
-          "[zap] Modal zap retry failed",
-          {
-            shareType: share?.type || "unknown",
-            amount: share?.amount,
-            address: share?.address,
-            commentLength:
-              typeof (retryState?.comment || comment) === "string"
-                ? (retryState?.comment || comment).length
-                : undefined,
-            tracker: tracker.map((entry) => ({
-              type: entry?.type || "unknown",
-              status: entry?.status || "unknown",
-              amount: entry?.amount,
-              address: entry?.address,
-              errorMessage:
-                typeof entry?.error?.message === "string"
-                  ? entry.error.message
-                  : entry?.error
-                  ? String(entry.error)
-                  : undefined,
-            })),
-          },
-          error
-        );
-        if (isZapAllowanceExhaustedError(error)) {
-          throw error;
-        }
-        // Keep this part and the ones after it. Starting over would pay a part
-        // that already went through a second time.
-        this.videoModal?.renderZapReceipts(
-          [...aggregatedReceipts, { ...share, status: "error", error }],
-          { partial: true }
-        );
-        this.markRetryPending(shares.slice(index), retryState?.comment || comment);
-        const message = `${
-          error?.message || "Retry failed."
-        } Press Send again to retry what is left.`;
-        this.videoModal?.setZapStatus(message, "warning");
-        this.notifyError(message);
-        return null;
-      }
+          comment: rest.comment || comment || "",
+        }),
+    });
+    if (left) {
+      userLogger.error(
+        "[zap] Modal zap retry failed",
+        { shareType: stopped.type || "unknown", amount: stopped.amount, address: stopped.address },
+        error
+      );
+      this.rememberTip(key, left, rest.comment || comment);
+      this.videoModal?.renderZapReceipts([...aggregatedReceipts, { ...stopped, status: "error", error }], {
+        partial: true,
+      });
+      this.showTipStopped(key, describeOpenTip(left, error));
+      return null;
     }
+    keepTip(key, null);
 
     if (aggregatedReceipts.length) {
       this.videoModal?.renderZapReceipts(aggregatedReceipts, { partial: false });
-    } else if (aggregatedTracker.length) {
-      this.videoModal?.renderZapReceipts(aggregatedTracker, { partial: true });
     }
 
     const total = shares.reduce((sum, share) => {
       const value = Math.max(0, Math.round(Number(share.amount) || 0));
       return sum + value;
     }, 0);
-    const successMessage =
-      total > 0
+    const successMessage = rest.unclear
+      ? describePaidRest(rest)
+      : total > 0
         ? `Retried ${total} sats successfully.`
         : "Retried zap shares successfully.";
     this.videoModal?.setZapStatus(successMessage, "success");
@@ -1186,7 +1197,7 @@ export default class ZapController {
           }))
           .filter((s) => s.bolt11 && s.zapRequest && s.amountSats > 0);
         this.callbacks.onZapSuccess({
-          video: this.getCurrentVideo(),
+          video,
           sats: total,
           shares: shareProof,
         });
@@ -1199,41 +1210,75 @@ export default class ZapController {
     return true;
   }
 
-  markRetryPending(shares, comment = "") {
-    const validShares = Array.isArray(shares)
-      ? shares.filter((share) => share && share.amount > 0)
-      : [];
-    if (!validShares.length) {
+  /** Asks before a new payment for a part that may have been paid already. */
+  async maySendAgain(key, rest) {
+    const again = await this.videoModal?.askZapAgain?.(describeUnclearTip(rest));
+    if (key !== this.getTipKey()) {
+      return false;
+    }
+    if (again === false) {
+      this.dropTip(key);
+    }
+    return again === true;
+  }
+
+  /** The person lets go of what is open. The form is free for a new tip. */
+  dropTip(key) {
+    keepTip(key, null);
+    this.resetRetryState();
+    this.modalZapCommentValue = "";
+    this.videoModal?.resetZapForm({ amount: "", comment: "" });
+    this.applyDefaultAmount();
+    this.videoModal?.setZapStatus(TIP_DROPPED_MESSAGE, "neutral");
+  }
+
+  /** Keeps what is open of a tip for its own video, whichever is shown by now. */
+  rememberTip(key, rest, comment = "") {
+    const state = { ...rest, comment: comment || "" };
+    keepTip(key, state);
+    if (key === this.getTipKey()) {
+      this.markRetryPending(state);
+    }
+  }
+
+  showTipStopped(key, message) {
+    const rest = keptTip(key);
+    if (rest) {
+      rest.message = message;
+    }
+    if (key === this.getTipKey()) {
+      this.videoModal?.setZapStatus(message, "warning");
+    }
+    this.notifyError(message);
+  }
+
+  summarizeShares(shares) {
+    const labels = { platform: "Platform", creator: "Creator" };
+    return shares.map((share) => `${labels[share.type] || "Lightning"} ${share.amount} sats`).join(", ");
+  }
+
+  markRetryPending(rest) {
+    if (!rest.shares.length) {
       this.resetRetryState();
       return;
     }
-
-    this.modalZapRetryState = {
-      shares: validShares,
-      comment: typeof comment === "string" ? comment : this.modalZapCommentValue,
-      createdAt: Date.now(),
-    };
-
-    const summary = validShares
-      .map((share) => {
-        const label =
-          share.type === "platform"
-            ? "Platform"
-            : share.type === "creator"
-            ? "Creator"
-            : "Lightning";
-        return `${label} ${share.amount} sats`;
-      })
-      .join(", ");
-    this.videoModal?.setZapRetryPending(true, { summary });
+    this.modalZapRetryState = rest;
+    const mayChange = mayForgetTip(rest);
+    this.videoModal?.setZapRetryPending(mayChange, { summary: this.summarizeShares(rest.shares) });
+    if (!mayChange) {
+      const key = this.getTipKey();
+      this.videoModal?.showOpenZap?.(openAmount(rest), () => this.dropTip(key));
+      this.videoModal?.setZapSplitSummary(describeOpenParts(rest));
+    }
   }
 
   resetRetryState() {
     this.modalZapRetryState = null;
+    this.videoModal?.showOpenZap?.(null);
     this.videoModal?.setZapRetryPending(false);
   }
 
-  handleZapError({ error, amount, comment, walletSettings }) {
+  handleZapError({ key, error, amount, comment, walletSettings }) {
     const tracker = Array.isArray(error?.__zapShareTracker)
       ? error.__zapShareTracker
       : [];
@@ -1280,6 +1325,14 @@ export default class ZapController {
       failureShares.some((share) =>
         isZapAllowanceExhaustedError(share?.error)
       );
+    const partPaid = tracker.length > failureShares.length;
+    const open = openTip(failureShares, partPaid);
+    if (failureShares.length && !mayForgetTip(open)) {
+      // A part was paid, or may have been: what is open stays open.
+      this.rememberTip(key, open, comment);
+      this.showTipStopped(key, describeOpenTip(open, error));
+      return;
+    }
     if (allowanceExhausted) {
       this.resetRetryState();
     }
@@ -1295,15 +1348,10 @@ export default class ZapController {
         const allowanceMessage = buildZapAllowanceExhaustedMessage(
           allowanceSource
         );
-        const partialSuccess = tracker.length > failureShares.length;
-        const tone = partialSuccess ? "warning" : "error";
-        const statusMessage = partialSuccess
-          ? `Some zap shares succeeded before your wallet allowance was exhausted. ${allowanceMessage}`
-          : allowanceMessage;
-        this.videoModal?.setZapStatus(statusMessage, tone);
-        this.notifyError(statusMessage);
+        this.videoModal?.setZapStatus(allowanceMessage, "error");
+        this.notifyError(allowanceMessage);
       } else {
-        this.markRetryPending(failureShares, comment);
+        this.rememberTip(key, open, comment);
         const summary = failureShares
           .map((share) => {
             const label =
@@ -1315,12 +1363,8 @@ export default class ZapController {
             return `${label} ${share.amount} sats`;
           })
           .join(", ");
-        const tone = tracker.length > failureShares.length ? "warning" : "error";
-        const statusMessage =
-          tracker.length > failureShares.length
-            ? `Partial zap failure. Press Send again to retry: ${summary}.`
-            : `Zap failed. Press Send again to retry: ${summary}.`;
-        this.videoModal?.setZapStatus(statusMessage, tone);
+        const statusMessage = `Zap failed. Press Send again to retry: ${summary}.`;
+        this.videoModal?.setZapStatus(statusMessage, "error");
         this.notifyError(error?.message || statusMessage);
       }
     } else {

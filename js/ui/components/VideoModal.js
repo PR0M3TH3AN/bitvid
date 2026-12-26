@@ -1695,6 +1695,14 @@ export class VideoModal {
     this.zapController.renderZapReceipts(receipts, options);
   }
 
+  showOpenZap(open, onDrop) {
+    this.zapController.showOpenZap(open, onDrop);
+  }
+
+  askZapAgain(text) {
+    return this.zapController.askZapAgain(text);
+  }
+
   setZapPending(pending) {
     this.zapController.setZapPending(pending);
   }

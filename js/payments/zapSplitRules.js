@@ -14,6 +14,9 @@ export const TIP_TERMS_URL = "#view=docs&doc=how-tips-work";
 export const PLATFORM_SHARE_HELD_MESSAGE =
   "Not sent, because the creator's payment did not go through.";
 
+export const PLATFORM_SHARE_WAITS_MESSAGE =
+  "Not sent, because it isn't clear whether the creator was paid.";
+
 export const PLATFORM_SHARE_NOT_SENT_MESSAGE =
   "The creator was paid. bitvid's part wasn't sent.";
 

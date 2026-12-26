@@ -616,6 +616,8 @@
 
   .popover-panel[data-variant="zap"],
   .popover__panel[data-variant="zap"] {
+    max-height: calc(100dvh - var(--space-xl));
+    overflow-y: auto;
     background: var(--color-overlay-veil);
     color: var(--color-subtle);
     border: var(--border-width-hairline) solid
