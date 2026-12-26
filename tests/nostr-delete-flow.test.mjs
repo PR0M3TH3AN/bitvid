@@ -183,7 +183,7 @@ test("delete flow publishes the deletion flag and surfaces relay failures", asyn
   const cached = client.allEvents.get(baseVideo.id);
   assert.equal(cached.deleted, true, "cached original video should be marked deleted");
 
-  const activeKey = `ROOT:${videoRootId}`;
+  const activeKey = `ROOT:${pubkey}:${videoRootId}`;
   const tombstoneValue = client.tombstones.get(activeKey);
   assert.equal(
     tombstoneValue,
@@ -253,7 +253,7 @@ test("tombstone persists across save/restore", async () => {
   const client = new NostrClient();
   client.videoEventVerifier = async (events) => new Set(events.map((e) => e.id));
   const videoRootId = "root-persist";
-  const activeKey = `ROOT:${videoRootId}`;
+  const activeKey = `ROOT:pubkey456:${videoRootId}`;
 
   const legacyVideo = {
     id: "persist-video",
@@ -348,7 +348,7 @@ test("buffered feed guards events older than a tombstone (no resurrection)", asy
   buffer.push(deleteEvent);
   await buffer.scheduleFlush(true);
 
-  const activeKey = `ROOT:${videoRootId}`;
+  const activeKey = `ROOT:pubkey789:${videoRootId}`;
   assert.equal(
     client.tombstones.get(activeKey),
     deleteEvent.created_at,

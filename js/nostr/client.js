@@ -11,7 +11,7 @@
  * - Event Publishing: Handles signing and broadcasting events (Kind 0, 1, 30078, etc.).
  * - State Management:
  *   - `allEvents`: A raw map of all fetched video events.
- *   - `activeMap`: A derived map containing only the *latest* version of each video (deduplicated by `videoRootId`).
+ *   - `activeMap`: A derived map containing only the *latest* version of each video (deduplicated by author and `videoRootId`).
  *   - `rawEvents`: A cache of the exact raw JSON events from relays (for signature verification).
  * - Caching: Implements a dual-layer cache (IndexedDB + localStorage) to restore app state instantly on load.
  * - Signer Management: Orchestrates NIP-07 (Extension), NIP-46 (Remote/Bunker), and NIP-01 (Local nsec) signers.
@@ -48,6 +48,7 @@ import { RelayBatchFetcher } from "./relayBatchFetcher.js";
 // logic below relies on it, and a stale local copy (missing the LEGACY: guard)
 // caused deleted legacy videos to resurrect — keep this imported, not duplicated.
 import { getActiveKey } from "./utils.js";
+import { videoKey } from "../utils/videoKey.js";
 import { createPersistedPlaintextCache } from "./persistedPlaintextCache.js";
 import {
   createWatchHistoryManager,
@@ -317,12 +318,9 @@ import {
 } from "./relayConstants.js";
 import { STANDARD_TIMEOUT_MS } from "../constants.js";
 
-const EVENTS_CACHE_STORAGE_KEY = "bitvid:eventsCache:v1";
 // We use the policy TTL, but currently the storage backend is hardcoded to IDB (with localStorage fallback).
 // Future refactors should make EventsCacheStore dynamic based on CACHE_POLICIES[NOTE_TYPES.VIDEO_POST].storage.
 const EVENTS_CACHE_TTL_MS = CACHE_POLICIES[NOTE_TYPES.VIDEO_POST]?.ttl ?? (10 * 60 * 1000);
-const EVENTS_CACHE_DB_NAME = "bitvid-events-cache";
-const EVENTS_CACHE_DB_VERSION = 1;
 const DEFAULT_VIDEO_REQUEST_LIMIT = 150;
 const MAX_VIDEO_REQUEST_LIMIT = 500;
 
@@ -464,7 +462,7 @@ export class NostrClient {
 
     /**
      * @type {Map<string, object>}
-     * Maps `videoRootId` (or `pubkey:dTag`) to the latest valid Video object.
+     * Maps the author and `videoRootId` (or `pubkey:dTag`) to the latest valid Video object.
      * This is the "materialized view" used by the UI.
      * It automatically deduplicates versions, keeping only the most recent one.
      * @public
@@ -762,9 +760,8 @@ export class NostrClient {
   }
 
   applyRootCreatedAt(video) {
-    if (!video || typeof video !== "object") return;
-    const rootId = video.videoRootId;
-    if (!rootId) return;
+    if (!video?.videoRootId) return;
+    const rootId = videoKey(video);
 
     let currentMin = this.rootCreatedAtByRoot.get(rootId);
     if (currentMin === undefined) {
@@ -4375,6 +4372,8 @@ export class NostrClient {
 
     let localMatches = this.getLocalVideoHistory(video);
 
+    const isOwn = ({ pubkey }) => !targetPubkey || String(pubkey).toLowerCase() === targetPubkey;
+
     // Ensure we have the "Root" event (genesis block) even if we didn't start with it.
     const ensureRootPresence = async () => {
       const normalizedRoot = targetRoot && typeof targetRoot === "string"
@@ -4391,6 +4390,7 @@ export class NostrClient {
 
       const cachedRoot = this.allEvents.get(normalizedRoot);
       if (cachedRoot) {
+        if (!isOwn(cachedRoot)) return;
         this.applyRootCreatedAt(cachedRoot);
         localMatches.push(cachedRoot);
         return;
@@ -4409,7 +4409,7 @@ export class NostrClient {
         const rootEvent = await this.pool.get(this.getHealthyRelays(this.relays), { ids: [normalizedRoot] });
         if (rootEvent && rootEvent.id === normalizedRoot) {
           const processed = this._processAndCacheEvent(rootEvent);
-          if (processed) localMatches.push(processed);
+          if (processed && isOwn(processed)) localMatches.push(processed);
         }
       } catch (error) {
         devLogger.warn(

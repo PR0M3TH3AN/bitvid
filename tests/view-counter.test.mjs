@@ -1067,7 +1067,7 @@ async function testHydrateHistoryPrefersRootEvent() {
     nostrClient.writeRelays = ["wss://relay.example"];
     nostrClient.populateNip71MetadataForVideos = async () => {};
     nostrClient.allEvents = new Map([[latestVideo.id, latestVideo]]);
-    nostrClient.activeMap = new Map([[`ROOT:${rootId}`, latestVideo]]);
+    nostrClient.activeMap = new Map([[`ROOT:pubkey123:${rootId}`, latestVideo]]);
     nostrClient.rootCreatedAtByRoot = new Map();
 
     const history = await nostrClient.hydrateVideoHistory(latestVideo);
@@ -1089,7 +1089,7 @@ async function testHydrateHistoryPrefersRootEvent() {
     // hydrateVideoHistory's contract is to populate the per-root created_at MAP
     // (the earliest revision wins). Assert that directly.
     assert.equal(
-      nostrClient.rootCreatedAtByRoot.get(rootId),
+      nostrClient.rootCreatedAtByRoot.get(`pubkey123:${rootId}`),
       rootEvent.created_at,
       "nostrClient should cache the earliest created_at per root"
     );
@@ -1100,7 +1100,7 @@ async function testHydrateHistoryPrefersRootEvent() {
     syncActiveVideoRootTimestamp({
       activeVideo: latestVideo,
       rootId,
-      timestamp: nostrClient.rootCreatedAtByRoot.get(rootId),
+      timestamp: nostrClient.rootCreatedAtByRoot.get(`pubkey123:${rootId}`),
     });
     assert.equal(
       latestVideo.rootCreatedAt,

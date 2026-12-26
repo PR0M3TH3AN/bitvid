@@ -1,9 +1,11 @@
 // js/utils/videoDeduper.js
 
+import { videoKey } from "./videoKey.js";
+
 /**
  * Given an array of video objects, return only the newest (by created_at) for
- * each videoRootId. If no videoRootId is present, treat the video’s own ID as
- * its root.
+ * each author's videoRootId. If no videoRootId is present, treat the video’s own
+ * ID as its root.
  */
 export function dedupeToNewestByRoot(videos) {
   const map = new Map();
@@ -17,17 +19,17 @@ export function dedupeToNewestByRoot(videos) {
     if (!vid) {
       continue;
     }
-    const rootId = vid.videoRootId || vid.id;
-    if (!rootId) {
+    const key = videoKey(vid);
+    if (!key) {
       continue;
     }
 
-    const existing = map.get(rootId);
+    const existing = map.get(key);
     if (
       !existing ||
       normalizeTimestamp(vid.created_at) > normalizeTimestamp(existing.created_at)
     ) {
-      map.set(rootId, vid);
+      map.set(key, vid);
     }
   }
 

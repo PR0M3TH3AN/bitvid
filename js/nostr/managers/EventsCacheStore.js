@@ -3,7 +3,7 @@ import { CACHE_POLICIES } from "../cachePolicies.js";
 import { NOTE_TYPES } from "../../nostrEventSchemas.js";
 
 const EVENTS_CACHE_TTL_MS = CACHE_POLICIES[NOTE_TYPES.VIDEO_POST]?.ttl ?? (10 * 60 * 1000);
-const EVENTS_CACHE_DB_NAME = "bitvid-events-cache";
+const EVENTS_CACHE_DB_NAME = "bitvid-events-cache-2";
 const EVENTS_CACHE_DB_VERSION = 1;
 const EVENTS_CACHE_IDLE_TIMEOUT_MS = 1500;
 

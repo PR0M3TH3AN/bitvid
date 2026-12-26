@@ -7,6 +7,7 @@ import {
 import { createZapTotalBinder } from "./videoCardZapTotals.js";
 import { normalizeDesignSystemContext } from "../../designSystem.js";
 import { userLogger } from "../../utils/logger.js";
+import { videoKey } from "../../utils/videoKey.js";
 
 const LATE_RELAYS_MS = 30000;
 const NO_VIDEOS = "No public videos available yet. Be the first to upload one!";
@@ -366,15 +367,14 @@ export class VideoListView {
     if (reason !== "subscription" || Date.now() - this.firstCardsAt > LATE_RELAYS_MS) {
       return;
     }
-    const idOf = (video) => video.videoRootId || video.id;
     const screenEnd = this.window?.innerHeight || 0;
     const places = new Map();
     for (const { root, video } of this.videoCardInstances) {
       if (root?.isConnected && root.getBoundingClientRect().top < screenEnd) {
-        places.set(idOf(video), places.size);
+        places.set(videoKey(video), places.size);
       }
     }
-    const placeOf = (video) => places.get(idOf(video)) ?? places.size;
+    const placeOf = (video) => places.get(videoKey(video)) ?? places.size;
     videos.sort((a, b) => placeOf(a) - placeOf(b));
   }
 

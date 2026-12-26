@@ -9,7 +9,7 @@ import { getActiveKey } from '../../js/nostr/utils.js';
 
 describe('js/nostr/utils.js', () => {
   describe('getActiveKey', () => {
-    test('returns ROOT key when videoRootId is present', () => {
+    test('returns the author and the root when videoRootId is present', () => {
       const video = {
         videoRootId: 'root-123',
         id: 'note-456',
@@ -17,7 +17,7 @@ describe('js/nostr/utils.js', () => {
         tags: [['d', 'd-tag-val']]
       };
       const key = getActiveKey(video);
-      assert.strictEqual(key, 'ROOT:root-123');
+      assert.strictEqual(key, 'ROOT:pk1:root-123');
     });
 
     test('returns pubkey:d key when videoRootId is missing but d-tag exists', () => {

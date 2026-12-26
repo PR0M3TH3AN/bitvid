@@ -21,6 +21,7 @@ import {
   NIP71_KINDS,
 } from "../nostr/nip71IngestAdapter.js";
 import { devLogger, userLogger } from "../utils/logger.js";
+import { videoKey } from "../utils/videoKey.js";
 
 const FLUSH_DEBOUNCE_MS = 200;
 // Coalesce ingest-driven feed refreshes so a burst of incoming events can't
@@ -158,9 +159,9 @@ export function createNip71IngestService({
       if (video.invalid || !video.videoRootId) {
         continue;
       }
-      const prev = newestByRoot.get(video.videoRootId);
+      const prev = newestByRoot.get(videoKey(video));
       if (!prev || Number(video.created_at) > Number(prev.created_at)) {
-        newestByRoot.set(video.videoRootId, video);
+        newestByRoot.set(videoKey(video), video);
       }
     }
 
