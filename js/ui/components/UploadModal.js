@@ -174,7 +174,6 @@ export class UploadModal {
 
     // Automation
     this.summaryLocked = true;
-    this.isUploading = false; // Global lock
 
     // Upload Session IDs (to guard against zombie callbacks)
     this.videoUploadId = 0;

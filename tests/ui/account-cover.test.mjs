@@ -113,7 +113,7 @@ test("while an upload runs, the button says what it does", async () => {
 
 test("putting the upload window away keeps a finished upload, × doesn't", () => {
   const doc = makePage();
-  const upload = Object.assign(Object.create(UploadModal.prototype), {
+  const upload = Object.assign(new UploadModal({ getCurrentPubkey: () => "pk1" }), {
     root: doc.getElementById("uploadModal"),
     setGlobalModalState: () => {},
     videoUploadState: { status: "uploading" },
