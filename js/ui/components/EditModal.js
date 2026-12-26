@@ -707,14 +707,12 @@ export class EditModal {
     // A file still on its way isn't for whatever is edited next.
     this._editUploadId = (this._editUploadId || 0) + 1;
     this._runningEditUpload = 0;
+    this.stopVideoUpload?.();
     if (this.root) {
       this.root.classList.add("hidden");
       this.root.setAttribute("aria-hidden", "true");
     }
     this.isVisible = false;
-    // A file still on its way isn't for whatever is edited next.
-    this._editUploadId = (this._editUploadId || 0) + 1;
-    this.stopVideoUpload?.();
     this.modalAccessibility?.deactivate();
     this.setGlobalModalState("editVideo", false);
     const cancelledVideo = this.activeVideo;

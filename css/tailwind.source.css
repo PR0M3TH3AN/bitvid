@@ -745,6 +745,11 @@
     flex: 1 1 60%;
   }
 
+  .video-place-note__presses {
+    display: flex;
+    gap: var(--space-xs);
+  }
+
   .video-place-note__press {
     min-height: var(--video-place-press-min);
     font-size: var(--font-size-min-14);

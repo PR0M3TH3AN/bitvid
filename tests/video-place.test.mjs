@@ -10,6 +10,9 @@ import {
   createVideoPlaceNote,
   PLACE_KEPT,
   PLACE_LEFT_OUT,
+  PLACE_MAYBE_TRACK,
+  PLACE_REST_UNCHECKED,
+  PLACE_STILL_STORED,
   PLACE_TRACK,
   PLACE_UNCHECKED,
 } from "../js/ui/components/videoPlaceNote.js";
@@ -121,7 +124,7 @@ test("only the entry itself is written over", async () => {
 test("a film without a place is the chosen file itself", async () => {
   for (const parts of [
     [ftyp, box("moov", mvhd, box("udta", make), metadata(iphone.filter(([key]) => !/location/.test(key)))), mdat],
-    [ftyp, mdat, box("moov", mvhd), ascii("something behind it")],
+    [ftyp, mdat, box("moov", mvhd), ascii("a few bytes")],
   ]) {
     const chosen = film(parts);
     const found = await readVideoPlace(chosen);
@@ -132,19 +135,54 @@ test("a film without a place is the chosen file itself", async () => {
 
 test("a track of positions is noticed", async () => {
   const cases = [
-    [[ftyp, box("moov", mvhd, trackOf("camm")), mdat], true],
-    [[ftyp, box("moov", mvhd, trackOf("djmd")), mdat], true],
+    [[ftyp, box("moov", mvhd, trackOf("camm")), mdat], "maybe"],
+    [[ftyp, box("moov", mvhd, trackOf("djmd")), mdat], "maybe"],
     [[ftyp, box("moov", mvhd, trackOf("avc1")), mdat], false],
     [[ftyp, box("moov", mvhd, trackOf("mebx", { inside: ascii("com.apple.quicktime.location.ISO6709") })), mdat], true],
     [[ftyp, box("moov", mvhd, trackOf("mebx", { inside: ascii("com.apple.quicktime.video-orientation") })), mdat], false],
     [[ftyp, box("moov", mvhd, box("gps ", u32(0))), mdat], true],
   ];
-  for (const [sample, expected] of [["DEVC GPS5 1 2", true], ["DEVC ACCL 1 2", false], ["other maker", true]]) {
+  for (const [sample, expected] of [["DEVC GPS5 1 2", true], ["DEVC ACCL 1 2", false], ["other maker", "maybe"]]) {
     const data = box("mdat", ascii(sample));
     cases.push([[ftyp, data, box("moov", mvhd, trackOf("gpmd", { sample: [ftyp.length + 8, sample.length] }))], expected]);
   }
   for (const [index, [parts, expected]] of cases.entries()) {
-    assert.equal((await readVideoPlace(film(parts))).hasTrack, expected, `case ${index}`);
+    const { hasTrack, mayHaveTrack } = await readVideoPlace(film(parts));
+    assert.equal(hasTrack || (mayHaveTrack && "maybe"), expected, `case ${index}`);
+  }
+});
+
+test("a Sony camera's track counts only with a latitude in it", async () => {
+  const item = (number, value) => [...u16(number), ...u16(value.length), ...value];
+  const setName = [0x06, 0x0e, 0x2b, 0x34, 0x02, 0x53, 1, 1, 0x0c, 2, 1, 1, 0x7f, 1, 0, 0];
+  const fractions = (...values) => values.flatMap(([above, below]) => [...u32(above), ...u32(below)]);
+  const stretch = (...items) => [
+    ...u16(0x1c), ...new Array(26).fill(0),
+    ...item(0x8000, [1, 2]), ...setName, ...u16(0x8300), ...u16(items.flat().length), ...items.flat(), 0, 0, 0, 0,
+  ];
+  const status = item(0x8509, ascii("V"));
+  const found = item(0x8502, fractions([12, 1], [34, 1], [5600, 100]));
+  const none = stretch(status, item(0x8502, fractions([0, 1], [0, 1], [0, 1])));
+  const cases = [
+    [[stretch(status, found)], true],
+    [[none], false],
+    [[stretch(status, item(0x8502, fractions([0, 0], [0, 0], [0, 0])))], false],
+    [[stretch(status, item(0x8100, fractions([12, 1], [34, 1], [56, 1])))], false],
+    [[stretch(status, [...u16(0x8502), ...u16(9000), 1])], false],
+    [[ascii("something else altogether")], false],
+    [[none, stretch(item(0x8509, ascii("A")), found)], true], // found on the way
+  ];
+  for (const [index, [stretches, expected]] of cases.entries()) {
+    const at = stretches.map((_, i) => ftyp.length + 8 + stretches.slice(0, i).flat().length);
+    const track = box("trak", box("mdia", box("minf", box("stbl",
+      box("stsd", u32(0), u32(1), box("rtmd")),
+      box("stsz", u32(0), u32(Math.max(...stretches.map(({ length }) => length))), u32(at.length)),
+      box("stco", u32(0), u32(at.length), at.flatMap(u32)),
+    ))));
+    const result = await readVideoPlace(film([ftyp, box("mdat", stretches.flat()), box("moov", mvhd, track)]));
+    assert.deepEqual(
+      [result.hasTrack, result.mayHaveTrack, result.isUnchecked], [false, expected, false], `case ${index}`,
+    );
   }
 });
 
@@ -164,6 +202,18 @@ test("what can't be followed stays as it is and is said for MP4 and MOV only", a
     assert.deepEqual([found.hasPlace, found.isUnchecked], [false, isUnchecked], name);
     assert.equal(found.withoutPlace, chosen);
   }
+});
+
+test("data behind the last box isn't passed over in silence", async () => {
+  const tail = ascii("a camera's own data, positions too");
+  const plain = film([ftyp, mdat, box("moov", mvhd), tail]);
+  const found = await readVideoPlace(plain);
+  assert.deepEqual([found.hasPlace, found.isUnchecked], [false, true]);
+  assert.equal(found.withoutPlace, plain);
+
+  const both = await readVideoPlace(film([ftyp, mdat, box("moov", box("udta", xyz())), tail]));
+  assert.deepEqual([both.hasPlace, both.isUnchecked], [true, true]);
+  assert.equal((await bytesOf(both.withoutPlace)).includes(PLACE), false);
 });
 
 test("the film is not read, however long it is", async () => {
@@ -244,6 +294,37 @@ test("a track: nothing goes out before the person says so", async () => {
   }
 });
 
+test("a track that can't be told apart is only a maybe", async () => {
+  const { note, press, said } = makeNote({ mayHaveTrack: true });
+  const result = note.choose("chosen");
+  await tick();
+  assert.equal(said(), PLACE_MAYBE_TRACK);
+  press("Upload anyway");
+  assert.equal(await result, "chosen");
+});
+
+test("left out after the whole file was uploaded: the first upload is still there", async () => {
+  const { note, press, said } = makeNote({ hasPlace: true, withoutPlace: "without" });
+  await note.choose("chosen", () => {});
+  note.uploaded();
+  press("Keep it in");
+  assert.equal(said(), PLACE_KEPT);
+  press("Leave it out");
+  assert.equal(said(), PLACE_LEFT_OUT, "stopped before it was up");
+  press("Keep it in");
+  note.uploaded();
+  press("Leave it out");
+  assert.equal(said(), `${PLACE_LEFT_OUT} ${PLACE_STILL_STORED}`);
+  await note.choose("another", () => {});
+  assert.equal(said(), PLACE_LEFT_OUT);
+});
+
+test("a place found, and an end that couldn't be read: both are said", async () => {
+  const { note, said } = makeNote({ hasPlace: true, isUnchecked: true, withoutPlace: "without" });
+  await note.choose("chosen", () => {});
+  assert.equal(said(), `${PLACE_LEFT_OUT} ${PLACE_REST_UNCHECKED}`);
+});
+
 test("closing the window or choosing another file ends the question", async () => {
   const { note, said } = makeNote({ hasTrack: true });
   const first = note.choose("first");
@@ -304,6 +385,66 @@ test("edit window: the file without the place goes out, then the chosen one, and
     assert.equal(uploads[1].signal.aborted, true);
     assert.equal(window.document.querySelector("#editVideoPlaceNote").childNodes.length, 0);
     await tick();
+  } finally {
+    if (before === undefined) delete globalThis.HTMLElement;
+    else globalThis.HTMLElement = before;
+  }
+});
+
+test("edit window: choosing another file stops the first at once, a finished one stays", async () => {
+  const { window } = new JSDOM(`<div>
+    <button id="editVideoFileBtn"></button><input type="file" id="editVideoFile">
+    <span id="editVideoUploadStatus"></span><div id="editVideoPlaceNote"></div></div>`);
+  const before = globalThis.HTMLElement;
+  globalThis.HTMLElement = window.HTMLElement;
+  try {
+    const uploads = [];
+    const modal = {
+      fields: {},
+      showError: (message) => assert.fail(message),
+      mediaUploader: {
+        resolveActiveConnection: async () => ({ configured: true, unlocked: true, credentials: {} }),
+        uploadVideo: (file, { signal }) =>
+          new Promise((finish, reject) => {
+            uploads.push({ finish, signal });
+            signal.addEventListener("abort", () => reject(signal.reason));
+          }),
+      },
+    };
+    initEditModalUpload(modal, window.document);
+    const picker = window.document.getElementById("editVideoFile");
+    const status = window.document.getElementById("editVideoUploadStatus");
+    const note = window.document.getElementById("editVideoPlaceNote");
+    const plain = film([ftyp, box("moov", mvhd), mdat]);
+    const withTrack = film([ftyp, box("moov", mvhd, trackOf("camm")), mdat]);
+    const choose = (file) => {
+      Object.defineProperty(picker, "files", { value: [file], configurable: true });
+      picker.dispatchEvent(new window.Event("change"));
+    };
+    const until = async (isSo) => {
+      for (let i = 0; !isSo(); i += 1) {
+        assert.ok(i < 200, String(isSo));
+        await tick();
+      }
+    };
+
+    choose(plain);
+    await until(() => uploads.length === 1);
+    assert.match(status.textContent, /Uploading/);
+    choose(withTrack);
+    await until(() => note.querySelector("button"));
+    assert.equal(uploads[0].signal.aborted, true);
+    assert.equal(status.textContent, "", "nothing looks as if it were uploading");
+    Array.from(note.querySelectorAll("button")).at(-1).click();
+
+    choose(plain);
+    await until(() => uploads.length === 2);
+    uploads[1].finish({ url: "https://films.example/new.mp4" });
+    await until(() => /uploaded/.test(status.textContent));
+    choose(withTrack);
+    await until(() => note.querySelector("button"));
+    assert.match(status.textContent, /uploaded/);
+    assert.equal(uploads.length, 2);
   } finally {
     if (before === undefined) delete globalThis.HTMLElement;
     else globalThis.HTMLElement = before;
