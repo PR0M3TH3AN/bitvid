@@ -325,6 +325,21 @@ test("what is open belongs to its own video, and is there again on the way back"
   assert.deepEqual(paid, [sam, sam, bitvid, bitvid]);
 });
 
+test("another author's video with the same root id has nothing open", async () => {
+  video.videoRootId = "holiday";
+  wallet = unanswered;
+  await send(1000);
+  video = { ...video, id: "other", pubkey: "c".repeat(64) };
+  controller.resetState();
+  await form.openZapDialog();
+  await settled();
+  assert.equal($("modalZapAmountInput").readOnly, false);
+  wallet = () => {};
+  await send(1000);
+  assert.equal(sent.at(-2), "lnbc-test-1", "a tip of its own, with its own invoice");
+  assert.deepEqual(paid, [sam, bitvid]);
+});
+
 test("a tip is still on its way and the video is opened again: no second one starts", async () => {
   let answer;
   const slow = new Promise((resolve) => (answer = resolve));

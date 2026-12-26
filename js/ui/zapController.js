@@ -207,7 +207,8 @@ export default class ZapController {
   /** Where this tip belongs: this account's, for this video. */
   getTipKey() {
     const video = this.getCurrentVideo() || {};
-    return tipKey(`video:${video.videoRootId || video.id || ""}`);
+    // A root id is only the author's own: two authors may use the same one.
+    return tipKey(`video:${video.pubkey || ""}:${video.videoRootId || video.id || ""}`);
   }
 
   /** A hint about the creator's host. What is open of a tip matters more. */
