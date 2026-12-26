@@ -50,11 +50,24 @@ export default {
   button: PROVIDER_BUTTON,
   messages: PROVIDER_MESSAGES,
   errorMessage: PROVIDER_MESSAGES.error,
-  async login({ nostrClient } = {}) {
+  async login({ nostrClient, options } = {}) {
     const result = pendingResult;
-    pendingResult = null;
+    // Chosen in the profile: only the account that was asked for will do.
+    const wanted =
+      typeof options?.expectPubkey === "string"
+        ? options.expectPubkey.trim().toLowerCase()
+        : "";
+    const isAnother = Boolean(result && wanted && result.pubkey !== wanted);
+    if (!isAnother) {
+      pendingResult = null;
+    }
 
-    if (!result || typeof result.pubkey !== "string" || !result.pubkey.trim()) {
+    if (
+      isAnother ||
+      !result ||
+      typeof result.pubkey !== "string" ||
+      !result.pubkey.trim()
+    ) {
       const error = new Error("BitLogin sign-in hasn't completed yet.");
       error.code = "provider-unavailable";
       throw error;

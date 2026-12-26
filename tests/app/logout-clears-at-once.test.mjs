@@ -81,3 +81,19 @@ test("a second account's sign-out is not swallowed by the first one's", () => {
 
   assert.deepEqual(done, CLEARED);
 });
+
+test("the feed can load later, or be left to the next account", async () => {
+  for (const [feed, loads] of [["later", 1], ["skip", 0]]) {
+    const { app } = makeApp({ profileLogout: async () => true });
+    let started = 0;
+    app.loadVideos = () => {
+      started += 1;
+      return new Promise(() => {});
+    };
+    app.authService = { logout: async () => ({ previousPubkey: FIRST }) };
+    app._auth.requestLogout = app._auth.requestLogout.bind(app);
+    await app._auth.requestLogout({ feed });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(started, loads, feed);
+  }
+});

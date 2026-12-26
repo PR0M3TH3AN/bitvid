@@ -4866,6 +4866,55 @@
     z-index: 1;
   }
 
+  /* The account while BitLogin is locked: hidden, never cleared. */
+  .is-behind-cover {
+    visibility: hidden !important;
+  }
+
+  .has-account-cover {
+    position: relative;
+    min-height: var(--account-cover-min-block);
+  }
+
+  .account-cover {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-lg);
+    padding: var(--space-lg);
+    text-align: center;
+  }
+
+  #viewContainer > .account-cover {
+    justify-content: flex-start;
+  }
+
+  .account-cover__text,
+  .account-notice__text {
+    font-size: var(--font-size-min-16);
+  }
+
+  .account-notice__text {
+    flex: 1 1 auto;
+  }
+
+  .account-cover__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-md);
+  }
+
+  .account-press {
+    min-height: var(--account-press-min);
+    min-width: var(--account-press-min);
+    flex-shrink: 0;
+  }
+
   .notification-dismiss {
     @apply inline-flex h-8 w-8 items-center justify-center rounded-full border border-transparent transition duration-base ease-out;
     color: inherit;

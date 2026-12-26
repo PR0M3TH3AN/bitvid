@@ -945,6 +945,9 @@ class UserBlockListManager {
       this.loaded = true;
       return;
     }
+    // Answers for somebody who has left since are thrown away.
+    const session = this.ownList.session;
+    const hasLeft = () => session !== this.ownList.session;
 
     const since = Number.isFinite(options?.since)
       ? Math.max(0, Math.floor(options.since))
@@ -1007,6 +1010,7 @@ class UserBlockListManager {
       } catch (error) {
         devLogger.warn("[UserBlockList] Failed to initialize relay pool for subscription", error);
       }
+      if (hasLeft()) return;
     }
     this.ensureBlockListSubscription(normalized, effectiveRelays);
 
@@ -1280,6 +1284,7 @@ class UserBlockListManager {
           events,
           { skipIfEmpty = false, source = "fast" } = {},
         ) => {
+        if (hasLeft()) return;
         const previousState = {
           blockedPubkeys: new Set(this.blockedPubkeys),
           privateBlocks: new Set(this._privateBlocks),
@@ -1593,6 +1598,7 @@ class UserBlockListManager {
           // If permission denied or critical failure
           decryptionError = error;
         }
+        if (hasLeft()) return;
 
         if (decryptionError) {
           this.ownList.doubt();
@@ -1803,6 +1809,7 @@ class UserBlockListManager {
         standardEvents = await standardFetchPromise;
         if (Array.isArray(standardEvents) && standardEvents.length > 0) {
           await applyEvents(standardEvents, { source: "fast-standard" });
+          if (hasLeft()) return;
           this.loaded = true;
         }
       } catch (standardError) {
@@ -1832,7 +1839,7 @@ class UserBlockListManager {
             // Re-apply merged results to catch any legacy blocks
             await applyEvents(combined, { source: "incremental-merge" });
           }
-          if (this.activePubkey === normalized) {
+          if (this.activePubkey === normalized && !hasLeft()) {
             await this._finishLater(normalized);
           }
         })
@@ -1845,8 +1852,10 @@ class UserBlockListManager {
       userLogger.error("[UserBlockList] loadBlocks failed (keeping local state):", error);
       emitStatus({ status: "error", error });
     } finally {
-      this.loaded = true;
-      emitStatus({ status: "settled" });
+      if (!hasLeft()) {
+        this.loaded = true;
+        emitStatus({ status: "settled" });
+      }
     }
   }
 

@@ -15,7 +15,15 @@ import { setModalState as setGlobalModalState } from "../state/appState.js";
 import { createBitloginAdapter } from "../nostr/adapters/bitloginAdapter.js";
 import { setPendingBitloginResult } from "../services/authProviders/bitlogin.js";
 import bitloginProvider from "../services/authProviders/bitlogin.js";
-import { FEATURE_BITLOGIN } from "../constants.js";
+import { FEATURE_BITLOGIN, FEED_TYPES } from "../constants.js";
+import { createBitloginFollower } from "../app/bitloginFollower.js";
+import {
+  closeAccountWindows,
+  createAccountCover,
+  showsAccountView,
+} from "./accountCover.js";
+import { createAccountNotice } from "./accountNotice.js";
+import { getHashViewName, setHashView } from "../hashView.js";
 
 // Vendored, pinned BitLogin widget bundle (scripts/build-bitlogin-widget.mjs).
 // Lazy-imported so its ~350KB never weighs on the main bundle for visitors who
@@ -26,6 +34,9 @@ import { FEATURE_BITLOGIN } from "../constants.js";
 // tag in the modal's static HTML once it resolves.
 const BITLOGIN_WIDGET_BUNDLE_URL = "../../vendor/bitlogin/bitlogin.js";
 const PUBKEY_PATTERN = /^[0-9a-f]{64}$/i;
+
+const normalizePubkey = (value) =>
+  typeof value === "string" ? value.trim().toLowerCase() : "";
 
 let widgetLoadPromise = null;
 
@@ -108,57 +119,93 @@ function attachWidget(app, widget) {
     devLogger.warn("[BitLogin] Failed to load the widget bundle:", error);
   });
 
-  widget.addEventListener("bitlogin-login", async (event) => {
-    const claimedPubkey =
-      event?.detail && typeof event.detail.publicKey === "string"
-        ? event.detail.publicKey.trim()
-        : "";
-    const pubkey = await resolveVerifiedBitloginPubkey(widget, claimedPubkey);
-    if (!pubkey) {
-      userLogger.warn("[BitLogin] Ignored an unverifiable login event.");
-      return;
-    }
+  const follower = createFollower(app, widget);
+  widget.addEventListener("bitlogin-login", follower.onLogin);
+  widget.addEventListener("bitlogin-logout", follower.onLogout);
+  void follower.lookAtStart();
+}
 
-    setPendingBitloginResult({
-      pubkey,
-      signer: createBitloginAdapter(widget, pubkey),
-    });
+function createFollower(app, widget) {
+  const doc = widget.ownerDocument || document;
+  let viewToReopen = "";
 
-    try {
-      await app.authService.requestLogin({ providerId: "bitlogin" });
-      closeLoginModal();
-    } catch (error) {
-      // bitvid rejecting the sign-in (e.g. the invite-only access-control
-      // check) leaves the widget itself still showing its own "Signed in"
-      // screen -- BitLogin succeeded on its own terms, bitvid just didn't
-      // accept the identity. Reset the widget and surface the real reason
-      // through the same error-banner path every other sign-in method uses
-      // (devLogger.warn is a silent no-op outside dev mode -- see
-      // IS_DEV_MODE in config/instance-config.js -- so relying on it here
-      // meant a rejected user saw no feedback at all).
-      userLogger.warn("[BitLogin] Sign-in failed to apply:", error);
-      const maybePromise = app?.handleLoginModalError?.({
-        error,
-        provider: bitloginProvider,
-      });
-      if (maybePromise && typeof maybePromise.then === "function") {
-        maybePromise.catch((handlerError) => {
-          devLogger.warn(
-            "[BitLogin] handleLoginModalError threw:",
-            handlerError,
-          );
-        });
+  return createBitloginFollower({
+    widget,
+    activePubkey: () => normalizePubkey(app.pubkey),
+    cameWithBitlogin: (pubkey) =>
+      (app.authService.cloneSavedProfiles?.() || []).some(
+        (entry) =>
+          normalizePubkey(entry?.pubkey) === pubkey &&
+          entry.providerId === bitloginProvider.id,
+      ),
+    verify: async (event) => {
+      const claimedPubkey =
+        typeof event?.detail?.publicKey === "string"
+          ? event.detail.publicKey.trim()
+          : "";
+      const pubkey = await resolveVerifiedBitloginPubkey(widget, claimedPubkey);
+      if (!pubkey) {
+        userLogger.warn("[BitLogin] Ignored an unverifiable login event.");
       }
-      try {
-        await widget.logout();
-      } catch (logoutError) {
-        devLogger.warn(
-          "[BitLogin] Failed to reset widget after a rejected sign-in:",
-          logoutError,
-        );
+      return pubkey;
+    },
+    createSigner: (pubkey, onSignWaits) =>
+      createBitloginAdapter(widget, pubkey, { onSignWaits }),
+    signIn: async (session) => {
+      const reopen = viewToReopen;
+      viewToReopen = "";
+      const isIn = await signInWith(app, session);
+      if (isIn && reopen) {
+        setHashView(reopen, { preserveVideoParam: true });
       }
-    }
+      return isIn;
+    },
+    // The profile's list of accounts signs in with this one, if asked to.
+    keepForLater: setPendingBitloginResult,
+    signOut: async ({ feed }) => {
+      if (feed === "skip" && showsAccountView(doc)) {
+        viewToReopen = getHashViewName() || FEED_TYPES.FOR_YOU;
+      }
+      const done = app.requestLogout({ feed });
+      closeAccountWindows(doc);
+      await done;
+    },
+    cover: createAccountCover(doc),
+    notice: createAccountNotice(doc),
+    signInWindow: {
+      isOpen: () => {
+        const modal = doc.getElementById("loginModal");
+        return Boolean(modal) && !modal.classList.contains("hidden");
+      },
+      open: () => app.loginModalController?.openModal?.({}),
+      close: closeLoginModal,
+    },
+    log: (error) => devLogger.warn("[BitLogin] Couldn't follow a change:", error),
   });
+}
+
+async function signInWith(app, session) {
+  setPendingBitloginResult(session);
+  try {
+    await app.authService.requestLogin({ providerId: bitloginProvider.id });
+    return true;
+  } catch (error) {
+    // bitvid rejecting the sign-in (e.g. the access-control check) leaves the
+    // widget itself still showing its own "Signed in" screen -- BitLogin
+    // succeeded on its own terms, bitvid just didn't accept the identity. The
+    // follower resets the widget; here the real reason goes through the same
+    // error-banner path every other sign-in method uses (devLogger.warn is a
+    // silent no-op outside dev mode -- see IS_DEV_MODE in
+    // config/instance-config.js -- so relying on it here meant a rejected user
+    // saw no feedback at all).
+    userLogger.warn("[BitLogin] Sign-in failed to apply:", error);
+    try {
+      await app.handleLoginModalError?.({ error, provider: bitloginProvider });
+    } catch (handlerError) {
+      devLogger.warn("[BitLogin] handleLoginModalError threw:", handlerError);
+    }
+    return false;
+  }
 }
 
 /**

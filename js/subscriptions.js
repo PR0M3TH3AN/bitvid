@@ -344,6 +344,9 @@ class SubscriptionsManager {
 
   async updateFromRelays(userPubkey, options = {}) {
     if (!userPubkey) return;
+    // Answers for somebody who has left since are thrown away.
+    const session = this.ownList.session;
+    const hasLeft = () => session !== this.ownList.session;
 
     try {
       this.lastAttemptAt = Date.now();
@@ -387,6 +390,7 @@ class SubscriptionsManager {
             error,
           );
         }
+        if (hasLeft()) return;
       }
       // DECRYPT-RETRY FAST PATH: a retry re-uses the ciphertext we already
       // fetched rather than re-querying relays. The relay data hasn't changed
@@ -433,6 +437,7 @@ class SubscriptionsManager {
           since: incrementalSince,
           timeoutMs: 12000,
         });
+        if (hasLeft()) return;
 
         if (events.length) {
           const deduped = new Map();
@@ -536,6 +541,7 @@ class SubscriptionsManager {
       } catch (error) {
         decryptResult = { ok: false, error };
       }
+      if (hasLeft()) return;
 
       if (!decryptResult.ok) {
         this.ownList.doubt();
@@ -679,6 +685,7 @@ class SubscriptionsManager {
       }
 
     } catch (err) {
+      if (hasLeft()) return;
       this.lastLoadError = err || null;
       this.uiReady = true;
       userLogger.error("[SubscriptionsManager] Failed to update subs from relays:", err);
@@ -688,6 +695,8 @@ class SubscriptionsManager {
   reset() {
     this.stopSubscriptionListSubscription();
     this.ownList.forget();
+    // The next account mustn't wait for this one's load and take it for its own.
+    this.loadingPromise = null;
     this.subscribedPubkeys.clear();
     this.subsEventId = null;
     this.subsEventCreatedAt = null;

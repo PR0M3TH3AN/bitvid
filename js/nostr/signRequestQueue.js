@@ -79,21 +79,35 @@ function createSignError(code, originalError) {
   return error;
 }
 
-function runWithTimeout(operation, timeoutMs) {
+function runWithTimeout(operation, timeoutMs, signer) {
   const resolvedTimeout = resolveTimeoutMs(timeoutMs);
   let timeoutId;
   let timedOut = false;
+  let settled = false;
   const signPromise = Promise.resolve().then(operation);
   const timeoutPromise = new Promise((_, reject) => {
-    timeoutId = setTimeout(() => {
-      timedOut = true;
-      reject(createSignError("timeout", new Error(
-        `signEvent timed out after ${resolvedTimeout}ms`,
-      )));
-    }, resolvedTimeout);
+    const startClock = () => {
+      if (settled) {
+        return;
+      }
+      timeoutId = setTimeout(() => {
+        // A locked signer isn't slow: it waits for its owner, however long that
+        // takes. The time starts anew once it is open.
+        if (signer?.isPaused?.()) {
+          signer.whenReady().then(startClock, () => {});
+          return;
+        }
+        timedOut = true;
+        reject(createSignError("timeout", new Error(
+          `signEvent timed out after ${resolvedTimeout}ms`,
+        )));
+      }, resolvedTimeout);
+    };
+    startClock();
   });
 
   return Promise.race([signPromise, timeoutPromise]).finally(() => {
+    settled = true;
     if (timeoutId) {
       clearTimeout(timeoutId);
     }
@@ -118,6 +132,7 @@ export async function queueSignEvent(signer, event, options = {}) {
   const runSign = async () => runWithTimeout(
     () => signer.signEvent(event),
     options.timeoutMs,
+    signer,
   );
   const queued = queue.then(runSign, runSign);
   signQueues.set(signer, queued.catch(() => {}));

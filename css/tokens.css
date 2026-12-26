@@ -445,6 +445,9 @@
   /* The page's own rem is smaller than 16px. These two never go below their size. */
   --font-size-min-14: max(0.875rem, 14px);
   --font-size-min-16: max(1rem, 16px);
+  /* A finger needs this much, whatever the text size is. */
+  --account-press-min: 44px;
+  --account-cover-min-block: 16rem;
   --font-size-lg: 1.125rem;
   --font-size-xl: 1.5rem;
   --font-size-2xl: 2rem;
