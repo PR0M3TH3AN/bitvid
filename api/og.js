@@ -30,6 +30,7 @@ import {
   ADMIN_LIST_NAMESPACE,
   ADMIN_SUPER_NPUB,
 } from "../js/config.js";
+import { DEFAULT_WHITELIST_MODE_ENABLED } from "../config/instance-config.js";
 import { DEFAULT_RELAY_URLS } from "../js/nostr/toolkit.js";
 import { ADMIN_LIST_IDENTIFIERS } from "../js/nostrEventSchemas.js";
 import { isNeverShownEvent } from "../js/neverShown.js";
@@ -197,7 +198,7 @@ export default async function handler(req, res) {
     // One shared deadline across all three reads.
     const now = Date.now();
     const adminListsFresh =
-      adminListCache.expiresAt > now && adminListCache.whitelist instanceof Set;
+      adminListCache.expiresAt > now && adminListCache.blacklist instanceof Set;
 
     const [videoEvent, whitelistEvent, blacklistEvent] = await Promise.all([
       withTimeout(pool.get(RELAYS, filter), RELAY_TIMEOUT_MS, null),
@@ -221,10 +222,11 @@ export default async function handler(req, res) {
     let blacklist = adminListsFresh ? adminListCache.blacklist : null;
     if (!adminListsFresh) {
       whitelist = extractPubkeySet(whitelistEvent);
-      blacklist = extractPubkeySet(blacklistEvent);
-      // Only cache a whitelist we actually got. Caching an empty one would pin
-      // "whitelist-unavailable" for the whole TTL after a single slow read.
-      if (whitelist.size > 0) {
+      // null means "couldn't be read", which is not the same as an empty list.
+      blacklist = blacklistEvent ? extractPubkeySet(blacklistEvent) : null;
+      // Only cache lists we actually got. Caching a missing one would pin the
+      // general card for the whole TTL after a single slow read.
+      if (blacklist && (whitelist.size > 0 || !DEFAULT_WHITELIST_MODE_ENABLED)) {
         adminListCache = {
           expiresAt: now + ADMIN_LIST_TTL_MS,
           whitelist,
@@ -245,9 +247,12 @@ export default async function handler(req, res) {
     }
 
     const gate = isPubliclyShareable(video, {
-      whitelistEnabled: true,
+      // The site's own switch: when every creator may be seen on the site, their
+      // links carry a picture and title too.
+      whitelistEnabled: DEFAULT_WHITELIST_MODE_ENABLED,
       whitelist,
       blacklist,
+      blacklistRequired: true,
     });
 
     if (!gate.allowed) {

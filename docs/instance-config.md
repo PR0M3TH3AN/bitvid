@@ -148,6 +148,8 @@ can be injected at build time.
     storage preference exists.
   - **Why change it:** Set to `true` to start in whitelist-only mode, or `false`
     to allow all creators by default.
+  - **Also decides:** whose videos get their own picture and title when a link is
+    pasted into a chat (`api/og.js`).
 
 - **`ALLOW_NSFW_CONTENT`**
   - **What it does:** Controls whether content marked `isNsfw` is visible in

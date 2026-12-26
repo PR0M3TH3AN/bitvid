@@ -76,6 +76,14 @@ test("surfaces nip71.publishedAt so the feed skips per-video history fetches", (
   assert.equal(noPublished.nip71.publishedAt, 1699999999);
 });
 
+test("a content-warning without a reason still marks the video as adult", () => {
+  const base = foreignEvent();
+  for (const tag of [["content-warning"], ["content-warning", ""]]) {
+    const v = buildVideoFromNip71Event({ ...base, tags: [...base.tags, tag] });
+    assert.equal(v.isNsfw, true);
+  }
+});
+
 test("content-warning maps to isNsfw so the NSFW gate applies", () => {
   const clean = buildVideoFromNip71Event(foreignEvent());
   assert.equal(clean.isNsfw, false);

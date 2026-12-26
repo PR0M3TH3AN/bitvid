@@ -112,6 +112,11 @@ export function isPubliclyShareable(video, options = {}) {
   if (blacklist && blacklist.has(pubkey)) {
     return { allowed: false, reason: "blacklisted" };
   }
+  // With every creator allowed, the block list is the only list left to ask. If
+  // it couldn't be read, we can't say the author isn't on it.
+  if (options.blacklistRequired && !blacklist) {
+    return { allowed: false, reason: "blacklist-unavailable" };
+  }
 
   if (options.whitelistEnabled) {
     const whitelist =

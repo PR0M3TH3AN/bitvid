@@ -156,6 +156,11 @@ export class PersistenceManager {
         continue;
       }
 
+      // Drop unreadable answers an earlier version stored for a shared link.
+      if (video.invalid) {
+        continue;
+      }
+
       // Drop audio-only notes (podcasts/music) cached before the audio guard
       // existed so they don't get rehydrated into the feed. See TODO #60.
       if (isNeverShownVideo(video) || isAudioOnlyVideoObject(video)) {

@@ -32,6 +32,7 @@ import {
   populateNip71MetadataForVideos as populateNip71MetadataForVideosHelper,
   processNip71Events as processNip71EventsHelper,
 } from "./nip71.js";
+import { readVideoEvent } from "./readVideoEvent.js";
 import {
   handlePublishNip94,
   handlePublishNip71,
@@ -4108,13 +4109,8 @@ export class NostrClient {
       } else {
         this.applyTombstoneGuard(local);
       }
-      if (!includeRaw) {
-        return local;
-      }
-
-      if (localRaw) {
-        return { video: local, rawEvent: localRaw };
-      }
+      if (!includeRaw) return local;
+      if (localRaw) return { video: local, rawEvent: localRaw };
     }
 
     const rawEvent = await this.fetchRawEventById(eventId);
@@ -4126,7 +4122,12 @@ export class NostrClient {
       return { video: local || null, rawEvent: null };
     }
 
-    const video = convertEventToVideo(rawEvent);
+    const video = readVideoEvent(rawEvent);
+    if (video.invalid || isAudioOnlyVideoObject(video)) {
+      // Not kept, raw or read: a later look may find a readable copy.
+      this.rawEvents.delete(eventId);
+      return includeRaw ? { video: null, rawEvent } : null;
+    }
     this.applyRootCreatedAt(video);
     const activeKey = getActiveKey(video);
     if (video.deleted) {
@@ -4135,7 +4136,8 @@ export class NostrClient {
       this.applyTombstoneGuard(video);
     }
     this.allEvents.set(eventId, video);
-    this.dirtyEventIds.add(eventId);
+    // Other apps' videos come from the live feed each visit, not from storage.
+    if (!video.foreign) this.dirtyEventIds.add(eventId);
 
     if (includeRaw) {
       return { video, rawEvent };

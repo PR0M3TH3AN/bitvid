@@ -3,8 +3,8 @@
 // apps (Nostube etc.) — matching what the main feed shows via ingest. Previously
 // the profile fetched only kind-30078, so cross-posted NIP-71 videos were absent.
 
-import { convertEventToVideo as sharedConvertEventToVideo } from "./nostr/index.js";
-import { buildVideoFromNip71Event, NIP71_KINDS } from "./nostr/nip71IngestAdapter.js";
+import { NIP71_KINDS } from "./nostr/nip71IngestAdapter.js";
+import { readVideoEvent } from "./nostr/readVideoEvent.js";
 import { isNeverShownVideo } from "./neverShown.js";
 
 // Two filters for one author: native video notes (kind 30078, tagged "video")
@@ -22,11 +22,7 @@ export function buildChannelVideoFilters(pubkey, { limit = 200 } = {}) {
 // standard kind-30078 converter. May return an { invalid: true } object — the
 // caller filters those out (same contract as convertEventToVideo).
 export function convertChannelEvent(entry) {
-  const kind = Number(entry?.kind);
-  if (NIP71_KINDS.has(kind)) {
-    return buildVideoFromNip71Event(entry);
-  }
-  return sharedConvertEventToVideo(entry);
+  return readVideoEvent(entry);
 }
 
 // Reconcile a fresh live fetch with already-known events (the in-memory video
