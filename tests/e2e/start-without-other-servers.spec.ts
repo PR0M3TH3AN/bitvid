@@ -52,23 +52,27 @@ test("a relay that connects after five seconds: the waiting picture, then the vi
     await new Promise((resolve) => setTimeout(resolve, 5500));
     socket.connectToServer();
   });
-  // Notes every sentence the list shows on the way.
+  // Notes every sentence the page shows on the way.
   await page.addInitScript(() => {
-    const seen: string[] = ((window as any).__listSaid = []);
+    const seen: string[] = ((window as any).__pageSaid = []);
     new MutationObserver(() => {
-      const text = document.getElementById("videoList")?.textContent || "";
-      for (const words of ["Fetching", "can't connect", "Be the first to upload one!"]) {
+      const text = document.getElementById("viewContainer")?.textContent || "";
+      for (const words of ["Loading", "Fetching", "can't connect", "Be the first to upload one!"]) {
         if (text.includes(words) && !seen.includes(words)) seen.push(words);
       }
     }).observe(document, { childList: true, subtree: true });
   });
   await page.setViewportSize({ width: 375, height: 740 });
   const opened = gotoApp("/");
-  await page.locator("#videoList").getByText(/Fetching/).first().waitFor({ timeout: 60_000 });
+  // The view itself comes after the relays, so the page has to say so before.
+  await expect(page.locator("#viewContainer").getByText("Loading…")).toBeVisible({ timeout: 5000 });
   await page.screenshot({ path: testInfo.outputPath("late-relay-waiting-phone.png") });
   await opened;
   await expect(page.locator("#videoList").getByText("Came late").first()).toBeVisible({ timeout: 60_000 });
-  expect(await page.evaluate(() => (window as any).__listSaid)).toEqual(["Fetching"]);
+  const said = await page.evaluate(() => (window as any).__pageSaid);
+  expect(said[0]).toBe("Loading");
+  expect(said).not.toContain("can't connect");
+  expect(said).not.toContain("Be the first to upload one!");
 });
 
 test("with no relay reachable either, the page opens and says it", async ({ page }, testInfo) => {
