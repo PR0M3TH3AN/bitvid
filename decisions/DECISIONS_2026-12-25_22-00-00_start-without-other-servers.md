@@ -7,3 +7,4 @@
 - An empty list used to say "Be the first to upload one!" also when no relay could be reached. Now it says that.
 - That sentence waits until connecting has really failed: every relay has refused or given up, or fifteen seconds have passed without an answer. Until then the list keeps its waiting picture.
 - A refused connection counted as a good one, so bitvid never tried again. Now it does (after 2, 4, 8, 16 and 32 seconds at most), and the open lists ask again as soon as a relay is there. The videos come without a reload.
+- The Nostr library drops a connection that takes longer than 4.4 seconds to open, and starts over at the next question. A relay that always needs longer was never reached. Now one question still waits only 4.4 seconds, but the connection goes on opening for up to thirty, and whoever asks next joins it.

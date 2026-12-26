@@ -1854,8 +1854,12 @@ export class NostrService {
           // use loadOlderVideos when the user scrolls for backfill.
           since: this.nostrClient.getLatestCachedCreatedAt() || undefined,
           limit: this.nostrClient.clampVideoRequestLimit(200),
-          // Every relay has answered or given up.
-          onEose: () => answered(),
+          // Every relay has answered or given up; one that is still opening hasn't.
+          onEose: () => {
+            if (!this.nostrClient.connectionManager?.isStillOpening()) {
+              answered();
+            }
+          },
         };
         const subscription = this.nostrClient.subscribeVideos(
           (updatedVideos) => {

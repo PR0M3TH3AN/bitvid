@@ -12,6 +12,9 @@ import {
 } from "../constants.js";
 
 export const RELAY_CONNECT_TIMEOUT_MS = SHORT_TIMEOUT_MS;
+/** How long one question waits for a connection, and how long the connection may take to open. */
+export const RELAY_OPENING_WAIT_MS = 4400;
+export const RELAY_OPENING_LIMIT_MS = 30000;
 export const RELAY_RECONNECT_BASE_DELAY_MS = 2000;
 export const RELAY_RECONNECT_MAX_DELAY_MS = LONG_TIMEOUT_MS;
 export const RELAY_RECONNECT_MAX_ATTEMPTS = 5;

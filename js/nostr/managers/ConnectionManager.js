@@ -15,6 +15,8 @@ import {
 } from "../countDiagnostics.js";
 import {
   RELAY_CONNECT_TIMEOUT_MS,
+  RELAY_OPENING_LIMIT_MS,
+  RELAY_OPENING_WAIT_MS,
   RELAY_RECONNECT_BASE_DELAY_MS,
   RELAY_RECONNECT_MAX_DELAY_MS,
   RELAY_RECONNECT_MAX_ATTEMPTS,
@@ -97,6 +99,7 @@ export class ConnectionManager {
     this.relayReconnectAttempt = 0;
     this.countRequestCounter = 0;
     this.onReconnected = null;
+    this.openingRelays = new Map();
   }
 
   async ensurePool() {
@@ -152,8 +155,12 @@ export class ConnectionManager {
 
       if (typeof instance.ensureRelay === "function") {
         const originalEnsureRelay = instance.ensureRelay.bind(instance);
-        instance.ensureRelay = async (url) => {
-          const relay = await originalEnsureRelay(url);
+        instance.ensureRelay = async (url, params) => {
+          const relay = await this.joinOpening(
+            url,
+            originalEnsureRelay(url, { connectionTimeout: RELAY_OPENING_LIMIT_MS }),
+            params?.connectionTimeout || RELAY_OPENING_WAIT_MS,
+          );
           if (relay && typeof relay.setMaxListeners === "function") {
             try {
               relay.setMaxListeners(200);
@@ -186,6 +193,38 @@ export class ConnectionManager {
 
     this.poolPromise = shared;
     return shared;
+  }
+
+  /**
+   * One question waits only so long for a slow connection. The connection itself
+   * goes on opening, and whoever asks next joins it instead of starting over.
+   */
+  async joinOpening(url, opening, waitMs) {
+    this.openingRelays.set(url, (this.openingRelays.get(url) || 0) + 1);
+    const settled = () => {
+      const left = this.openingRelays.get(url) - 1;
+      if (left) {
+        this.openingRelays.set(url, left);
+      } else {
+        this.openingRelays.delete(url);
+      }
+    };
+    opening.then(settled, settled);
+    let timer;
+    const tooLong = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("connection timed out")), waitMs);
+    });
+    try {
+      return await Promise.race([opening, tooLong]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** True while no relay is connected and at least one may still be. */
+  isStillOpening() {
+    const states = this.pool?.listConnectionStatus?.();
+    return this.openingRelays.size > 0 && ![...(states?.values() || [])].some(Boolean);
   }
 
   /** The end of an answer also comes when the connection was refused. */

@@ -22,6 +22,8 @@ const script = await readFile(new URL("../vendor/nostr-tools.bundle.min.js", imp
 const library = new Function(`${script}\nreturn NostrTools;`)();
 globalThis.NostrTools = window.NostrTools = library;
 const { NostrClient } = await import("../js/nostr/client.js");
+// In Node the client would take the npm copy, which opens connections differently.
+(await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
 const { NostrService } = await import("../js/services/nostrService.js");
 const { createFeedCoordinator } = await import("../js/app/feedCoordinator.js");
 const { VideoListView } = await import("../js/ui/views/VideoListView.js");
@@ -108,13 +110,20 @@ const until = async (check, ms) => {
   while (!check() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 25));
 };
 
-test("a relay that connects after five seconds: waiting, then the videos, nothing in between", async () => {
-  open = (letIn) => setTimeout(letIn, 5500);
-  const visit = page();
-  await start(visit);
-  await until(() => visit.said.includes("film"), 15000);
-  assert.deepEqual(visit.said, ["waiting", "film"]);
-});
+for (const seconds of [5.5, 11]) {
+  test(`a relay that connects after ${seconds} seconds: waiting, then the videos, nothing in between`, async () => {
+    let connections = 0;
+    open = (letIn) => {
+      connections += 1;
+      setTimeout(letIn, seconds * 1000);
+    };
+    const visit = page();
+    await start(visit);
+    await until(() => visit.said.includes("film"), 20000);
+    assert.deepEqual(visit.said, ["waiting", "film"]);
+    assert.equal(connections, 1);
+  });
+}
 
 test("a relay that refuses at first: the sentence, then the videos without a reload", async () => {
   const begin = Date.now();
@@ -125,18 +134,23 @@ test("a relay that refuses at first: the sentence, then the videos without a rel
   assert.deepEqual(visit.said, ["waiting", "no connection", "film"]);
 });
 
-test("a relay that never opens: waiting for fifteen seconds, then the sentence", async (t) => {
+test("a relay that never opens: waiting for fifteen seconds, then the sentence", async () => {
   open = () => {};
   const visit = page();
-  Object.assign(visit.client, { pool: { listConnectionStatus: () => new Map([[RELAY, false]]) }, init: async () => {}, subscribeVideos: () => ({ unsub() {} }) });
-  t.mock.timers.enable({ apis: ["setTimeout"] });
   await start(visit);
-  t.mock.timers.tick(14900);
-  await new Promise(setImmediate);
-  assert.deepEqual(visit.said, ["waiting"]);
-  t.mock.timers.tick(200);
-  await new Promise(setImmediate);
+  const begin = Date.now();
+  await until(() => visit.said.length > 1, 20000);
   assert.deepEqual(visit.said, ["waiting", "no connection"]);
+  assert.ok(Date.now() - begin > 13000);
+});
+
+test("a relay that never opens holds a question no longer than before", async () => {
+  open = () => {};
+  const { client } = page();
+  const pool = await client.ensurePool();
+  const begin = Date.now();
+  await assert.rejects(pool.ensureRelay(RELAY), /timed out/);
+  assert.ok(Date.now() - begin < 5000);
 });
 
 test("an empty playlist is not left waiting, and the first list does not replace it", async () => {
