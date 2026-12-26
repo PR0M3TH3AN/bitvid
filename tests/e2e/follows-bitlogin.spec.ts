@@ -5,18 +5,21 @@
  */
 
 import type { Page } from "@playwright/test";
+import { finalizeEvent } from "nostr-tools";
 import { test, expect } from "./helpers/bitvidTestFixture";
+import { CLIP } from "./helpers/clip";
 
 const ACCOUNT = "a".repeat(64);
 const LOCKED = "BitLogin is locked. Unlock it to go on.";
 
 /** Reports as the form does: the event first, its new screen right after. */
-async function tell(page: Page, what: "in" | "locked" | "out") {
+async function tell(page: Page, what: "in" | "locked" | "out", account = ACCOUNT) {
   await page.evaluate(
     ([what, account]) => {
       const form = document.getElementById("bitloginWidget") as any;
       form.getPublicKey = async () => account;
-      form.signEvent = async (event: object) => ({ ...event, pubkey: account });
+      form.signEvent = (event: object) =>
+        (window as any).signForTest?.(event) ?? Promise.resolve({ ...event, pubkey: account });
       form.logout = async () => {};
       form.dispatchEvent(
         new CustomEvent(what === "in" ? "bitlogin-login" : "bitlogin-logout", {
@@ -26,11 +29,11 @@ async function tell(page: Page, what: "in" | "locked" | "out") {
       form.lock = { on: true, locked: what === "locked", device: false };
       form.goto(what === "locked" ? "unlock" : "welcome");
     },
-    [what, ACCOUNT],
+    [what, account],
   );
 }
 
-async function signIn(page: Page) {
+async function signIn(page: Page, account?: string) {
   await page.waitForFunction(
     () =>
       customElements.get("bitlogin-auth") &&
@@ -38,7 +41,7 @@ async function signIn(page: Page) {
     undefined,
     { timeout: 60_000 },
   );
-  await tell(page, "in");
+  await tell(page, "in", account);
   await expect(page.locator("#profileButton")).toBeVisible({ timeout: 30_000 });
 }
 
@@ -127,6 +130,95 @@ for (const [size, width, height] of [
     await page.screenshot({ path: testInfo.outputPath(`locked-profile-${size}.png`) });
   });
 }
+
+/**
+ * The upload window with a film on its way. The window, its file field and
+ * "Publish" are the page's own; only the storage behind them is a stand-in, and
+ * the notes are signed with the test account and go to the relay on this machine.
+ */
+async function uploadFilm(page: Page, secretKey: string) {
+  await page.exposeFunction("signForTest", (event: any) =>
+    finalizeEvent(event, Uint8Array.from(Buffer.from(secretKey, "hex"))),
+  );
+  await page.evaluate(async () => {
+    const { getApplication } = await import("/js/applicationContext.js" as string);
+    const upload = getApplication().uploadModal;
+    const connection = { id: "one", provider: "cloudflare_r2", meta: { bucket: "films" } };
+    upload.storageService = {
+      isUnlocked: () => true,
+      listConnections: async () => [connection],
+      getConnection: async () => ({ ...connection, bucket: "films" }),
+    };
+    upload.mediaUploader.uploadVideo = (_: File, { signal }: { signal: AbortSignal }) =>
+      new Promise((resolve) => {
+        (window as any).__upload = {
+          signal,
+          finish: () =>
+            resolve({ url: "https://films.example/film.webm", key: "film.webm", hasValidInfoHash: false }),
+        };
+      });
+  });
+  await page.locator("#uploadButton").click();
+  await page.waitForFunction(async () => {
+    const { getApplication } = await import("/js/applicationContext.js" as string);
+    return getApplication().uploadModal.activeCredentials;
+  });
+  await page.locator("#uploadModal #input-title").fill("Through the window");
+  await page
+    .locator("#uploadModal #input-file")
+    .setInputFiles({ name: "film.webm", mimeType: "video/webm", buffer: CLIP });
+  await page.waitForFunction(() => (window as any).__upload);
+}
+const finishUpload = (page: Page) => page.evaluate(() => (window as any).__upload.finish());
+const filmsAtRelay = async (relay: any) =>
+  (await (await fetch(`${relay.httpUrl}/events`)).json())
+    .filter((event: any) => event.content.includes("Through the window") && event.kind === 30078)
+    .map((event: any) => JSON.parse(event.content).url);
+
+test.describe("a film in the upload window", () => {
+  test.beforeEach(async ({ page, clearRelay, gotoApp, testPubkey, testPrivateKey }) => {
+    await clearRelay();
+    await gotoApp("/");
+    await signIn(page, testPubkey);
+    await uploadFilm(page, testPrivateKey);
+  });
+
+  test("uploaded and published: its address goes out", async ({ page, relay }) => {
+    await finishUpload(page);
+    await page.locator("#uploadModal #btn-submit").click();
+    await expect(page.locator("#uploadModal")).toBeHidden({ timeout: 60_000 });
+    expect(await filmsAtRelay(relay)).toEqual(["https://films.example/film.webm"]);
+  });
+
+  test("locked on the way, then unlocked: film and words are there and go out", async ({
+    page, relay, testPubkey,
+  }) => {
+    await tell(page, "locked");
+    const cover = page.locator("#uploadModal .account-cover");
+    await expect(cover.getByRole("button", { name: "Stop the upload" })).toBeVisible();
+    await finishUpload(page);
+    await expect(cover.getByRole("button", { name: "Close" })).toBeVisible();
+    await tell(page, "in", testPubkey);
+    await expect(cover).toHaveCount(0);
+    await expect(page.locator("#uploadModal #input-title")).toHaveValue("Through the window");
+    await expect(page.locator("#uploadModal #result-video-url")).toHaveValue(
+      "https://films.example/film.webm",
+    );
+    await page.locator("#uploadModal #btn-submit").click();
+    await expect(page.locator("#uploadModal")).toBeHidden({ timeout: 60_000 });
+    expect(await filmsAtRelay(relay)).toEqual(["https://films.example/film.webm"]);
+  });
+
+  test("signed out on the way: the upload stops, and nothing is published", async ({ page, relay }) => {
+    await tell(page, "out");
+    await expect(page.locator("#uploadModal")).toBeHidden();
+    expect(await page.evaluate(() => (window as any).__upload.signal.aborted)).toBe(true);
+    await finishUpload(page); // too late
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+    expect(await page.locator("#uploadModal #result-video-url").inputValue()).toBe("");
+    expect(await filmsAtRelay(relay)).toEqual([]);
+  });
+});
 
 test("a video that is playing goes on through a lock and a sign-out", async ({
   page, seedEvent, clearRelay, gotoApp,
