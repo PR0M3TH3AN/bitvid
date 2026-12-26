@@ -6,3 +6,4 @@ All with exit code 0, by hand, with made-up data, a stand-in wallet, stand-in re
 - `npm run build:css` and `npm run lint`.
 - Looked at in a browser at 340, 375 and 1280.
 - Not tried: a real wallet, a real payment, a real BitLogin lock, Firefox by hand. The browser tests run on GitHub.
+- After the formatter broke one `padding` over lines: the built CSS says the same, apart from line breaks, and the formatter has nothing left to change.
