@@ -49,6 +49,7 @@ test("a generic-S3 upload publishes a valid note whose objects deleteVideoStorag
       uploadedKeys.push(key);
     },
     calculateTorrentInfoHash: async () => INFO_HASH,
+    preparePicture: async (picture) => picture,
     userLogger: { warn() {}, error() {} },
     // buildR2Key, buildS3ObjectUrl, normalizeVideoNotePayload,
     // buildStoragePointer*, getVideoNoteErrorMessage stay REAL (defaultDeps).

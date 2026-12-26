@@ -1,10 +1,17 @@
 import { buildProfileMetadataEvent } from "../../nostrEventSchemas.js";
 import { buildPublicUrl, buildR2Key } from "../../r2.js";
 import { devLogger } from "../../utils/logger.js";
+import {
+  BANNER_LONGEST_SIDE,
+  PICTURE_LONGEST_SIDE,
+  pictureErrorText,
+  pictureToPublish,
+} from "../../utils/pictureToPublish.js";
 
 export class ProfileEditController {
-  constructor(mainController) {
+  constructor(mainController, { preparePicture = pictureToPublish } = {}) {
     this.mainController = mainController;
+    this.preparePicture = preparePicture;
 
     this.profileEditBtn = null;
     this.profileEditBackBtn = null;
@@ -223,7 +230,7 @@ export class ProfileEditController {
       type === "picture" ? this.editPictureUploadBtn : this.editBannerUploadBtn;
 
     if (!fileInput || !fileInput.files.length) return;
-    const file = fileInput.files[0];
+    const chosenFile = fileInput.files[0];
 
     try {
       if (uploadBtn) {
@@ -237,7 +244,13 @@ export class ProfileEditController {
         return;
       }
 
-      const key = buildR2Key(pubkey, file);
+      const file = await this.preparePicture(chosenFile, {
+        longestSide:
+          type === "banner" ? BANNER_LONGEST_SIDE : PICTURE_LONGEST_SIDE,
+      });
+      // Every picture has the same name: without the time, a new one would take
+      // the place of the last, and browsers would go on showing that.
+      const key = buildR2Key(pubkey, file, Date.now());
       await r2Service.uploadFile({
         file,
         ...credentials,
@@ -250,7 +263,10 @@ export class ProfileEditController {
 
       fileInput.value = "";
     } catch (error) {
-      this.mainController.showError("Upload failed: " + (error.message || "Unknown error"));
+      this.mainController.showError(
+        pictureErrorText(error, "Upload failed: " + (error.message || "Unknown error")),
+      );
+      fileInput.value = ""; // so the next choice is noticed
       devLogger.error("Upload error:", error);
     } finally {
       if (uploadBtn) {

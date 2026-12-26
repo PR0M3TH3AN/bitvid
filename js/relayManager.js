@@ -574,6 +574,10 @@ class RelayPreferencesManager {
     const filter = { kinds: [10002], authors: [normalizedPubkey], limit: 1 };
     const targetRelays = this.getPublishTargets();
     const applyEvents = (events, { skipIfEmpty = false } = {}) => {
+      if (this.loadedPubkey !== normalizedPubkey) {
+        // Somebody else is here by now, or nobody.
+        return { ok: false, reason: "account-changed" };
+      }
       if (!Array.isArray(events) || !events.length) {
         if (skipIfEmpty) {
           return null;

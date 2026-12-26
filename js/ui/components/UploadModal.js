@@ -8,10 +8,6 @@ import {
   getVideoNoteErrorMessage,
   normalizeVideoNotePayload,
 } from "../../services/videoNotePayload.js";
-import {
-  calculateTorrentInfoHash,
-  createTorrentMetadata,
-} from "../../utils/torrentHash.js";
 import { sanitizeBucketName } from "../../storage/r2-mgmt.js";
 import { buildR2Key, buildPublicUrl } from "../../r2.js";
 import { buildS3ObjectUrl } from "../../services/s3Service.js";
@@ -31,7 +27,9 @@ import {
   requestDefaultExtensionPermissions,
 } from "../../nostrClientFacade.js";
 import { UI_FEEDBACK_DELAY_MS } from "../../constants.js";
+import { pictureErrorText } from "../../utils/pictureToPublish.js";
 import { showConfirm } from "../confirmDialog.js";
+import { createVideoPlaceNote } from "./videoPlaceNote.js";
 import {
   ensureStorageUnlockedForUpload,
   resetThumbnailPicker,
@@ -39,16 +37,6 @@ import {
   pickTargetConnection,
   renderConnectionPicker,
 } from "./uploadModalStorageUnlock.js";
-
-const INFO_HASH_PATTERN = /^[a-f0-9]{40}$/;
-
-function normalizeInfoHash(value) {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
-}
-
-function isValidInfoHash(value) {
-  return INFO_HASH_PATTERN.test(value);
-}
 
 export class UploadModal {
   constructor({
@@ -186,7 +174,6 @@ export class UploadModal {
 
     // Automation
     this.summaryLocked = true;
-    this.isUploading = false; // Global lock
 
     // Upload Session IDs (to guard against zombie callbacks)
     this.videoUploadId = 0;
@@ -403,6 +390,7 @@ export class UploadModal {
     if (this.inputs.file) {
         this.inputs.file.addEventListener("change", (e) => this.handleVideoSelection(e));
     }
+    this.videoPlaceNote = createVideoPlaceNote(this.root.querySelector("#video-place-note"));
 
     // Close
     this.closeButton.addEventListener("click", () => this.close());
@@ -549,14 +537,16 @@ export class UploadModal {
   // upload; failures just leave the metadata unset.
   async captureVideoMetadata(file) {
       this.capturedMetadata = null;
+      this.capturedFrom = file;
       if (!file || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
           return;
       }
       const objectUrl = URL.createObjectURL(file);
       try {
-          this.capturedMetadata = await probeVideoMetadata(objectUrl);
+          const found = await probeVideoMetadata(objectUrl);
+          if (this.capturedFrom === file) this.capturedMetadata = found;
       } catch (error) {
-          this.capturedMetadata = null;
+          if (this.capturedFrom === file) this.capturedMetadata = null;
       } finally {
           try {
               URL.revokeObjectURL(objectUrl);
@@ -569,9 +559,6 @@ export class UploadModal {
   async handleVideoSelection(e) {
       const file = e.target.files?.[0];
       if (!file) return;
-
-      // Probe dimensions/duration in the background while the upload proceeds.
-      void this.captureVideoMetadata(file);
 
       if (!this.storageConfigured) {
           this.showError("Please configure storage before selecting a file.");
@@ -589,8 +576,37 @@ export class UploadModal {
           }
       }
 
+      this.dropRunningVideoUpload();
+      const chosen = await this.videoPlaceNote.choose(file, (other) => this.startVideoUpload(other));
+      if (chosen === null) {
+          e.target.value = ""; // Cancelled
+      }
+      if (chosen) {
+          // Probe dimensions/duration in the background while the upload proceeds.
+          void this.captureVideoMetadata(file);
+          await this.startVideoUpload(chosen);
+      }
+  }
+
+  /** Another file was chosen: one still on its way stops, a finished one stays. */
+  dropRunningVideoUpload() {
+      if (this.videoUploadState.status !== 'uploading') return;
+      this.videoUploadId++;
+      this.videoUploadStop?.abort();
+      this.videoUploadState = { status: 'idle', progress: 0, url: '', key: '', file: null };
+      this.torrentState = { status: 'idle', infoHash: '', magnet: '', url: '', file: null };
+      this.sourceSections.progress?.classList.add("hidden");
+      this.sourceSections.results?.classList.add("hidden");
+      for (const field of Object.values(this.results)) {
+          if (field) field.value = "";
+      }
+  }
+
+  async startVideoUpload(file) {
       // Start new session
       const currentUploadId = ++this.videoUploadId;
+      this.videoUploadStop?.abort();
+      this.videoUploadStop = new AbortController();
 
       // Reset UI classes
       if (this.statusText.uploadMain) {
@@ -626,6 +642,7 @@ export class UploadModal {
 
       try {
           const result = await this.mediaUploader.uploadVideo(file, {
+              signal: this.videoUploadStop.signal,
               provider: this.activeProvider,
               credentials: this.activeCredentials,
               onProgress: ({ fraction, label }) => {
@@ -639,6 +656,7 @@ export class UploadModal {
 
           // Video Complete
           this.videoUploadState.status = 'complete';
+          this.videoPlaceNote?.uploaded();
           this.videoUploadState.url = result.url;
           this.videoUploadState.key = result.key;
           this.videoUploadState.storagePointer = result.storagePointer;
@@ -745,7 +763,8 @@ export class UploadModal {
           userLogger.error("Thumbnail upload failed:", err);
           this.thumbnailUploadState.status = 'error';
           this.updateThumbnailProgress(null, "Failed.");
-          this.showError("Thumbnail upload failed.");
+          this.showError(pictureErrorText(err, "Thumbnail upload failed."));
+          this.resetThumbnailPicker(); // so the next choice is noticed
       }
   }
 
@@ -1179,7 +1198,7 @@ export class UploadModal {
   async handleSubmit() {
       // Check upload state
       if (this.activeSource === "upload") {
-          if (this.videoUploadState.status === 'uploading' || this.thumbnailUploadState.status === 'uploading') {
+          if (this.isUploading()) {
               this.showError("Please wait for uploads to complete.");
               return;
           }
@@ -1199,6 +1218,9 @@ export class UploadModal {
           isNsfw: this.toggles.nsfw?.checked || false,
           isForKids: this.toggles.kids?.checked || false,
       };
+
+      const isUpload = this.activeSource === "upload";
+      const uploaded = isUpload ? this.capturedMetadata : null;
 
       // Base Metadata
       const metadata = {
@@ -1221,9 +1243,10 @@ export class UploadModal {
 
           // Auto-captured at file-select (best-effort; absent ⇒ omitted). Drives
           // 34236 short selection + a future "shorts" feed (height > width).
-          width: this.capturedMetadata?.width || 0,
-          height: this.capturedMetadata?.height || 0,
-          duration: this.capturedMetadata?.duration || 0,
+          // Only of the uploaded file: an address given by hand is another film.
+          width: uploaded?.width || 0,
+          height: uploaded?.height || 0,
+          duration: uploaded?.duration || 0,
 
           // These might be empty depending on mode, filled below
           url: "",
@@ -1231,7 +1254,7 @@ export class UploadModal {
           storagePointer: "",
           ws: this.inputs.ws?.value?.trim() || "",
           xs: this.inputs.xs?.value?.trim() || "",
-          infoHash: this.torrentState.infoHash || "",
+          infoHash: (isUpload && this.torrentState.infoHash) || "",
       };
 
       // NIP-71 Advanced Data
@@ -1283,49 +1306,6 @@ export class UploadModal {
           userLogger.error("Submission failed", err);
           this.showError(err.message || "An unexpected error occurred.");
       }
-  }
-
-  async generateTorrentMetadata({ file, videoPublicUrl } = {}) {
-      // Helper used by immediate upload flow
-      let infoHash = "";
-      let torrentFile = null;
-
-      try {
-          const urlList = videoPublicUrl ? [videoPublicUrl] : [];
-          const torrentMetadata = await createTorrentMetadata(file, urlList);
-
-          infoHash = torrentMetadata?.infoHash || "";
-          if (torrentMetadata?.torrentFile) {
-              const baseName = file.name.replace(/\.[^/.]+$/, "") || file.name;
-              torrentFile = new File([torrentMetadata.torrentFile], `${baseName}.torrent`, {
-                  type: "application/x-bittorrent",
-              });
-          }
-      } catch (hashErr) {
-          userLogger.warn("Failed to calculate info hash:", hashErr);
-      }
-
-      const normalizedInfoHash = normalizeInfoHash(infoHash);
-      const hasValidInfoHash = isValidInfoHash(normalizedInfoHash);
-
-      return {
-          infoHash: normalizedInfoHash,
-          torrentFile,
-          hasValidInfoHash,
-      };
-  }
-
-  async resolveUploadIdentifier(file) {
-      try {
-          const infoHash = await calculateTorrentInfoHash(file);
-          const normalized = normalizeInfoHash(infoHash);
-          if (isValidInfoHash(normalized)) {
-              return normalized;
-          }
-      } catch (hashErr) {
-          userLogger.warn("Failed to precompute info hash for storage key:", hashErr);
-      }
-      return "";
   }
 
   async handleExternalFlow(metadata) {
@@ -1433,6 +1413,8 @@ export class UploadModal {
     // Invalidate active uploads
     this.videoUploadId++;
     this.thumbnailUploadId++;
+    this.videoUploadStop?.abort();
+    this.videoPlaceNote?.clear();
 
     // Reset State
     this.videoUploadState = {
@@ -1535,9 +1517,21 @@ export class UploadModal {
     this.modalAccessibility?.activate({ triggerElement });
   }
 
-  close() {
+  /** Is a file on its way? Closing the window stops it. */
+  isUploading() {
+    return [this.videoUploadState, this.thumbnailUploadState].some(
+      (state) => state?.status === "uploading",
+    );
+  }
+
+  /** Closes the window, but keeps what was typed and uploaded in it. */
+  putAway() {
+    this.close({ keepUploads: true });
+  }
+
+  close({ keepUploads = false } = {}) {
     if (!this.root) return;
-    this.resetUploads();
+    if (!keepUploads) this.resetUploads();
     this.root.classList.add("hidden");
     this.setGlobalModalState("upload", false);
     this.isVisible = false;

@@ -728,6 +728,33 @@
     @apply pointer-events-none opacity-50 shadow-none;
   }
 
+  /* The line under a chosen video that says where it was filmed */
+  .video-place-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-xs) var(--space-md);
+    font-size: var(--font-size-min-14);
+  }
+
+  .video-place-note:empty {
+    display: none;
+  }
+
+  .video-place-note > p {
+    flex: 1 1 60%;
+  }
+
+  .video-place-note__presses {
+    display: flex;
+    gap: var(--space-xs);
+  }
+
+  .video-place-note__press {
+    min-height: var(--video-place-press-min);
+    font-size: var(--font-size-min-14);
+  }
+
   .btn-ghost[data-variant="critical"] {
     @apply border border-critical border-opacity-60 text-critical;
   }
@@ -4864,6 +4891,55 @@
   .torrent-toast > * {
     position: relative;
     z-index: 1;
+  }
+
+  /* The account while BitLogin is locked: hidden, never cleared. */
+  .is-behind-cover {
+    visibility: hidden !important;
+  }
+
+  .has-account-cover {
+    position: relative;
+    min-height: var(--account-cover-min-block);
+  }
+
+  .account-cover {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-lg);
+    padding: var(--space-lg);
+    text-align: center;
+  }
+
+  #viewContainer > .account-cover {
+    justify-content: flex-start;
+  }
+
+  .account-cover__text,
+  .account-notice__text {
+    font-size: var(--font-size-min-16);
+  }
+
+  .account-notice__text {
+    flex: 1 1 auto;
+  }
+
+  .account-cover__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-md);
+  }
+
+  .account-press {
+    min-height: var(--account-press-min);
+    min-width: var(--account-press-min);
+    flex-shrink: 0;
   }
 
   .notification-dismiss {

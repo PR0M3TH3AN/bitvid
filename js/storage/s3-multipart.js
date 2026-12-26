@@ -233,6 +233,8 @@ export async function multipartUpload({
   onProgress,
   createBucketIfMissing = false,
   region,
+  signal,
+  sdk = null, // for tests
 } = {}) {
   if (!s3) {
     throw new Error("S3 client is required");
@@ -257,7 +259,7 @@ export async function multipartUpload({
     UploadPartCommand,
     CompleteMultipartUploadCommand,
     AbortMultipartUploadCommand,
-  } = requireAwsSdk();
+  } = sdk || requireAwsSdk();
 
   if (createBucketIfMissing) {
     try {
@@ -304,6 +306,7 @@ export async function multipartUpload({
       const end = Math.min(start + partSize, total);
       const chunk = file.slice(start, end);
 
+      signal?.throwIfAborted();
       const { ETag } = await s3.send(
         new UploadPartCommand({
           Bucket: bucket,
@@ -311,7 +314,8 @@ export async function multipartUpload({
           UploadId,
           PartNumber: partNumber,
           Body: chunk,
-        })
+        }),
+        ...(signal ? [{ abortSignal: signal }] : [])
       );
 
       parts.push({ ETag, PartNumber: partNumber });
@@ -323,6 +327,7 @@ export async function multipartUpload({
       }
     }
 
+    signal?.throwIfAborted();
     await s3.send(
       new CompleteMultipartUploadCommand({
         Bucket: bucket,
