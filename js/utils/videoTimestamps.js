@@ -1,5 +1,10 @@
 import { collectVideoTags } from "./videoTags.js";
 
+/** Two authors may give their videos the same root identifier. */
+function haveSameAuthor(one, other) {
+  return !one?.pubkey || !other?.pubkey || one.pubkey === other.pubkey;
+}
+
 export function getVideoRootIdentifier(video) {
   if (!video || typeof video !== "object") {
     return "";
@@ -45,7 +50,7 @@ export function applyRootTimestampToVideosMap({
       continue;
     }
     const storedRootId = getVideoRootIdentifier(stored);
-    if (storedRootId && storedRootId === rootId) {
+    if (storedRootId && storedRootId === rootId && haveSameAuthor(stored, video)) {
       stored.rootCreatedAt = timestamp;
     }
   }
@@ -53,6 +58,7 @@ export function applyRootTimestampToVideosMap({
 
 export function syncActiveVideoRootTimestamp({
   activeVideo,
+  video = null,
   rootId = "",
   timestamp = null,
   buildModalTimestampPayload,
@@ -72,7 +78,7 @@ export function syncActiveVideoRootTimestamp({
     return false;
   }
 
-  if (rootId && activeRootId !== rootId) {
+  if ((rootId && activeRootId !== rootId) || !haveSameAuthor(activeVideo, video)) {
     return false;
   }
 

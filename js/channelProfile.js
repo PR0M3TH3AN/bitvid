@@ -5927,18 +5927,3 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
     }
   });
 }
-
-/**
- * Keep only the newest version of each video root.
- */
-function dedupeToNewestByRoot(videos) {
-  const map = new Map();
-  for (const vid of videos) {
-    const rootId = vid.videoRootId || vid.id;
-    const existing = map.get(rootId);
-    if (!existing || vid.created_at > existing.created_at) {
-      map.set(rootId, vid);
-    }
-  }
-  return Array.from(map.values());
-}

@@ -1,5 +1,7 @@
 // js/nostr/utils.js
 
+import { videoKey } from "../utils/videoKey.js";
+
 export function getActiveKey(video) {
   // A "LEGACY:<pubkey>:<dTag>" videoRootId is synthesized by the deletion
   // builder for legacy videos that have no real root. It must NOT be treated as
@@ -9,7 +11,7 @@ export function getActiveKey(video) {
   // the zombie it is meant to suppress. Fall through to the pubkey:dTag key so
   // both map to the same identity.
   if (video.videoRootId && !String(video.videoRootId).startsWith("LEGACY:")) {
-    return `ROOT:${video.videoRootId}`;
+    return `ROOT:${videoKey(video)}`;
   }
   const dTag = video.tags?.find((t) => t[0] === "d");
   if (dTag) {

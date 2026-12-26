@@ -14,7 +14,7 @@ for (const order of ['newer-first', 'delete-first', 'same-batch']) {
     await f.ingest(videoEvent('unrelated', 100, { root: 'other', pubkey: 'b'.repeat(64) }));
     assert.deepEqual(ids(f.client.getActiveVideos()), ['newer', 'unrelated']);
     assert.equal(f.client.allEvents.get('newer').deleted, false);
-    assert.equal(f.client.tombstones.get('ROOT:target'), 200);
+    assert.equal(f.client.tombstones.get(`ROOT:${'a'.repeat(64)}:target`), 200);
     // Replayed markers must not erase a newer version either.
     await f.ingest(deletion);
     assert.deepEqual(ids(f.client.getActiveVideos()), ['newer', 'unrelated']);

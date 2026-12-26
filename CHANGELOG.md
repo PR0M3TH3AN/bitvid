@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A video's versions are its author's own. Two authors who both call a video "video1" both have it in the lists, each with its own edits, date and details.
 - In the edit window, a picture still uploading no longer gets lost when a new video is chosen, and the other way round.
 - bitvid starts from its own files alone. The library for a person's own storage comes with the page too, instead of from another server.
 - When no relay can be reached, an empty list says so instead of "Be the first to upload one!". A relay that refused is tried again, and the open list fills by itself once one answers.

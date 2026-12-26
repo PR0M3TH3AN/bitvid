@@ -18,6 +18,7 @@ import {
   registerMostZappedFeed as registerMostZappedFeedPipeline,
   buildMostZappedFeedRuntime,
 } from "../feedEngine/mostZappedFeed.js";
+import { videoKey } from "../utils/videoKey.js";
 
 /** True only when the library says so; before the first connection there's no answer. */
 const noRelayConnected = (pool) => {
@@ -1274,17 +1275,17 @@ export function createFeedCoordinator(deps) {
 
     /**
      * Returns true if there's at least one strictly older version
-     * (same videoRootId, created_at < current) which is NOT deleted.
+     * (same author and videoRootId, created_at < current) which is NOT deleted.
      */
     hasOlderVersion(video, allEvents) {
       if (!video || !video.videoRootId) return false;
 
-      const rootId = video.videoRootId;
+      const key = videoKey(video);
       const currentTs = video.created_at;
 
       // among ALL known events (including overshadowed), find older, not deleted
       const olderMatches = allEvents.filter(
-        (v) => v.videoRootId === rootId && v.created_at < currentTs && !v.deleted
+        (v) => videoKey(v) === key && v.created_at < currentTs && !v.deleted
       );
       return olderMatches.length > 0;
     },

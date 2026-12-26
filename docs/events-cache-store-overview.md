@@ -76,7 +76,7 @@ sequenceDiagram
 
 ## 3. Data Schema
 
-The IndexedDB `bitvid-events-cache` (v1) contains three object stores:
+The IndexedDB `bitvid-events-cache-2` (v1) contains three object stores:
 
 | Store | Key Path | Value Description |
 | :--- | :--- | :--- |

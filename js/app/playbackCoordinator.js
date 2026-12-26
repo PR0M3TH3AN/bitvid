@@ -1199,6 +1199,7 @@ export function createPlaybackCoordinator(deps) {
 
       syncActiveVideoRootTimestamp({
         activeVideo: this.currentVideo,
+        video,
         rootId,
         timestamp: normalized,
         buildModalTimestampPayload: (payload) =>

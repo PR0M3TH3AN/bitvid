@@ -5,6 +5,8 @@ import { isNeverShownVideo } from "../neverShown.js";
 import { ALLOW_NSFW_CONTENT } from "../config.js";
 import { devLogger, userLogger } from "../utils/logger.js";
 import { LRUCache } from "../utils/lruCache.js";
+import { videoKey } from "../utils/videoKey.js";
+import { getActiveKey } from "../nostr/utils.js";
 import { describeAttachment, extractAttachmentsFromMessage } from "../attachments/attachmentUtils.js";
 import moderationService from "./moderationService.js";
 import {
@@ -295,17 +297,6 @@ function getMemoryUsageSnapshot() {
     totalJSHeapSize: performance.memory.totalJSHeapSize,
     jsHeapSizeLimit: performance.memory.jsHeapSizeLimit,
   };
-}
-
-function getActiveKey(video) {
-  if (video.videoRootId) {
-    return `ROOT:${video.videoRootId}`;
-  }
-  const dTag = video.tags?.find((t) => Array.isArray(t) && t[0] === "d");
-  if (dTag && typeof dTag[1] === "string") {
-    return `${video.pubkey}:${dTag[1]}`;
-  }
-  return `LEGACY:${video.id}`;
 }
 
 function resolveDirectMessageRemotePubkey(message, actorPubkey = "") {
@@ -1485,9 +1476,9 @@ export class NostrService {
    */
   replaceCachedVersions(newest = []) {
     const map = this.ensureVideosMap();
-    const byRoot = new Map(newest.map((video) => [video.videoRootId || video.id, video]));
+    const latestOf = new Map(newest.map((video) => [videoKey(video), video]));
     for (const [id, video] of map) {
-      const latest = byRoot.get(video?.videoRootId || video?.id);
+      const latest = latestOf.get(videoKey(video));
       if (this.isVideoUnavailable(video) || latest?.created_at > video?.created_at) {
         map.delete(id);
       }
@@ -2034,7 +2025,8 @@ export class NostrService {
 
       // Update activeMap for affected keys
       for (const [id, video] of localAll.entries()) {
-        if (video.deleted) continue;
+        // Its deletion may have come after it.
+        if (this.isVideoUnavailable(video)) continue;
         const activeKey = getActiveKey(video);
         const existing = this.nostrClient.activeMap.get(activeKey);
 

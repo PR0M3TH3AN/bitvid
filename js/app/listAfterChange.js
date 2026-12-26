@@ -9,6 +9,7 @@
 
 import { FEED_TYPES } from "../constants.js";
 import { devLogger } from "../utils/logger.js";
+import { videoKey } from "../utils/videoKey.js";
 
 const MAIN_FEEDS = new Set([
   "recent",
@@ -19,25 +20,23 @@ const MAIN_FEEDS = new Set([
   FEED_TYPES.MOST_ZAPPED,
 ]);
 
-const rootOf = (video) => video?.videoRootId || video?.id || "";
-
 /**
  * Bring a list of shown videos up to date: gone ones leave, older versions are
  * replaced by the newest one, everything else stays as and where it is.
  */
 export function withNewestVersions(videos, { newest = [], isGone = () => false } = {}) {
-  const byRoot = new Map();
+  const latestOf = new Map();
   for (const video of newest) {
-    const root = rootOf(video);
-    const known = byRoot.get(root);
-    if (root && (!known || video.created_at > known.created_at)) {
-      byRoot.set(root, video);
+    const key = videoKey(video);
+    const known = latestOf.get(key);
+    if (key && (!known || video.created_at > known.created_at)) {
+      latestOf.set(key, video);
     }
   }
   return (Array.isArray(videos) ? videos : [])
     .filter((video) => video && !isGone(video))
     .map((video) => {
-      const latest = byRoot.get(rootOf(video));
+      const latest = latestOf.get(videoKey(video));
       return latest && latest.created_at > video.created_at ? latest : video;
     });
 }

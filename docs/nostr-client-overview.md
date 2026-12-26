@@ -20,7 +20,7 @@ The client maintains three primary state maps to ensure data consistency:
 
 *   **`activeMap`** (`Map<string, VideoObject>`):
     *   The "materialized view" used by the UI.
-    *   Keys are `videoRootId` (prefixed with `ROOT:`) for versioned edits, or `pubkey:dTag` for addressable events.
+    *   Keys are the author and `videoRootId` (`ROOT:<pubkey>:<videoRootId>`) for versioned edits, or `pubkey:dTag` for addressable events.
     *   Values are the *latest* valid version of the video.
     *   **Invariant**: Only one entry exists per "video entity", ensuring the UI displays the most recent edit.
 
@@ -116,7 +116,7 @@ The `sendDirectMessage` method automatically selects the appropriate protocol ba
 
 ## Caching Strategy (`EventsCacheStore`)
 
-To provide an "app-like" experience, the client persists its state to IndexedDB (`bitvid-events-cache`).
+To provide an "app-like" experience, the client persists its state to IndexedDB (`bitvid-events-cache-2`). `js/nostr/forgetOlderVideos.js` removes what earlier versions kept under other names.
 
 *   **Fingerprinting**: To minimize I/O, the store tracks JSON fingerprints (hashes) of all persisted events.
 *   **Incremental Persistence**: Only changed events (where fingerprint differs) are written to IDB during a snapshot.
@@ -150,7 +150,7 @@ Maintaining these invariants is critical for the stability of the application:
     *   *Violation*: If two versions of the same video exist in `activeMap`, the UI will duplicate the card or flicker.
 2.  **Tombstone Authority**: Any event, regardless of its source (relay or cache), MUST be discarded if its `created_at` is older than the timestamp in `tombstones.get(activeKey)`.
     *   *Violation*: Deleted videos will reappear ("zombie events").
-3.  **History Integrity**: All versions in a history chain must share the same `videoRootId` (V3) or `d` tag (V2).
+3.  **History Integrity**: All versions in a history chain must share the same author and the same `videoRootId` (V3) or `d` tag (V2). Two authors may both call a video "video1", so compare videos with `videoKey` (`js/utils/videoKey.js`), never by `videoRootId` alone.
     *   *Violation*: The history log will be fragmented or incomplete.
 
 ## Saving a Profile
