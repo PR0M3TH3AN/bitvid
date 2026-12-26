@@ -160,6 +160,10 @@ A profile (kind 0) is replaced as a whole, so everything that isn't sent again i
 *   `withChanges` writes the changed fields anew and keeps every other field exactly as it was. Tags stay too.
 *   It is read once more right before signing. Where the same field changed elsewhere, the form says so and nothing is saved.
 
+## The Address of a Tip
+
+`js/payments/creatorAddress.js` reads it right before a tip: the newest profile that the creator signed counts, and none that is older than one this browser has checked before. The tip form asks when it opens, and "Send" uses that answer for a minute. Without a checked address nothing is sent. In tests, hand `ZapController` a `payments.readCreatorAddress`.
+
 ## Common Pitfalls
 
 1.  **Direct State Mutation**:

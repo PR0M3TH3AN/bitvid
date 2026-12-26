@@ -145,6 +145,7 @@ function createController(outcomes) {
     getCurrentVideo: () => ({ id: "v", pubkey: PUBKEY, tags: [], lightningAddress: CREATOR }),
     getActiveNwcSettings: () => ({ nwcUri: "nostr+walletconnect://example" }),
     isUserLoggedIn: () => true,
+    payments: { readCreatorAddress: async () => CREATOR },
     splitAndZap: async ({ amountSats }) => {
       attempts.push(amountSats);
       const outcome = outcomes.shift();

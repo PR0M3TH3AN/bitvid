@@ -26,6 +26,7 @@ import {
   requestInvoice,
 } from "../payments/lnurl.js";
 import { getPlatformLightningAddress } from "../payments/platformAddress.js";
+import { addressForTip, readCreatorAddress } from "../payments/creatorAddress.js";
 import { devLogger, userLogger } from "../utils/logger.js";
 import {
   ensureWallet as ensureWalletDefault,
@@ -410,7 +411,7 @@ export default class ZapController {
             }))
             .filter((s) => s.bolt11 && s.zapRequest && s.amountSats > 0);
           this.callbacks.onZapSuccess({
-            video: this.getCurrentVideo(),
+            video: context.video,
             sats: Math.max(0, Math.round(Number(context?.shares?.total) || 0)),
             shares,
           });
@@ -495,9 +496,32 @@ export default class ZapController {
     );
   }
 
+  readAddress(pubkey) {
+    const read = this.payments?.readCreatorAddress || readCreatorAddress;
+    return read(pubkey);
+  }
+
+  /** The address the creator signed takes the place of the one shown so far. */
+  takeOverAddress(video, address) {
+    video.lightningAddress = address || null;
+    if (video === this.getCurrentVideo()) {
+      this.updateSplitSummary();
+    }
+  }
+
   async preloadLightningMetadata() {
     const platformAddress = await this.loadPlatformAddress();
     this.updateSplitSummary();
+
+    const video = this.getCurrentVideo();
+    if (video?.lightningAddress) {
+      try {
+        this.takeOverAddress(video, await this.readAddress(video.pubkey));
+      } catch (error) {
+        // Sending asks again, and says so if it still can't be checked.
+        devLogger.warn("[zap] Couldn't check the creator's address yet:", error);
+      }
+    }
 
     const lightningAddress = this.getCurrentVideo()?.lightningAddress || "";
     if (lightningAddress) {
@@ -575,7 +599,7 @@ export default class ZapController {
     };
   }
 
-  createDependencies({ creatorEntry, platformEntry, shares, shareTracker }) {
+  createDependencies({ creatorEntry, creatorAddress, platformEntry, shares, shareTracker }) {
     const summarizeTracker = (tracker) =>
       Array.isArray(tracker)
         ? tracker.map((entry) => ({
@@ -639,7 +663,7 @@ export default class ZapController {
       userLogger.error("[zap] Modal zap failure", summary, error);
     };
 
-    const lightningAddress = this.getCurrentVideo()?.lightningAddress || "";
+    const lightningAddress = creatorAddress;
     const creatorKey = normalizeLightningAddressKey(
       creatorEntry?.address || lightningAddress
     );
@@ -813,10 +837,20 @@ export default class ZapController {
     };
   }
 
-  async prepareLightningContext({ amount, overrideFee = null }) {
-    const lightningAddress = this.getCurrentVideo()?.lightningAddress || "";
+  async prepareLightningContext({ video, amount, overrideFee = null }) {
+    let lightningAddress = video?.lightningAddress || "";
     if (!lightningAddress) {
       throw new Error("This creator has not configured a Lightning address yet.");
+    }
+    // Only bitvid's part is left: the creator has been paid already.
+    if (calculateZapShares(amount, overrideFee).creatorShare > 0) {
+      lightningAddress = await addressForTip({
+        pubkey: video.pubkey,
+        shown: lightningAddress,
+        platformAddress: getCachedPlatformLightningAddress(),
+        onRead: (address) => this.takeOverAddress(video, address),
+        readAddress: (pubkey) => this.readAddress(pubkey),
+      });
     }
 
     const shares = resolveSharesForAddresses(
@@ -887,15 +921,15 @@ export default class ZapController {
 
     return {
       shares,
+      video,
+      creatorAddress: lightningAddress,
       creatorEntry,
       platformEntry,
       platformAddress,
     };
   }
 
-  getActiveVideoEvent() {
-    const video = this.getCurrentVideo() || {};
-    const lightningAddress = video.lightningAddress || "";
+  getVideoEvent(video, lightningAddress) {
     return {
       kind: typeof video.kind === "number" ? video.kind : 0,
       id: typeof video.id === "string" ? video.id : "",
@@ -915,9 +949,12 @@ export default class ZapController {
       return null;
     }
 
+    // The tip is for the video it was pressed on, also if another opens meanwhile.
+    const video = this.getCurrentVideo() || {};
     let context;
     try {
       context = await this.prepareLightningContext({
+        video,
         amount,
         overrideFee,
       });
@@ -943,7 +980,7 @@ export default class ZapController {
       ...context,
       shareTracker,
     });
-    const videoEvent = this.getActiveVideoEvent();
+    const videoEvent = this.getVideoEvent(video, context.creatorAddress);
 
     let previousOverride;
     const hasGlobal = typeof globalThis !== "undefined";

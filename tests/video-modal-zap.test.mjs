@@ -289,6 +289,7 @@ function createServices({ splitAndZap }) {
       splitAndZap,
       ensureWallet: async ({ settings }) => settings,
       sendPayment: async () => ({}),
+      readCreatorAddress: async () => "creator@example.com",
     },
   };
 }

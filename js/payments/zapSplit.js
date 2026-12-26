@@ -20,7 +20,11 @@ import {
   parsePercentValue,
   resolvePlatformFeePercent,
 } from "./platformFee.js";
-import { PLATFORM_SHARE_HELD_MESSAGE, isFailedReceipt } from "./zapSplitRules.js";
+import {
+  PLATFORM_SHARE_HELD_MESSAGE,
+  PLATFORM_SHARE_NOT_SENT_MESSAGE,
+  isFailedReceipt,
+} from "./zapSplitRules.js";
 import { HEX64_REGEX } from "../utils/hex.js";
 import { buildVideoAddressPointer } from "../utils/videoPointer.js";
 
@@ -591,28 +595,39 @@ export async function splitAndZap(
     // bitvid is only paid once the creator has been. Without this a failed
     // creator payment still sent the platform its share, so the whole of what
     // left the tipper's wallet went to bitvid.
+    const notSent = (message) => ({
+      recipientType: "platform",
+      address: platformAddress,
+      amount: platformShare,
+      payment: null,
+      zapRequest: null,
+      status: "error",
+      error: new Error(message),
+    });
     if (receipts.some(isFailedReceipt)) {
-      receipts.push({
-        recipientType: "platform",
-        address: platformAddress,
-        amount: platformShare,
-        payment: null,
-        zapRequest: null,
-        status: "error",
-        error: new Error(PLATFORM_SHARE_HELD_MESSAGE),
-      });
+      receipts.push(notSent(PLATFORM_SHARE_HELD_MESSAGE));
     } else {
-      receipts.push(
-        await processShare({
-          recipientType: "platform",
-          address: platformAddress,
-          amountSats: platformShare,
-          comment: note,
-          videoEvent,
-          wallet,
-          deps,
-        })
-      );
+      try {
+        receipts.push(
+          await processShare({
+            recipientType: "platform",
+            address: platformAddress,
+            amountSats: platformShare,
+            comment: note,
+            videoEvent,
+            wallet,
+            deps,
+          })
+        );
+      } catch (error) {
+        // It ended before a payment to bitvid began. The creator's part is done,
+        // so only this one is left to send.
+        if (!receipts.length) {
+          throw error;
+        }
+        userLogger.warn("[zapSplit] The platform share wasn't sent.", error);
+        receipts.push(notSent(PLATFORM_SHARE_NOT_SENT_MESSAGE));
+      }
     }
   }
 

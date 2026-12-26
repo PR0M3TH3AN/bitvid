@@ -22,7 +22,7 @@ const OLD = 1700000000;
 // Written the way other apps do: own order, own spacing, fields bitvid doesn't know.
 const CONTENT =
   '{"name":"sam", "display_name":"Sam Example","about":"hi\\u0021","nip05":"sam@example.com",' +
-  ' "lud16":"sam@pay.example","bot": false,"birthday":{"year":1990, "month":1},"big":12345678901234567890.10,"picture":"https://example.com/p.png"}';
+  ' "lud16":"sam@pay.example","bot": false,"constructor":"x","birthday":{"year":1990, "month":1},"big":12345678901234567890.10,"picture":"https://example.com/p.png"}';
 const TAGS = [["alt", "a profile"], ["i", "github:sam", "123"]];
 
 let relays; // url -> { up, events }
