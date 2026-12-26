@@ -8,10 +8,6 @@ import {
   getVideoNoteErrorMessage,
   normalizeVideoNotePayload,
 } from "../../services/videoNotePayload.js";
-import {
-  calculateTorrentInfoHash,
-  createTorrentMetadata,
-} from "../../utils/torrentHash.js";
 import { sanitizeBucketName } from "../../storage/r2-mgmt.js";
 import { buildR2Key, buildPublicUrl } from "../../r2.js";
 import { buildS3ObjectUrl } from "../../services/s3Service.js";
@@ -31,7 +27,9 @@ import {
   requestDefaultExtensionPermissions,
 } from "../../nostrClientFacade.js";
 import { UI_FEEDBACK_DELAY_MS } from "../../constants.js";
+import { pictureErrorText } from "../../utils/pictureToPublish.js";
 import { showConfirm } from "../confirmDialog.js";
+import { createVideoPlaceNote } from "./videoPlaceNote.js";
 import {
   ensureStorageUnlockedForUpload,
   resetThumbnailPicker,
@@ -39,16 +37,6 @@ import {
   pickTargetConnection,
   renderConnectionPicker,
 } from "./uploadModalStorageUnlock.js";
-
-const INFO_HASH_PATTERN = /^[a-f0-9]{40}$/;
-
-function normalizeInfoHash(value) {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
-}
-
-function isValidInfoHash(value) {
-  return INFO_HASH_PATTERN.test(value);
-}
 
 export class UploadModal {
   constructor({
@@ -403,6 +391,7 @@ export class UploadModal {
     if (this.inputs.file) {
         this.inputs.file.addEventListener("change", (e) => this.handleVideoSelection(e));
     }
+    this.videoPlaceNote = createVideoPlaceNote(this.root.querySelector("#video-place-note"));
 
     // Close
     this.closeButton.addEventListener("click", () => this.close());
@@ -589,8 +578,20 @@ export class UploadModal {
           }
       }
 
+      const chosen = await this.videoPlaceNote.choose(file, (other) => this.startVideoUpload(other));
+      if (chosen === null) {
+          e.target.value = ""; // Cancelled
+      }
+      if (chosen) {
+          await this.startVideoUpload(chosen);
+      }
+  }
+
+  async startVideoUpload(file) {
       // Start new session
       const currentUploadId = ++this.videoUploadId;
+      this.videoUploadStop?.abort();
+      this.videoUploadStop = new AbortController();
 
       // Reset UI classes
       if (this.statusText.uploadMain) {
@@ -626,6 +627,7 @@ export class UploadModal {
 
       try {
           const result = await this.mediaUploader.uploadVideo(file, {
+              signal: this.videoUploadStop.signal,
               provider: this.activeProvider,
               credentials: this.activeCredentials,
               onProgress: ({ fraction, label }) => {
@@ -745,7 +747,8 @@ export class UploadModal {
           userLogger.error("Thumbnail upload failed:", err);
           this.thumbnailUploadState.status = 'error';
           this.updateThumbnailProgress(null, "Failed.");
-          this.showError("Thumbnail upload failed.");
+          this.showError(pictureErrorText(err, "Thumbnail upload failed."));
+          this.resetThumbnailPicker(); // so the next choice is noticed
       }
   }
 
@@ -1285,49 +1288,6 @@ export class UploadModal {
       }
   }
 
-  async generateTorrentMetadata({ file, videoPublicUrl } = {}) {
-      // Helper used by immediate upload flow
-      let infoHash = "";
-      let torrentFile = null;
-
-      try {
-          const urlList = videoPublicUrl ? [videoPublicUrl] : [];
-          const torrentMetadata = await createTorrentMetadata(file, urlList);
-
-          infoHash = torrentMetadata?.infoHash || "";
-          if (torrentMetadata?.torrentFile) {
-              const baseName = file.name.replace(/\.[^/.]+$/, "") || file.name;
-              torrentFile = new File([torrentMetadata.torrentFile], `${baseName}.torrent`, {
-                  type: "application/x-bittorrent",
-              });
-          }
-      } catch (hashErr) {
-          userLogger.warn("Failed to calculate info hash:", hashErr);
-      }
-
-      const normalizedInfoHash = normalizeInfoHash(infoHash);
-      const hasValidInfoHash = isValidInfoHash(normalizedInfoHash);
-
-      return {
-          infoHash: normalizedInfoHash,
-          torrentFile,
-          hasValidInfoHash,
-      };
-  }
-
-  async resolveUploadIdentifier(file) {
-      try {
-          const infoHash = await calculateTorrentInfoHash(file);
-          const normalized = normalizeInfoHash(infoHash);
-          if (isValidInfoHash(normalized)) {
-              return normalized;
-          }
-      } catch (hashErr) {
-          userLogger.warn("Failed to precompute info hash for storage key:", hashErr);
-      }
-      return "";
-  }
-
   async handleExternalFlow(metadata) {
       metadata.url = this.inputs.url?.value?.trim() || "";
       metadata.magnet = this.inputs.magnet?.value?.trim() || "";
@@ -1433,6 +1393,8 @@ export class UploadModal {
     // Invalidate active uploads
     this.videoUploadId++;
     this.thumbnailUploadId++;
+    this.videoUploadStop?.abort();
+    this.videoPlaceNote?.clear();
 
     // Reset State
     this.videoUploadState = {

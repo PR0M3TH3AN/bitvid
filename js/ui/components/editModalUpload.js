@@ -11,6 +11,8 @@ import {
   getActiveSigner,
   requestDefaultExtensionPermissions,
 } from "../../nostrClientFacade.js";
+import { pictureErrorText } from "../../utils/pictureToPublish.js";
+import { createVideoPlaceNote } from "./videoPlaceNote.js";
 
 // Set a field's value AND mark it edited/unlocked so EditModal.collect treats it
 // as a user change (isEditing() reads readOnly===false || dataset.isEditing).
@@ -180,12 +182,20 @@ export function initEditModalUpload(modal, context) {
         if (modal._editUploadId !== uploadId) return;
         userLogger.error("[editModalUpload] Thumbnail upload failed:", error);
         setStatus(els.thumbStatus, "Thumbnail upload failed.");
-        modal.showError("Thumbnail upload failed.");
+        modal.showError(pictureErrorText(error, "Thumbnail upload failed."));
       }
     });
   }
 
   if (els.videoBtn instanceof HTMLElement && els.videoInput instanceof HTMLElement) {
+    const placeNote = createVideoPlaceNote(context.querySelector("#editVideoPlaceNote"));
+    let stop = null;
+    modal.stopVideoUpload = () => {
+      stop?.abort();
+      placeNote.clear();
+      setStatus(els.videoStatus, "");
+    };
+
     els.videoBtn.addEventListener("click", () => els.videoInput.click());
     els.videoInput.addEventListener("change", async () => {
       const file = els.videoInput.files?.[0];
@@ -195,10 +205,18 @@ export function initEditModalUpload(modal, context) {
       const conn = await ensureUploadable(modal);
       if (!conn) return;
 
+      const chosen = await placeNote.choose(file, (other) => upload(other, conn));
+      if (chosen) await upload(chosen, conn);
+    });
+
+    const upload = async (file, conn) => {
       const uploadId = ++modal._editUploadId;
+      stop?.abort();
+      stop = new AbortController();
       setStatus(els.videoStatus, "Uploading video…");
       try {
         const result = await modal.mediaUploader.uploadVideo(file, {
+          signal: stop.signal,
           provider: conn.provider,
           credentials: conn.credentials,
           onProgress: ({ fraction, label }) => {
@@ -234,7 +252,7 @@ export function initEditModalUpload(modal, context) {
         setStatus(els.videoStatus, "Video upload failed.");
         modal.showError("Video upload failed.");
       }
-    });
+    };
   }
 }
 
