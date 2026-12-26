@@ -641,6 +641,7 @@ export class UploadModal {
 
           // Video Complete
           this.videoUploadState.status = 'complete';
+          this.videoPlaceNote?.uploaded();
           this.videoUploadState.url = result.url;
           this.videoUploadState.key = result.key;
           this.videoUploadState.storagePointer = result.storagePointer;

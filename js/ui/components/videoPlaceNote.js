@@ -10,6 +10,10 @@ export const PLACE_LEFT_OUT = "This video says where it was filmed. We leave tha
 export const PLACE_KEPT = "This video says where it was filmed. That stays in.";
 export const PLACE_TRACK =
   "This video holds a track of where it was filmed. bitvid can't take that out yet.";
+export const PLACE_MAYBE_TRACK =
+  "This video may hold a track of where it was filmed. bitvid can't take that out yet.";
+export const PLACE_REST_UNCHECKED = "bitvid couldn't check the end of the file.";
+export const PLACE_STILL_STORED = "The first upload is still in your storage.";
 export const PLACE_UNCHECKED =
   "bitvid couldn't check whether this video says where it was filmed.";
 
@@ -17,6 +21,8 @@ export const PLACE_UNCHECKED =
 export function createVideoPlaceNote(host, { readPlace = readVideoPlace } = {}) {
   let round = 0;
   let answer = null;
+  let isKept = false;
+  let isKeptUploaded = false;
 
   const show = (text, ...buttons) => {
     if (!host) {
@@ -42,18 +48,33 @@ export function createVideoPlaceNote(host, { readPlace = readVideoPlace } = {}) 
     round += 1;
     answer?.(undefined);
     answer = null;
+    isKept = false;
+    isKeptUploaded = false;
     host?.replaceChildren();
   };
 
-  const showPlace = (files, isKept, onSwitch) => {
-    show(isKept ? PLACE_KEPT : PLACE_LEFT_OUT, [
+  const showPlace = (files, onSwitch) => {
+    const text = isKept
+      ? [PLACE_KEPT]
+      : [
+          PLACE_LEFT_OUT,
+          files.isUnchecked && PLACE_REST_UNCHECKED,
+          isKeptUploaded && PLACE_STILL_STORED,
+        ];
+    show(text.filter(Boolean).join(" "), [
       isKept ? "Leave it out" : "Keep it in",
       () => {
-        showPlace(files, !isKept, onSwitch);
+        isKept = !isKept;
+        showPlace(files, onSwitch);
         host.querySelector("button")?.focus();
-        onSwitch(isKept ? files.without : files.chosen);
+        onSwitch(isKept ? files.chosen : files.without);
       },
     ]);
+  };
+
+  /** The window says so when the file it was given last is uploaded. */
+  const uploaded = () => {
+    isKeptUploaded ||= isKept;
   };
 
   /**
@@ -68,7 +89,7 @@ export function createVideoPlaceNote(host, { readPlace = readVideoPlace } = {}) 
     if (own !== round) {
       return undefined;
     }
-    if (found.hasTrack && host) {
+    if ((found.hasTrack || found.mayHaveTrack) && host) {
       return new Promise((resolve) => {
         answer = resolve;
         const press = (value) => () => {
@@ -76,16 +97,17 @@ export function createVideoPlaceNote(host, { readPlace = readVideoPlace } = {}) 
           clear();
           resolve(value);
         };
-        show(PLACE_TRACK, ["Upload anyway", press(file)], ["Cancel", press(null)]);
+        show(found.hasTrack ? PLACE_TRACK : PLACE_MAYBE_TRACK, ["Upload anyway", press(file)], ["Cancel", press(null)]);
       });
     }
     if (found.hasPlace) {
-      showPlace({ chosen: file, without: found.withoutPlace }, false, onSwitch);
+      const { withoutPlace: without, isUnchecked } = found;
+      showPlace({ chosen: file, without, isUnchecked }, onSwitch);
     } else if (found.isUnchecked) {
       show(PLACE_UNCHECKED);
     }
     return found.withoutPlace;
   };
 
-  return { choose, clear };
+  return { choose, clear, uploaded };
 }

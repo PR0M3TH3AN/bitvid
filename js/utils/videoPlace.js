@@ -26,7 +26,9 @@ const XMP_PLACE =
 
 // Positions second by second, written by cameras, drones and dashcams.
 const TRACK_BOXES = new Set(["GPS ", "gps ", "gps0", "gdat"]);
-const TRACK_FORMATS = new Set(["camm", "djmd"]);
+// Tracks that may hold positions beside other things; which, can't be told here.
+const MIXED_FORMATS = new Set(["camm", "djmd"]);
+const MOST_LEFT_OVER = 16;
 
 class CannotFollow extends Error {}
 
@@ -70,6 +72,7 @@ class Stretch {
     this.file = file;
     this.hasPlace = false;
     this.hasTrack = false;
+    this.mayHaveTrack = false;
   }
 
   /** Overwrites a stretch; one that is blank already says nothing. */
@@ -200,22 +203,26 @@ class Stretch {
       formats.end,
     )) {
       if (
-        TRACK_FORMATS.has(type) ||
         (type === "mebx" && /\.location\./.test(latin1(this.bytes.subarray(from, to)))) ||
-        (type === "gpmd" && (await this.hasPositions(boxes)))
+        (type === "gpmd" && (await this.positionsIn(boxes)) === "some")
       ) {
         this.hasTrack = true;
+      } else if (
+        MIXED_FORMATS.has(type) ||
+        (type === "gpmd" && (await this.positionsIn(boxes)) === "unknown")
+      ) {
+        this.mayHaveTrack = true;
       }
     }
   }
 
   /** Action cameras write this track with their position switched off, too. */
-  async hasPositions(boxes) {
+  async positionsIn(boxes) {
     const sizes = boxes.find(({ type }) => type === "stsz");
     const offsets = boxes.find(({ type }) => type === "stco" || type === "co64");
     const first = offsets?.type === "co64" ? 16 : 12;
     if (!sizes || !offsets || offsets.start + first > offsets.end) {
-      return true;
+      return "unknown";
     }
     const size =
       this.view.getUint32(sizes.start + 4) ||
@@ -227,16 +234,26 @@ class Stretch {
     const sample = latin1(
       await read(this.file, at, at + Math.min(size, MOST_SAMPLE)),
     );
-    return !sample.startsWith("DEVC") || /GPS[59]/.test(sample);
+    if (!sample.startsWith("DEVC")) {
+      return "unknown";
+    }
+    return /GPS[59]/.test(sample) ? "some" : "none";
   }
 }
 
 async function lookThrough(file) {
-  const found = { hasPlace: false, hasTrack: false, pieces: [] };
+  const found = {
+    hasPlace: false,
+    hasTrack: false,
+    mayHaveTrack: false,
+    isUnchecked: false,
+    pieces: [],
+  };
   let hasDescription = false;
   let untouchedFrom = 0;
+  let at = 0;
 
-  for (let at = 0; at + 8 <= file.size; ) {
+  while (at + 8 <= file.size) {
     const head = await read(file, at, at + 32);
     const view = viewOf(head);
     const type = nameAt(head, 4);
@@ -262,6 +279,7 @@ async function lookThrough(file) {
       await stretch.boxes(0, bytes.length);
       viewOf(bytes).setUint32(0, view.getUint32(0));
       found.hasTrack ||= stretch.hasTrack;
+      found.mayHaveTrack ||= stretch.mayHaveTrack;
       if (stretch.hasPlace) {
         found.hasPlace = true;
         found.pieces.push(file.slice(untouchedFrom, at), bytes);
@@ -276,21 +294,25 @@ async function lookThrough(file) {
   if (!hasDescription) {
     throw new CannotFollow();
   }
+  // Some cameras put data of their own, positions too, behind the last box.
+  found.isUnchecked = file.size - at > MOST_LEFT_OVER;
   found.pieces.push(file.slice(untouchedFrom));
   return found;
 }
 
 /**
  * @param {File} file
- * @returns {Promise<{ hasPlace: boolean, hasTrack: boolean, isUnchecked: boolean, withoutPlace: File }>}
+ * @returns {Promise<{ hasPlace: boolean, hasTrack: boolean, mayHaveTrack: boolean, isUnchecked: boolean, withoutPlace: File }>}
  *   hasTrack: it holds a track of positions, which stays in withoutPlace.
- *   isUnchecked: an MP4 or MOV whose build can't be followed.
+ *   mayHaveTrack: the same, but it can't be told whether positions are in it.
+ *   isUnchecked: an MP4 or MOV whose build can't be followed, or not to its end.
  *   Without a place, withoutPlace is the file itself.
  */
 export async function readVideoPlace(file) {
   const result = {
     hasPlace: false,
     hasTrack: false,
+    mayHaveTrack: false,
     isUnchecked: false,
     withoutPlace: file,
   };
@@ -301,6 +323,8 @@ export async function readVideoPlace(file) {
     const found = await lookThrough(file);
     result.hasPlace = found.hasPlace;
     result.hasTrack = found.hasTrack;
+    result.mayHaveTrack = found.mayHaveTrack;
+    result.isUnchecked = found.isUnchecked;
     if (found.hasPlace) {
       result.withoutPlace = new File(found.pieces, file.name, {
         type: file.type,

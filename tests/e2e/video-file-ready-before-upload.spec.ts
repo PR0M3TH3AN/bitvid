@@ -10,7 +10,7 @@ import { test, expect } from "./helpers/bitvidTestFixture";
 const PLACE = "+12.3456-098.7654/";
 const LEFT_OUT = "This video says where it was filmed. We leave that out.";
 const KEPT = "This video says where it was filmed. That stays in.";
-const TRACK = "This video holds a track of where it was filmed. bitvid can't take that out yet.";
+const TRACK = "This video may hold a track of where it was filmed. bitvid can't take that out yet.";
 
 const ascii = (value: string) => Array.from(value, (c) => c.charCodeAt(0));
 const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];

@@ -10,6 +10,9 @@ import {
   createVideoPlaceNote,
   PLACE_KEPT,
   PLACE_LEFT_OUT,
+  PLACE_MAYBE_TRACK,
+  PLACE_REST_UNCHECKED,
+  PLACE_STILL_STORED,
   PLACE_TRACK,
   PLACE_UNCHECKED,
 } from "../js/ui/components/videoPlaceNote.js";
@@ -121,7 +124,7 @@ test("only the entry itself is written over", async () => {
 test("a film without a place is the chosen file itself", async () => {
   for (const parts of [
     [ftyp, box("moov", mvhd, box("udta", make), metadata(iphone.filter(([key]) => !/location/.test(key)))), mdat],
-    [ftyp, mdat, box("moov", mvhd), ascii("something behind it")],
+    [ftyp, mdat, box("moov", mvhd), ascii("a few bytes")],
   ]) {
     const chosen = film(parts);
     const found = await readVideoPlace(chosen);
@@ -132,19 +135,20 @@ test("a film without a place is the chosen file itself", async () => {
 
 test("a track of positions is noticed", async () => {
   const cases = [
-    [[ftyp, box("moov", mvhd, trackOf("camm")), mdat], true],
-    [[ftyp, box("moov", mvhd, trackOf("djmd")), mdat], true],
+    [[ftyp, box("moov", mvhd, trackOf("camm")), mdat], "maybe"],
+    [[ftyp, box("moov", mvhd, trackOf("djmd")), mdat], "maybe"],
     [[ftyp, box("moov", mvhd, trackOf("avc1")), mdat], false],
     [[ftyp, box("moov", mvhd, trackOf("mebx", { inside: ascii("com.apple.quicktime.location.ISO6709") })), mdat], true],
     [[ftyp, box("moov", mvhd, trackOf("mebx", { inside: ascii("com.apple.quicktime.video-orientation") })), mdat], false],
     [[ftyp, box("moov", mvhd, box("gps ", u32(0))), mdat], true],
   ];
-  for (const [sample, expected] of [["DEVC GPS5 1 2", true], ["DEVC ACCL 1 2", false], ["other maker", true]]) {
+  for (const [sample, expected] of [["DEVC GPS5 1 2", true], ["DEVC ACCL 1 2", false], ["other maker", "maybe"]]) {
     const data = box("mdat", ascii(sample));
     cases.push([[ftyp, data, box("moov", mvhd, trackOf("gpmd", { sample: [ftyp.length + 8, sample.length] }))], expected]);
   }
   for (const [index, [parts, expected]] of cases.entries()) {
-    assert.equal((await readVideoPlace(film(parts))).hasTrack, expected, `case ${index}`);
+    const { hasTrack, mayHaveTrack } = await readVideoPlace(film(parts));
+    assert.equal(hasTrack || (mayHaveTrack && "maybe"), expected, `case ${index}`);
   }
 });
 
@@ -164,6 +168,18 @@ test("what can't be followed stays as it is and is said for MP4 and MOV only", a
     assert.deepEqual([found.hasPlace, found.isUnchecked], [false, isUnchecked], name);
     assert.equal(found.withoutPlace, chosen);
   }
+});
+
+test("data behind the last box isn't passed over in silence", async () => {
+  const tail = ascii("a camera's own data, positions too");
+  const plain = film([ftyp, mdat, box("moov", mvhd), tail]);
+  const found = await readVideoPlace(plain);
+  assert.deepEqual([found.hasPlace, found.isUnchecked], [false, true]);
+  assert.equal(found.withoutPlace, plain);
+
+  const both = await readVideoPlace(film([ftyp, mdat, box("moov", box("udta", xyz())), tail]));
+  assert.deepEqual([both.hasPlace, both.isUnchecked], [true, true]);
+  assert.equal((await bytesOf(both.withoutPlace)).includes(PLACE), false);
 });
 
 test("the film is not read, however long it is", async () => {
@@ -242,6 +258,37 @@ test("a track: nothing goes out before the person says so", async () => {
     assert.equal(result, expected);
     assert.equal(said(), "");
   }
+});
+
+test("a track that can't be told apart is only a maybe", async () => {
+  const { note, press, said } = makeNote({ mayHaveTrack: true });
+  const result = note.choose("chosen");
+  await tick();
+  assert.equal(said(), PLACE_MAYBE_TRACK);
+  press("Upload anyway");
+  assert.equal(await result, "chosen");
+});
+
+test("left out after the whole file was uploaded: the first upload is still there", async () => {
+  const { note, press, said } = makeNote({ hasPlace: true, withoutPlace: "without" });
+  await note.choose("chosen", () => {});
+  note.uploaded();
+  press("Keep it in");
+  assert.equal(said(), PLACE_KEPT);
+  press("Leave it out");
+  assert.equal(said(), PLACE_LEFT_OUT, "stopped before it was up");
+  press("Keep it in");
+  note.uploaded();
+  press("Leave it out");
+  assert.equal(said(), `${PLACE_LEFT_OUT} ${PLACE_STILL_STORED}`);
+  await note.choose("another", () => {});
+  assert.equal(said(), PLACE_LEFT_OUT);
+});
+
+test("a place found, and an end that couldn't be read: both are said", async () => {
+  const { note, said } = makeNote({ hasPlace: true, isUnchecked: true, withoutPlace: "without" });
+  await note.choose("chosen", () => {});
+  assert.equal(said(), `${PLACE_LEFT_OUT} ${PLACE_REST_UNCHECKED}`);
 });
 
 test("closing the window or choosing another file ends the question", async () => {

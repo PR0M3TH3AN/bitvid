@@ -228,6 +228,7 @@ export function initEditModalUpload(modal, context) {
           },
         });
         if (modal._editUploadId !== uploadId) return;
+        placeNote.uploaded();
 
         // Write the new source into the (unlocked) fields. The magnet carries
         // the new infohash + ws/xs; EditModal.collect re-derives hints from it.
