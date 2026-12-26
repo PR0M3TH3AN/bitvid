@@ -393,7 +393,7 @@ test("edit window: the file without the place goes out, then the chosen one, and
     assert.equal(uploads[0].signal.aborted, true, "the first one stops");
     assert.equal(uploads[1].file, chosen, "byte for byte");
 
-    modal._editUploadId += 1; // as closing the window does
+    modal.runningUploads.clear(); // as closing the window does
     modal.stopVideoUpload();
     assert.equal(uploads[1].signal.aborted, true);
     assert.equal(window.document.querySelector("#editVideoPlaceNote").childNodes.length, 0);

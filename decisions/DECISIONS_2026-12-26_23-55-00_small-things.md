@@ -8,3 +8,4 @@
 - A field has its red frame after a form was sent or the field was left wrong (`:user-invalid`), in every form that uses `.form-control`.
 - Relays are asked eight at a time, connected ones first. When the first eight all stay silent, the answer takes longer than before.
 - A profile that isn't genuine is left out where lists are (`js/nostr/listCheck.js`).
+- In the edit window a picture and a film each have their own "this is the newest", so choosing one doesn't drop the other.
