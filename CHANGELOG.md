@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Tips: Send again pays only what is still open. If the wallet doesn't answer, bitvid asks it about that payment, and the next Send uses the same invoice, which can be paid only once.
 - Profiles are checked before a tip: the newest one that the creator signed counts. When only bitvid's part of a tip is missing, the page says so, and "Send" sends that part.
 - Documentation alignment and updates. (PR #2563 by PR0M3TH3AN)
 - Cleanup of Search Filter Modal comments. (PR #2562 by PR0M3TH3AN)

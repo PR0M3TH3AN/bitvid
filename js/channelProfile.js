@@ -59,11 +59,31 @@ import {
   validateInvoiceAmount
 } from "./payments/zapSharedState.js";
 import {
-  assertRetriedSharePaid,
   createTipTermsLink,
   describeZapSplit,
+  isFailedReceipt,
   resolveSharesForAddresses
 } from "./payments/zapSplitRules.js";
+import {
+  asksFirst,
+  describeOpenParts,
+  describeOpenTip,
+  describePaidRest,
+  describeUnclearTip,
+  keepTip,
+  keptTip,
+  mayForgetTip,
+  openAmount,
+  openTip,
+  payInvoiceAgain,
+  payOpenTip,
+  startTip,
+  TIP_DROPPED_MESSAGE,
+  tipKey,
+  TIP_UNDER_WAY_MESSAGE
+} from "./payments/openTip.js";
+import { isUnclearPayment } from "./payments/paymentOutcome.js";
+import { askTipAgain, showOpenAmount } from "./ui/openTipForm.js";
 import { splitAndZap } from "./payments/zapSplit.js";
 import { addressForTip, readCreatorAddress } from "./payments/creatorAddress.js";
 import { showLoginRequiredToZapNotification } from "./payments/zapNotifications.js";
@@ -1346,6 +1366,7 @@ let cachedZapCloseBtn = null;
 let cachedZapSendBtn = null;
 
 let pendingZapRetry = null;
+let zapQuestion = null;
 let zapInFlight = false;
 let zapControlsOpen = false;
 let zapPopover = null;
@@ -2171,6 +2192,7 @@ function initializeZapPanel() {
   updateZapSplitSummary();
   setZapStatus("", "neutral");
   clearZapReceipts();
+  showOpenTip();
 }
 
 function setZapWalletPromptVisible(visible) {
@@ -2256,6 +2278,7 @@ function openZapControls({ focus = false } = {}) {
 
   zapShouldFocusOnOpen = focus;
   checkChannelAddress();
+  showOpenTip();
 
   let result;
   try {
@@ -2319,7 +2342,7 @@ function closeZapControls({ focusButton = false } = {}) {
 
 function updateZapSplitSummary({ overrideFee = null } = {}) {
   const summaryEl = getZapSplitSummaryElement();
-  if (!summaryEl) {
+  if (!summaryEl || !mayForgetTip(pendingZapRetry)) {
     return;
   }
 
@@ -2436,8 +2459,9 @@ function renderZapReceipts(receipts, { partial = false } = {}) {
     const isSuccess = receipt.status
       ? receipt.status === "success"
       : !receipt.error;
-    status.textContent = isSuccess ? "Success" : "Failed";
-    status.className = isSuccess ? "text-info" : "text-critical";
+    const isUnclear = !isSuccess && isUnclearPayment(receipt.error);
+    status.textContent = isSuccess ? "Success" : isUnclear ? "Not clear yet" : "Failed";
+    status.className = isSuccess ? "text-info" : isUnclear ? "text-warning-strong" : "text-critical";
 
     header.appendChild(shareLabel);
     header.appendChild(status);
@@ -2473,7 +2497,9 @@ function renderZapReceipts(receipts, { partial = false } = {}) {
         (typeof receipt.error === "string" ? receipt.error : "Payment failed.");
       detail.textContent = errorMessage;
     }
-    li.appendChild(detail);
+    if (!isUnclear) {
+      li.appendChild(detail); // The form's own line says it already.
+    }
 
     list.appendChild(li);
   });
@@ -2494,6 +2520,7 @@ function resetZapRetryState() {
     sendButton.setAttribute("aria-label", "Send a zap");
     sendButton.removeAttribute("title");
   }
+  showOpenZap(null);
 }
 
 function setZapCompleted(completed) {
@@ -2518,16 +2545,91 @@ function setZapCompleted(completed) {
   }
 }
 
-function markZapRetryPending(shares) {
-  const validShares = Array.isArray(shares)
-    ? shares.filter((share) => share && share.amount > 0)
-    : [];
-  if (!validShares.length) {
+/** Where this tip belongs: this account's, for this channel. */
+const getTipKey = () => tipKey(`channel:${currentChannelHex || ""}`);
+
+/** Shows the sats of a tip that are still open (null: none), and "Don't send the rest". */
+function showOpenZap(open, onDrop) {
+  const form = { amount: getZapAmountInput(), sendButton: getZapSendButton() };
+  showOpenAmount(form, open, onDrop);
+}
+
+/** The person lets go of what is open. The form is free for a new tip. */
+function dropTip(key) {
+  keepTip(key, null);
+  resetZapRetryState();
+  const amountInput = getZapAmountInput();
+  if (amountInput) {
+    amountInput.value = "";
+  }
+  initializeZapPanel();
+  setZapStatus(TIP_DROPPED_MESSAGE, "neutral");
+}
+
+/** Says again what is still open, after the form was closed or another page shown. */
+function showOpenTip() {
+  const rest = keptTip(getTipKey());
+  if (rest) {
+    markZapRetryPending(rest);
+    setZapStatus(rest.message || "", "warning");
+  }
+}
+
+/** Keeps what is open of a tip for its own channel, whichever is shown by now. */
+function rememberTip(key, rest) {
+  keepTip(key, rest);
+  if (key === getTipKey()) {
+    markZapRetryPending(rest);
+  }
+}
+
+function showTipStopped(key, message) {
+  const rest = keptTip(key);
+  if (rest) {
+    rest.message = message;
+  }
+  if (key === getTipKey()) {
+    setZapStatus(message, "warning");
+  }
+  getApp()?.showError?.(message);
+}
+
+/** Asks before a new payment for a part that may have been paid already. */
+async function maySendTipAgain(key, rest) {
+  zapQuestion = askTipAgain({
+    status: getZapStatusElement(),
+    sendButton: getZapSendButton(),
+    text: describeUnclearTip(rest)
+  });
+  const again = await zapQuestion.answer;
+  zapQuestion = null;
+  if (key !== getTipKey()) {
+    return false;
+  }
+  if (again === false) {
+    dropTip(key);
+  }
+  return again === true;
+}
+
+function markZapRetryPending(rest) {
+  if (!rest.shares.length) {
     resetZapRetryState();
     return;
   }
 
-  pendingZapRetry = { shares: validShares, createdAt: Date.now() };
+  if (!mayForgetTip(rest)) {
+    resetZapRetryState();
+    pendingZapRetry = rest;
+    const key = getTipKey();
+    showOpenZap(openAmount(rest), () => dropTip(key));
+    const summary = getZapSplitSummaryElement();
+    if (summary) {
+      summary.textContent = describeOpenParts(rest);
+    }
+    return;
+  }
+  pendingZapRetry = rest;
   const zapButton = getChannelZapButton();
   if (zapButton) {
     zapButton.dataset.retryPending = "true";
@@ -2939,86 +3041,63 @@ async function runZapAttempt({ amount, overrideFee = null, walletSettings }) {
 }
 
 function handleZapAmountChange() {
+  if (keptTip(getTipKey())) {
+    showOpenTip();
+    return;
+  }
   resetZapRetryState();
   setZapCompleted(false);
   updateZapSplitSummary();
 }
 
-async function executePendingRetry({ walletSettings }) {
-  const retryState = pendingZapRetry;
-  const shares = Array.isArray(retryState?.shares) ? retryState.shares : [];
-  if (!shares.length) {
-    resetZapRetryState();
+async function executePendingRetry({ key, rest, walletSettings }) {
+  const app = getApp();
+  const summary = rest.shares
+    .map((share) => `${describeShareType(share.type)} ${share.amount} sats`)
+    .join(", ");
+  setZapStatus(
+    rest.unclear ? "Asking your wallet about the last payment…" : `Retrying failed share(s): ${summary}`,
+    "warning"
+  );
+  clearZapReceipts();
+
+  const { receipts, rest: left, error, share: stopped } = await payOpenTip(rest, {
+    payAgain: (share) =>
+      payInvoiceAgain(share, { sendPayment: sendWalletPayment, settings: walletSettings }),
+    payAnew: (share) =>
+      runZapAttempt({
+        amount: share.amount,
+        overrideFee: share.type === "platform" ? 100 : 0,
+        walletSettings
+      })
+  });
+  if (left) {
+    logZapError(
+      "retry.share",
+      {
+        shareType: stopped.type || "unknown",
+        amount: stopped.amount,
+        address: stopped.address,
+        walletSettings
+      },
+      error
+    );
+    rememberTip(key, left);
+    showTipStopped(key, describeOpenTip(left, error));
+    renderZapReceipts([...receipts, { ...stopped, status: "error", error }], { partial: true });
     return;
   }
 
-  const app = getApp();
-  const summary = shares
-    .map((share) => `${describeShareType(share.type)} ${share.amount} sats`)
-    .join(", ");
-  setZapStatus(`Retrying failed share(s): ${summary}`, "warning");
-  clearZapReceipts();
-
-  const aggregatedReceipts = [];
-  const aggregatedTracker = [];
-
-  for (const [index, share] of shares.entries()) {
-    const overrideFee = share.type === "platform" ? 100 : 0;
-    try {
-      const attempt = await runZapAttempt({
-        amount: share.amount,
-        overrideFee,
-        walletSettings
-      });
-      if (!attempt) {
-        setZapStatus("", "neutral");
-        return;
-      }
-      assertRetriedSharePaid(attempt);
-      if (attempt?.result?.receipts) {
-        aggregatedReceipts.push(...attempt.result.receipts);
-      } else if (Array.isArray(attempt?.shareTracker)) {
-        aggregatedTracker.push(...attempt.shareTracker);
-      }
-    } catch (error) {
-      const tracker = Array.isArray(error?.__zapShareTracker)
-        ? error.__zapShareTracker
-        : [];
-      logZapError(
-        "retry.share",
-        {
-          shareType: share?.type || "unknown",
-          amount: share?.amount,
-          address: share?.address,
-          walletSettings,
-          tracker
-        },
-        error
-      );
-      if (tracker.length) {
-        aggregatedTracker.push(...tracker);
-      }
-      markZapRetryPending(shares.slice(index));
-      const message = error?.message || "Retry failed.";
-      setZapStatus(message, "error");
-      app?.showError?.(message);
-      renderZapReceipts(
-        aggregatedTracker.length ? aggregatedTracker : tracker,
-        {
-          partial: true
-        }
-      );
-      return;
-    }
-  }
-
-  renderZapReceipts(
-    aggregatedReceipts.length ? aggregatedReceipts : aggregatedTracker,
-    { partial: false }
-  );
-  setZapStatus("Retry completed successfully.", "success");
+  keepTip(key, null);
+  renderZapReceipts(receipts, { partial: false });
+  setZapStatus(rest.unclear ? describePaidRest(rest) : "Retry completed successfully.", "success");
   app?.showSuccess?.("Failed shares retried successfully.");
   resetZapRetryState();
+  const amountInput = getZapAmountInput();
+  if (amountInput) {
+    amountInput.value = "";
+  }
+  updateZapSplitSummary();
 }
 
 function handleZapButtonClick(event) {
@@ -3130,7 +3209,23 @@ async function handleZapSend(event) {
     return;
   }
 
+  const key = getTipKey();
+  const rest = keptTip(key) || pendingZapRetry;
+  const tipOver = startTip(key);
+  if (!tipOver) {
+    setZapStatus(TIP_UNDER_WAY_MESSAGE, "warning");
+    return;
+  }
   zapInFlight = true;
+  if (keptTip(key)) {
+    showOpenZap(openAmount(rest)); // without "Don't send the rest"
+  }
+  if (asksFirst(rest) && !(await maySendTipAgain(key, rest))) {
+    tipOver();
+    zapInFlight = false;
+    showOpenTip();
+    return;
+  }
   if (zapButton) {
     zapButton.disabled = true;
     zapButton.setAttribute("aria-disabled", "true");
@@ -3142,8 +3237,8 @@ async function handleZapSend(event) {
 
   let attemptedAmount = null;
   try {
-    if (pendingZapRetry?.shares?.length) {
-      await executePendingRetry({ walletSettings });
+    if (rest) {
+      await executePendingRetry({ key, rest, walletSettings });
       return;
     }
 
@@ -3197,8 +3292,10 @@ async function handleZapSend(event) {
         .filter((share) => share.amount > 0);
 
       if (failureShares.length) {
-        markZapRetryPending(failureShares);
+        const paid = receipts.some((receipt) => !isFailedReceipt(receipt));
+        rememberTip(key, openTip(failureShares, paid));
       }
+      const isUnclear = keptTip(key)?.unclear === true;
 
       const shareSummary = failureShares
         .map((share) => `${describeShareType(share.type)} ${share.amount} sats`)
@@ -3224,7 +3321,9 @@ async function handleZapSend(event) {
         (typeof failureMessage === "string" && /budget exceeded/i.test(failureMessage));
 
       let warningMessage;
-      if (isBudgetExceeded) {
+      if (isUnclear) {
+        warningMessage = describeUnclearTip(keptTip(key));
+      } else if (isBudgetExceeded) {
         warningMessage =
           "Budget exceeded. Increase your wallet zap limit or reduce the platform fee, then retry the remaining shares.";
       } else if (failureMessage) {
@@ -3234,13 +3333,12 @@ async function handleZapSend(event) {
           "Some zap shares failed. Press Send again to retry the remaining shares.";
       }
 
-      if (shareSummary) {
+      if (shareSummary && !isUnclear) {
         const normalized = warningMessage.replace(/\.*$/, "");
         warningMessage = `${normalized}. Remaining share(s): ${shareSummary}.`;
       }
 
-      setZapStatus(warningMessage, "warning");
-      app?.showError?.(warningMessage);
+      showTipStopped(key, warningMessage);
       return;
     }
 
@@ -3285,6 +3383,13 @@ async function handleZapSend(event) {
       failureShares.some((share) =>
         isZapAllowanceExhaustedError(share?.error)
       );
+    const open = openTip(failureShares, tracker.length > failureShares.length);
+    if (failureShares.length && !mayForgetTip(open)) {
+      // A part was paid, or may have been: what is open stays open.
+      rememberTip(key, open);
+      showTipStopped(key, describeOpenTip(open, error));
+      return;
+    }
     if (allowanceExhausted) {
       resetZapRetryState();
     }
@@ -3297,24 +3402,15 @@ async function handleZapSend(event) {
         const allowanceMessage = buildZapAllowanceExhaustedMessage(
           isZapAllowanceExhaustedError(error) ? error : allowanceShare?.error
         );
-        const partialSuccess = tracker.length > failureShares.length;
-        const tone = partialSuccess ? "warning" : "error";
-        const statusMessage = partialSuccess
-          ? `Some zap shares succeeded before your wallet allowance was exhausted. ${allowanceMessage}`
-          : allowanceMessage;
-        setZapStatus(statusMessage, tone);
-        app?.showError?.(statusMessage);
+        setZapStatus(allowanceMessage, "error");
+        app?.showError?.(allowanceMessage);
       } else {
-        markZapRetryPending(failureShares);
+        rememberTip(key, open);
         const summary = failureShares
           .map((share) => `${describeShareType(share.type)} ${share.amount} sats`)
           .join(", ");
-        const tone = tracker.length > failureShares.length ? "warning" : "error";
-        const statusMessage =
-          tracker.length > failureShares.length
-            ? `Partial zap failure. Press Send again to retry: ${summary}.`
-            : `Zap failed. Press Send again to retry: ${summary}.`;
-        setZapStatus(statusMessage, tone);
+        const statusMessage = `Zap failed. Press Send again to retry: ${summary}.`;
+        setZapStatus(statusMessage, "error");
         app?.showError?.(error?.message || statusMessage);
       }
     } else {
@@ -3330,6 +3426,7 @@ async function handleZapSend(event) {
       }
     }
   } finally {
+    tipOver();
     zapInFlight = false;
     if (zapButton) {
       zapButton.disabled = false;
@@ -4101,6 +4198,7 @@ function setupZapButton({ force = false } = {}) {
     placement: "bottom-end",
     restoreFocusOnClose: true,
     maxWidthToken: "max-w-popover-safe",
+    stayInView: true,
   });
 
   if (!popover) {
@@ -4141,6 +4239,7 @@ function setupZapButton({ force = false } = {}) {
   const originalClose = popover.close?.bind(popover);
   if (originalClose) {
     popover.close = (options = {}) => {
+      zapQuestion?.cancel();
       const wasOpen = typeof popover.isOpen === "function" && popover.isOpen();
       const result = originalClose(options);
       if (wasOpen && result) {

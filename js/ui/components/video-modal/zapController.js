@@ -1,5 +1,7 @@
 import createPopover from "../../overlay/popoverEngine.js";
 import { devLogger } from "../../../utils/logger.js";
+import { isUnclearPayment } from "../../../payments/paymentOutcome.js";
+import { askTipAgain, showOpenAmount } from "../../openTipForm.js";
 
 export class ZapController {
   constructor({ modal }) {
@@ -26,6 +28,7 @@ export class ZapController {
     this.modalZapPopover = null;
     this.modalZapOpenPromise = null;
     this.modalZapPendingToggle = null;
+    this.modalZapQuestion = null;
   }
 
   get document() {
@@ -251,6 +254,7 @@ export class ZapController {
         document: documentRef,
         placement: "bottom-end",
         restoreFocusOnClose: true,
+        stayInView: true,
       },
     );
 
@@ -281,6 +285,7 @@ export class ZapController {
     if (originalClose) {
       popover.close = (options = {}) => {
         const { silent = false, ...rest } = options;
+        this.modalZapQuestion?.cancel();
         const wasOpen = popover.isOpen?.() === true;
         const result = originalClose(rest);
         const wasDialogMarkedOpen =
@@ -581,7 +586,33 @@ export class ZapController {
     this.modalZapCommentInput.value = typeof value === "string" ? value : "";
   }
 
+  /** Shows the sats of a tip that are still open (null: none), and "Don't send the rest". */
+  showOpenZap(open, onDrop) {
+    showOpenAmount(
+      {
+        amount: this.modalZapAmountInput,
+        comment: this.modalZapCommentInput,
+        sendButton: this.modalZapSendBtn,
+      },
+      open,
+      onDrop
+    );
+  }
+
+  /** Resolves to true, false, or null when the form goes away without an answer. */
+  askZapAgain(text) {
+    this.modalZapQuestion = askTipAgain({
+      status: this.modalZapStatusEl,
+      sendButton: this.modalZapSendBtn,
+      text,
+    });
+    return this.modalZapQuestion.answer.finally(() => {
+      this.modalZapQuestion = null;
+    });
+  }
+
   resetZapForm({ amount = "", comment = "" } = {}) {
+    this.modalZapQuestion?.cancel();
     this.setZapAmount(amount);
     this.setZapComment(comment);
     this.setZapStatus("", "neutral");
@@ -715,7 +746,11 @@ export class ZapController {
       )} sats`;
 
       const status = this.document.createElement("span");
-      if (tone === "validated") {
+      const isUnclear = tone === "failed" && isUnclearPayment(receipt.error);
+      if (isUnclear) {
+        status.textContent = "Not clear yet";
+        status.className = "text-warning-strong";
+      } else if (tone === "validated") {
         status.textContent = "Validated";
         status.className = "text-info";
       } else if (tone === "failed") {
@@ -756,7 +791,9 @@ export class ZapController {
         }
         detail.textContent = detailMessage;
       }
-      li.appendChild(detail);
+      if (!isUnclear) {
+        li.appendChild(detail); // The form's own line says it already.
+      }
 
       this.modalZapReceipts.appendChild(li);
     };

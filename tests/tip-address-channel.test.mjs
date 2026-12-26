@@ -12,8 +12,14 @@ import * as NostrTools from "nostr-tools";
 
 const WALLET = `
 export const ensureWallet = async () => ({});
-export const sendPayment = async (invoice, { amountSats }) => {
-  globalThis.__paid.push([invoice, amountSats]);
+export const sendPayment = async (invoice, { amountSats, again }) => {
+  if (again) {
+    globalThis.__again = (globalThis.__again || 0) + 1; // The wallet knows this invoice.
+    return { result: null };
+  }
+  const error = globalThis.__wallet?.(invoice);
+  if (!error || error.paymentUnclear) globalThis.__paid.push([invoice, amountSats]);
+  if (error) throw error;
   return { result: { preimage: "ab".repeat(32) } };
 };
 export const resetWalletClient = () => {};
@@ -157,4 +163,78 @@ test("a creator's page: the checked address, and a second press of Send pays onl
   noInvoiceFrom = "";
   await send();
   assert.deepEqual(paid, [["sam", creatorShare], [bitvid, platformShare]]);
+});
+
+test("a creator's page: Send again pays only what is still open, and asks when that isn't known", { timeout: 60000 }, async () => {
+  const bitvid = (await getPlatformLightningAddress({ forceRefresh: false })).split("@")[0];
+  const { creatorShare, platformShare } = calculateZapShares(1000);
+  const parts = [["sam", creatorShare], [bitvid, platformShare]];
+  const button = (name) => [...$("zapForm").querySelectorAll("button")].find((el) => el.textContent.trim() === name);
+  const press = async (name) => {
+    assert.ok(button(name), `there is "${name}"`);
+    button(name).click();
+    await until(() => !$("zapSendBtn").disabled, "it is over");
+  };
+  const submit = () => $("zapForm").dispatchEvent(new page.Event("submit", { bubbles: true, cancelable: true }));
+  const anew = () => {
+    paid.length = 0;
+    delete $("zapSendBtn").dataset.completed;
+    amount();
+  };
+
+  // The wallet's limit holds bitvid's part back.
+  anew();
+  globalThis.__wallet = (to) => (to === bitvid ? Object.assign(new Error("Quota exceeded"), { code: "QUOTA_EXCEEDED" }) : null);
+  await send();
+  await send();
+  amount(); // Typing an amount doesn't begin a new tip either.
+  assert.equal($("zapAmountInput").value, String(platformShare));
+  assert.equal($("zapAmountInput").readOnly, true);
+  assert.equal($("zapSplitSummary").textContent, `Still open: bitvid's ${platformShare} sats.`);
+  assert.ok(button("Don't send the rest"));
+  globalThis.__wallet = null;
+  await send();
+  assert.deepEqual(paid, parts);
+
+  // No answer for the creator's part, but the wallet paid it: the same invoice
+  // goes out again, the wallet knows it, and bitvid's part follows.
+  const silent = () => Object.assign(new Error("Your wallet didn't answer."), { paymentUnclear: true });
+  anew();
+  globalThis.__wallet = silent;
+  await send();
+  assert.deepEqual(paid, parts.slice(0, 1), "bitvid's part waits");
+  assert.equal($("zapStatus").textContent, "Your wallet didn't answer.");
+  globalThis.__wallet = null;
+  await send();
+  assert.deepEqual(paid, parts);
+  assert.equal(globalThis.__again, 1);
+
+  // The invoice is over: a new one only after a press of its own.
+  const { now } = Date;
+  const later = () => (Date.now = () => now() + 2 * 3600e3);
+  anew();
+  globalThis.__wallet = silent;
+  await send();
+  globalThis.__wallet = null;
+  later();
+  submit();
+  await until(() => button("Don't send"), "it asks");
+  assert.deepEqual(paid, parts.slice(0, 1));
+  await press("Don't send");
+  assert.deepEqual(paid, parts.slice(0, 1));
+  assert.equal($("zapStatus").textContent, "Nothing more is sent.");
+  assert.equal($("zapAmountInput").readOnly, false);
+
+  Date.now = now;
+  anew();
+  globalThis.__wallet = silent;
+  await send();
+  globalThis.__wallet = null;
+  later();
+  submit();
+  await until(() => button("Send it again"), "it asks");
+  await press("Send it again");
+  await until(() => paid.length === 3, "all is sent");
+  Date.now = now;
+  assert.deepEqual(paid, [parts[0], ...parts]);
 });

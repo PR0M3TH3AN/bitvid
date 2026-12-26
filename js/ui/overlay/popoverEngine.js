@@ -809,7 +809,8 @@ export function createPopover(trigger, render, options = {}) {
       const middleware = [
         offset(effectiveGap),
         flip({ padding: safePadding, fallbackStrategy: "bestFit" }),
-        shift({ padding: safePadding }),
+        // A panel that grows while it is open may cover its button, not leave the page.
+        shift({ padding: safePadding, crossAxis: options.stayInView === true }),
       ];
 
       if (arrowElement) {
