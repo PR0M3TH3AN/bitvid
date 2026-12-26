@@ -214,6 +214,7 @@ export class S3UploadService {
     bucket,
     key,
     onProgress,
+    signal,
     createBucketIfMissing = true,
   } = {}) {
     if (
@@ -245,6 +246,7 @@ export class S3UploadService {
       contentType: file.type || "application/octet-stream",
       createBucketIfMissing,
       region,
+      signal,
       onProgress: (fraction) => {
         if (typeof onProgress === "function") {
           onProgress(fraction);
