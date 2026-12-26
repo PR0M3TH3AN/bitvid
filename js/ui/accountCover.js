@@ -5,6 +5,7 @@
 // goes on. Videos and lists that anybody may see stay as they are.
 
 export const LOCKED_TEXT = "BitLogin is locked. Unlock it to go on.";
+export const UPLOAD_GOES_ON_TEXT = "Your upload goes on.";
 
 const ACCOUNT_WINDOWS = [
   "profileModal",
@@ -66,15 +67,33 @@ export function createAccountCover(doc, windowOf = () => null) {
 
   const isUploading = (id) => Boolean(windowOf(id)?.isUploading?.());
 
-  // The cover hides that something is still running, so its button says it.
-  const labelClose = ({ windowId, closeButton }) => {
+  // The cover hides that something is still running, so its words say it.
+  const label = ({ windowId, closeButton, signOutButton, uploadText }) => {
+    const anyUpload = ACCOUNT_WINDOWS.some(isUploading);
+    uploadText.classList.toggle("hidden", !anyUpload);
+    const signOut = anyUpload ? "Sign out and stop the upload" : "Sign out";
+    if (signOutButton.textContent !== signOut) {
+      signOutButton.textContent = signOut;
+    }
     const text = isUploading(windowId) ? "Stop the upload" : "Close";
     if (closeButton && closeButton.textContent !== text) {
       closeButton.textContent = text;
       closeButton.dataset.variant = text === "Close" ? "" : "critical";
     }
   };
-  const updateCloseTexts = () => covers.forEach(labelClose);
+  // In the sign-in window only what unlocks: the rest is for somebody without an account here.
+  const showUnlockOnly = (locked) => {
+    const inSignIn = (name) => doc.querySelectorAll(`#loginModal [data-while-locked="${name}"]`);
+    inSignIn("hide").forEach((element) => element.classList.toggle("hidden", locked));
+    inSignIn("show").forEach((element) => element.classList.toggle("hidden", !locked));
+    const uploads = locked && ACCOUNT_WINDOWS.some(isUploading);
+    inSignIn("upload").forEach((element) => element.classList.toggle("hidden", !uploads));
+  };
+
+  const updateTexts = () => {
+    covers.forEach(label);
+    showUnlockOnly(true);
+  };
 
   const closeWindow = (id) => {
     const behind = windowOf(id);
@@ -120,20 +139,25 @@ export function createAccountCover(doc, windowOf = () => null) {
     const text = doc.createElement("p");
     text.className = "account-cover__text";
     text.textContent = LOCKED_TEXT;
+    const uploadText = doc.createElement("p");
+    uploadText.className = "account-cover__text";
+    uploadText.textContent = UPLOAD_GOES_ON_TEXT;
+    const signOutButton = button("btn-ghost", "Sign out", () => handlers?.onSignOut?.());
     const buttons = doc.createElement("div");
     buttons.className = "account-cover__buttons";
     buttons.append(
       button("btn", "Unlock", () => handlers?.onUnlock?.()),
-      button("btn-ghost", "Sign out", () => handlers?.onSignOut?.()),
+      signOutButton,
     );
     let closeButton = null;
     if (windowId) {
       closeButton = button("btn-ghost", "", () => closeWindow(windowId));
-      labelClose({ windowId, closeButton });
       buttons.append(closeButton);
     }
-    cover.append(text, buttons);
-    return { cover, closeButton, windowId };
+    cover.append(text, uploadText, buttons);
+    const parts = { cover, closeButton, signOutButton, uploadText, windowId };
+    label(parts);
+    return parts;
   };
 
   const coverHost = (host, windowId = "") => {
@@ -212,6 +236,7 @@ export function createAccountCover(doc, windowOf = () => null) {
       return;
     }
     coverPicture();
+    showUnlockOnly(true);
     for (const id of ACCOUNT_WINDOWS) {
       const root = doc.getElementById(id);
       const panel = root?.querySelector(PANEL);
@@ -234,7 +259,7 @@ export function createAccountCover(doc, windowOf = () => null) {
       handlers = nextHandlers || {};
       apply();
       if (!uploadTimer && view) {
-        uploadTimer = view.setInterval(updateCloseTexts, LOOK_AT_UPLOADS_MS);
+        uploadTimer = view.setInterval(updateTexts, LOOK_AT_UPLOADS_MS);
         view.addEventListener("keydown", onKeydown, true);
         view.addEventListener("click", onClick, true);
       }
@@ -264,6 +289,7 @@ export function createAccountCover(doc, windowOf = () => null) {
       observers = [];
       Array.from(covers.keys()).forEach(uncoverHost);
       uncoverPicture();
+      showUnlockOnly(false);
     },
   };
 }

@@ -4824,7 +4824,8 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-md);
-    padding: calc(var(--space-xl) + env(safe-area-inset-top)) var(--space-lg)
+    /* Below the header, which keeps its logo, search and account button. */
+    padding: calc(var(--app-header-centerline) + var(--app-header-centerline-offset)) var(--space-lg)
       var(--space-lg);
     pointer-events: none;
     opacity: 0;
@@ -5218,6 +5219,14 @@
   #sidebar[data-state="collapsed"],
   #app.sidebar-collapsed {
     --sidebar-width: var(--sidebar-width-collapsed);
+  }
+
+  /* No room for scrollbars in the narrow bar: it would cut the icons. */
+  @media (max-width: calc(theme("screens.md") - 0.02px)) {
+    body.sidebar-collapsed #sidebar {
+      scrollbar-gutter: auto;
+      scrollbar-width: none;
+    }
   }
 
   body.sidebar-expanded,

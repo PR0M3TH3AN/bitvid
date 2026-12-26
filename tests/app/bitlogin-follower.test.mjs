@@ -5,10 +5,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   createBitloginFollower,
   SIGNED_OUT_TEXT,
+  WRONG_TRIES_SIGN,
+  WRONG_TRIES_TEXT,
 } from "../../js/app/bitloginFollower.js";
 import { createBitloginAdapter } from "../../js/nostr/adapters/bitloginAdapter.js";
 import { queueSignEvent } from "../../js/nostr/signRequestQueue.js";
@@ -294,10 +297,26 @@ test("too many wrong PINs: signed out here too", async () => {
   // Forgotten without an event.
   page.widget.lock = null;
   page.widget.screen = "welcome";
+  page.widget.errorMessage = `${WRONG_TRIES_SIGN}. Sign in again.`;
   await page.tick();
   assert.deepEqual(page.done, ["out a feed later"]);
   assert.equal(page.covered, false);
+  assert.equal(page.notice.text, WRONG_TRIES_TEXT);
+});
+
+test("a lock that ends without a reason: the line names none", async () => {
+  const page = await signedInPage();
+  page.widget.report("locked");
+  await settle();
+  page.widget.lock = null;
+  page.widget.screen = "welcome";
+  await page.tick();
   assert.equal(page.notice.text, SIGNED_OUT_TEXT);
+});
+
+test("the form this site carries still begins its sentence so", () => {
+  const form = readFileSync(new URL("../../vendor/bitlogin/bitlogin.js", import.meta.url), "utf8");
+  assert.ok(form.includes(`errorMessage = "${WRONG_TRIES_SIGN}`));
 });
 
 test("'Sign out' on the cover signs out here and in BitLogin", async () => {

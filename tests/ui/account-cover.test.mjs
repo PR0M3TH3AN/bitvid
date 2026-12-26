@@ -5,6 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 import { UploadModal } from "../../js/ui/components/UploadModal.js";
@@ -12,6 +13,7 @@ import {
   closeAccountWindows,
   createAccountCover,
   LOCKED_TEXT,
+  UPLOAD_GOES_ON_TEXT,
 } from "../../js/ui/accountCover.js";
 
 function makePage(view = "<section data-account-view>mine</section>") {
@@ -53,6 +55,35 @@ test("covers the account's windows, lists and picture, not the video", () => {
   assert.equal(doc.querySelectorAll(".account-cover, [inert], .is-behind-cover").length, 0);
   assert.equal(doc.getElementById("profileAvatarLocked"), null);
   assert.equal(doc.getElementById("profileAvatar").classList.contains("hidden"), false);
+});
+
+test("while locked, the sign-in window shows only what unlocks", () => {
+  const doc = makePage();
+  const window = readFileSync(new URL("../../components/login-modal.html", import.meta.url), "utf8");
+  doc.getElementById("modalContainer").insertAdjacentHTML("beforeend", window);
+  const shown = (selector) => !doc.querySelector(selector).closest("#loginModal .hidden");
+  const title = () =>
+    doc.querySelector("#loginModalTitle > :not(.hidden)").textContent.trim();
+  doc.getElementById("loginModal").classList.remove("hidden");
+  let isUploading = false;
+  const cover = createAccountCover(doc, () => ({ isUploading: () => isUploading }));
+  const others = ["[data-login-providers]", "#openApplicationModal"];
+
+  assert.equal(title(), "Login Options");
+  cover.show({});
+  assert.equal(title(), "BitLogin is locked");
+  assert.equal(shown("#bitloginWidget"), true);
+  assert.deepEqual(others.filter(shown), []);
+  assert.equal(shown('[data-while-locked="upload"]'), false);
+  cover.hide();
+  assert.equal(title(), "Login Options");
+  assert.deepEqual(others.filter(shown), others);
+
+  isUploading = true;
+  cover.show({});
+  assert.equal(shown('[data-while-locked="upload"]'), true);
+  cover.hide();
+  assert.equal(shown('[data-while-locked="upload"]'), false);
 });
 
 test("a list anybody may see stays, one opened later is covered", async () => {
@@ -98,6 +129,12 @@ test("while an upload runs, the button says what it does", async () => {
   cover.show({});
   const last = () =>
     Array.from(doc.querySelectorAll("#uploadModal .account-cover button")).at(-1);
+  const signOut = () => doc.querySelectorAll("#uploadModal .account-cover button")[1].textContent;
+  const goesOn = () =>
+    Array.from(doc.querySelectorAll("#uploadModal .account-cover__text:not(.hidden)"))
+      .some((line) => line.textContent === UPLOAD_GOES_ON_TEXT);
+  assert.equal(signOut(), "Sign out and stop the upload");
+  assert.equal(goesOn(), true);
   assert.equal(last().textContent, "Stop the upload");
   assert.equal(last().dataset.variant, "critical");
   last().click();
@@ -105,6 +142,8 @@ test("while an upload runs, the button says what it does", async () => {
   isUploading = false;
   await new Promise((resolve) => setTimeout(resolve, 600));
   assert.equal(last().textContent, "Close");
+  assert.equal(signOut(), "Sign out");
+  assert.equal(goesOn(), false);
   assert.notEqual(last().dataset.variant, "critical");
   last().click();
   assert.deepEqual(did, ["stopped", "put away"]);

@@ -11,7 +11,10 @@
 
 import { LOCKED_TEXT } from "../ui/accountCover.js";
 
-export const SIGNED_OUT_TEXT = "You signed out in BitLogin.";
+export const SIGNED_OUT_TEXT = "You're signed out of BitLogin.";
+export const WRONG_TRIES_TEXT = "BitLogin signed you out after too many wrong tries.";
+// The form tells the page nothing then, but shows a sentence that begins so.
+export const WRONG_TRIES_SIGN = "Too many wrong tries";
 
 const LOOK_AGAIN_MS = 1000;
 const START_LOOK_MS = 250;
@@ -87,11 +90,11 @@ export function createBitloginFollower({
     await done;
   };
 
-  const followSignOut = async () => {
+  const followSignOut = async (text = SIGNED_OUT_TEXT) => {
     const nextOneIsComing = signInsWaiting > 0;
     const done = signOutHere({ feed: nextOneIsComing ? "skip" : "later" });
     if (!nextOneIsComing) {
-      notice.show(SIGNED_OUT_TEXT, {
+      notice.show(text, {
         button: "Sign in",
         onPress: signInWindow.open,
       });
@@ -121,7 +124,10 @@ export function createBitloginFollower({
       ) {
         await enqueue(async () => {
           if (lockedPubkey === pubkey && !signInsWaiting) {
-            await followSignOut();
+            const said = String(widget.errorMessage || "");
+            await followSignOut(
+              said.startsWith(WRONG_TRIES_SIGN) ? WRONG_TRIES_TEXT : SIGNED_OUT_TEXT,
+            );
           }
         });
         return;

@@ -109,12 +109,14 @@ in `bitvid:nip46:session:v1` as described in
   runs its own sign-in and hands over a signer (`js/nostr/adapters/bitloginAdapter.js`).
 - The element stays on the page, and the page follows what happens in it
   (`js/app/bitloginFollower.js`):
-  - **Signed out there:** the same as bitvid's own sign-out, plus the line "You
-    signed out in BitLogin." with "Sign in". A playing video goes on.
+  - **Signed out there:** the same as bitvid's own sign-out, plus the line
+    "You're signed out of BitLogin." with "Sign in". After too many wrong PINs the
+    line says that instead. A playing video goes on.
   - **Locked:** nothing is cleared. The account's windows, its own lists (For
     You, Subscriptions, History) and its picture are covered
     (`js/ui/accountCover.js`). Half-typed words and a running upload stay;
-    whatever has to be signed waits until it is open again.
+    whatever has to be signed waits until it is open again. The sign-in window
+    shows only what unlocks (`data-while-locked` in `components/login-modal.html`).
   - **Another account:** the first is signed out completely, then the next one
     signs in.
   - An account signed in another way isn't touched. If the element only remembers

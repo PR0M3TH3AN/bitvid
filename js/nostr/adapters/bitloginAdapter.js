@@ -11,7 +11,7 @@
 // while BitLogin is locked, and it is over for good once that account has left.
 
 function signedOutError() {
-  const error = new Error("You signed out in BitLogin.");
+  const error = new Error("You're signed out of BitLogin.");
   error.code = "signer-disconnected";
   return error;
 }

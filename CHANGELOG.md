@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- While BitLogin is locked, the sign-in window shows only what unlocks. With an upload running, bitvid says that it goes on, and that signing out stops it. After too many wrong PINs the line says so. Notices stand below the header.
 - First visit: the welcome window no longer names a waiting time, and nothing lies over its button. "Loading videos…" appears only when loading takes long.
 - Tips: when your wallet's limit is reached, the form says whether the creator was paid and what to do next. The question before sending a part again names the sats.
 - Tips: Send again pays only what is still open. If the wallet doesn't answer, bitvid asks it about that payment, and the next Send uses the same invoice, which can be paid only once.
