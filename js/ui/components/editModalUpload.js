@@ -197,13 +197,27 @@ export function initEditModalUpload(modal, context) {
   }
 
   if (els.videoBtn instanceof HTMLElement && els.videoInput instanceof HTMLElement) {
-    const placeNote = createVideoPlaceNote(context.querySelector("#editVideoPlaceNote"));
+    const placeNote = createVideoPlaceNote(context.querySelector("#editVideoPlaceNote"), {
+      instead: "Keep the old video",
+      onAnother: () => {
+        dropRunning();
+        els.videoInput.click();
+      },
+    });
     let stop = null;
     modal.stopVideoUpload = () => {
       stop?.abort();
       stop = null;
       placeNote.clear();
       setStatus(els.videoStatus, "");
+    };
+
+    // One still on its way stops, a finished one stays.
+    const dropRunning = () => {
+      if (stop) {
+        modal._editUploadId += 1;
+        modal.stopVideoUpload();
+      }
     };
 
     els.videoBtn.addEventListener("click", () => els.videoInput.click());
@@ -215,11 +229,7 @@ export function initEditModalUpload(modal, context) {
       const conn = await ensureUploadable(modal);
       if (!conn) return;
 
-      if (stop) {
-        // One still on its way stops, a finished one stays.
-        modal._editUploadId += 1;
-        modal.stopVideoUpload();
-      }
+      dropRunning();
       const chosen = await placeNote.choose(file, (other) => upload(other, conn));
       if (chosen) await upload(chosen, conn);
     });

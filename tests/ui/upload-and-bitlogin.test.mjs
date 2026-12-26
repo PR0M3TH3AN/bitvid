@@ -88,6 +88,41 @@ test("choose a film, upload it, publish: its address goes out", async () => {
   assert.equal(modal.root.classList.contains("hidden"), true);
 });
 
+test("while the question about the places stands, nothing has gone out", async () => {
+  const bytes = (...parts) => Uint8Array.from(parts.flat());
+  const box = (type, ...parts) => {
+    const body = parts.flat();
+    return [0, 0, 0, body.length + 8, ...Buffer.from(type), ...body];
+  };
+  const track = box("trak", box("mdia", box("minf", box("stbl", box("stsd", [0, 0, 0, 0, 0, 0, 0, 1], box("camm"))))));
+  const film = new File([bytes(box("ftyp"), box("moov", track))], "drone.mp4", { type: "video/mp4" });
+  const sent = [];
+  const { fetch } = globalThis;
+  globalThis.fetch = async (...request) => sent.push(request);
+  let choosers = 0;
+  modal.inputs.file.addEventListener("click", () => (choosers += 1));
+  try {
+    Object.defineProperty(modal.inputs.file, "files", { configurable: true, value: [film] });
+    modal.inputs.file.dispatchEvent(new dom.window.Event("change"));
+    await settle();
+    const note = modal.root.querySelector("#video-place-note");
+    assert.match(note.textContent, /Nothing is uploaded so far\./);
+    modal.inputs.title.value = "My film";
+    await pressPublish();
+    // Storage and torrent both begin in `uploadVideo`.
+    assert.deepEqual([uploads, published, sent], [[], [], []]);
+    assert.equal(modal.torrentState.status, "idle");
+
+    note.querySelectorAll("button")[1].click();
+    assert.equal(choosers, 1, "the file chooser opens at once");
+    await settle();
+    assert.deepEqual([uploads, published, sent], [[], [], []]);
+    assert.equal(modal.inputs.title.value, "My film");
+  } finally {
+    globalThis.fetch = fetch;
+  }
+});
+
 test("locked during the upload, then unlocked: film and words are there and go out", async () => {
   modal.inputs.title.value = "My film";
   modal.inputs.description.value = "Half a sen";

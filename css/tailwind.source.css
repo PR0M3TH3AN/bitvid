@@ -747,6 +747,17 @@
     flex: 1 1 60%;
   }
 
+  /* News that asks for nothing stays quiet. */
+  .video-place-note:not([data-asks]) > p {
+    color: var(--color-text-muted);
+  }
+
+  @media (max-width: calc(theme("screens.md") - 0.02px)) {
+    .video-place-note__presses {
+      flex-basis: 100%;
+    }
+  }
+
   .video-place-note__presses {
     display: flex;
     gap: var(--space-xs);
@@ -1410,7 +1421,8 @@
     @apply cursor-not-allowed bg-surface text-muted opacity-60;
   }
 
-  .form-control:invalid {
+  /* Only after the person has sent the form or left the field wrong. */
+  .form-control:user-invalid {
     @apply border-critical border-opacity-60;
   }
 
