@@ -19,6 +19,7 @@ globalThis.fetch = async (url) => ({
 
 const { nostrClient } = await import("../js/nostrClientFacade.js");
 const { relayManager } = await import("../js/relayManager.js");
+const { createListCheck } = await import("../js/nostr/listCheck.js");
 const { default: ZapController } = await import("../js/ui/zapController.js");
 const { splitAndZap } = await import("../js/payments/zapSplit.js");
 const { calculateZapShares, setCachedPlatformLightningAddress } = await import("../js/payments/zapSharedState.js");
@@ -228,6 +229,13 @@ test("bitvid's part can't be sent: the page says the creator was paid, and a sec
   await newVisitKeepingRetry();
   await send();
   assert.deepEqual(paid, [["sam@pay.example", creatorShare], [BITVID, platformShare]]);
+});
+
+test("the pool passes on a genuine profile and no other", () => {
+  const check = createListCheck({ verifyEvent: NostrTools.verifyEvent });
+  const event = profile({ name: "sam" }, 100);
+  assert.equal(check.passes(JSON.parse(JSON.stringify(event))), true);
+  assert.equal(check.passes(wrong(event)), false);
 });
 
 async function newVisitKeepingRetry() {
