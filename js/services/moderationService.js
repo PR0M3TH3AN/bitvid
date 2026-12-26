@@ -1684,20 +1684,34 @@ export class ModerationService {
       });
     }
 
-    // Backfill history for only the newly-added ids — one batched list().
+    // Backfill history for only the newly-added ids — one batched list() per relay.
     const newIds = idArray.filter((id) => !prevIds.has(id));
     if (newIds.length) {
+      await this._backfillReports(manager, buildReportFilters(newIds));
+    }
+  }
+
+  // The list of videos waits for this, so only for relays that are connected.
+  // What another one answers later still reaches the cards that stand there.
+  async _backfillReports(manager, filters) {
+    const ask = async (relays) => {
       try {
-        const events = await manager.list({ filters: buildReportFilters(newIds) });
-        if (Array.isArray(events)) {
-          for (const event of events) {
-            this.ingestReportEvent(event);
-          }
+        const events = await manager.list({ filters, relays });
+        for (const event of Array.isArray(events) ? events : []) {
+          this.ingestReportEvent(event);
         }
       } catch (error) {
         this.log("[moderationService] batched report backfill failed", error);
       }
+    };
+    const connections = this.nostrClient?.connectionManager;
+    const relays = manager.getRelays?.() || [];
+    if (!relays.length || typeof connections?.isRelayConnected !== "function") {
+      return ask();
     }
+    const isConnected = relays.map((url) => connections.isRelayConnected(url));
+    const answers = relays.map((url) => ask([url]));
+    await Promise.all(answers.filter((_, index) => isConnected[index]));
   }
 
   // Legacy per-id path, retained only for environments without a

@@ -75,3 +75,40 @@ test("setActiveEventIds uses one batched report sub, updated in place", async (t
   await service.setActiveEventIds([]);
   assert.ok(closed, "emptying the set closes the live subscription");
 });
+
+test("the list waits for the reports of connected relays only, and later ones still count", async (t) => {
+  withMockedNostrTools(t);
+  const { service } = createModerationServiceHarness(t);
+  const OPEN = "wss://open.example";
+  const SHUT = "wss://shut.example";
+  const answer = new Map();
+  const asked = [];
+  const manager = {
+    getRelays: () => [OPEN, SHUT],
+    subscribe: () => ({ update() {}, close() {} }),
+    list({ filters, relays }) {
+      asked.push([relays, filters]);
+      return new Promise((resolve) => answer.set(relays[0], resolve));
+    },
+  };
+  service.nostrClient = {
+    getSubscriptionManager: () => manager,
+    connectionManager: { isRelayConnected: (url) => url === OPEN },
+  };
+  const ingested = [];
+  service.ingestReportEvent = (event) => ingested.push(event.id);
+
+  let done = false;
+  const ready = service.setActiveEventIds([A, B]).then(() => (done = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(asked, [[[OPEN], f(A, B)], [[SHUT], f(A, B)]], "each relay is asked once, for all ids");
+  assert.equal(done, false, "a connected relay is waited for");
+
+  answer.get(OPEN)([{ id: "from-open" }]);
+  await ready;
+  assert.deepEqual(ingested, ["from-open"]);
+
+  answer.get(SHUT)([{ id: "from-shut" }]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(ingested, ["from-open", "from-shut"], "a late answer counts too");
+});
