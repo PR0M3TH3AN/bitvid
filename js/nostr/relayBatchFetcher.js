@@ -98,6 +98,7 @@ export class RelayBatchFetcher {
     // We'll use the pool's list method if fetchFn isn't provided,
     // but we need to call it per-relay.
     const pool = await this.client.ensurePool();
+    this.client.connectionManager?.listCheck?.add(normalizedPubkey);
     const actualFetchFn = typeof fetchFn === "function"
       ? fetchFn
       : (r, f, timeout) => pool.list([r], [f], { timeout });

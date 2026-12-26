@@ -30,6 +30,14 @@ The client maintains three primary state maps to ensure data consistency:
     *   Values are the timestamp of the deletion.
     *   **Invariant**: Events older than the tombstone are strictly ignored, preventing "zombie" events from reappearing.
 
+## Lists Are Checked Before They Count
+
+A list decides what is shown and where things are sent, and a person's own ones are saved again. So `js/nostr/listCheck.js` checks the signature of every list as it comes in from a relay: the admins' and community lists, subscriptions, blocks, topics, follows, relay lists and file servers. One that doesn't pass counts as not there, and the next relay's copy is used.
+
+*   **The admins' lists** are kept in the browser with their dates. An older copy from a relay doesn't replace a newer one.
+*   **Mute lists** (kind 10000) are checked for accounts whose list is fetched with `fetchListIncrementally`.
+*   **In tests**, sign lists with a real key. `tests/test-helpers/made-up-admin.mjs` makes an account of the tests' own the site's admin.
+
 ## Data Ingestion Flow
 
 The `subscribeVideos` method implements a buffered ingestion pipeline to handle high-throughput streams without freezing the UI:
@@ -151,6 +159,10 @@ A profile (kind 0) is replaced as a whole, so everything that isn't sent again i
 *   `readOwnProfile` asks every relay and takes the newest event that its owner signed. The browser's profile cache holds only what bitvid shows, so it never fills the form.
 *   `withChanges` writes the changed fields anew and keeps every other field exactly as it was. Tags stay too.
 *   It is read once more right before signing. Where the same field changed elsewhere, the form says so and nothing is saved.
+
+## The Address of a Tip
+
+`js/payments/creatorAddress.js` reads it right before a tip: the newest profile that the creator signed counts, and none that is older than one this browser has checked before. The tip form asks when it opens, and "Send" uses that answer for a minute. Without a checked address nothing is sent. In tests, hand `ZapController` a `payments.readCreatorAddress`.
 
 ## Common Pitfalls
 

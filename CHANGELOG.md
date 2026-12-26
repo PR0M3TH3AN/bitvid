@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Profiles are checked before a tip: the newest one that the creator signed counts. When only bitvid's part of a tip is missing, the page says so, and "Send" sends that part.
 - Documentation alignment and updates. (PR #2563 by PR0M3TH3AN)
 - Cleanup of Search Filter Modal comments. (PR #2562 by PR0M3TH3AN)
 - Performance improvements for documentation scroll spy. (PR #2129 by PR0M3TH3AN)
@@ -33,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The page follows a sign-out, a lock and an account change in BitLogin. While it is locked, what belongs to the account is covered and nothing is cleared.
 - An account signed in with an extension is no longer replaced at each page load by a BitLogin account remembered from the last visit. That one can still be chosen in the profile.
 - Every sign-out closes the account's other windows, empties the upload form and leaves Subscriptions and History.
+- Lists are checked before they count: the admins' and community lists, and a person's own subscriptions, blocks, topics and relays.
 - The page no longer waits for the slowest relay. The view stands at once, and a signed-out visitor's videos come as soon as the admins' lists are read, or after five seconds. Relays that connect later still add theirs, without moving what is on the screen.
 - A video published by its address no longer gets the length, size or fingerprint of a file that was chosen before it.
 - Editing your profile keeps everything you didn't change.

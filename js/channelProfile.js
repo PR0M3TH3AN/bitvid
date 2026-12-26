@@ -65,6 +65,7 @@ import {
   resolveSharesForAddresses
 } from "./payments/zapSplitRules.js";
 import { splitAndZap } from "./payments/zapSplit.js";
+import { addressForTip, readCreatorAddress } from "./payments/creatorAddress.js";
 import { showLoginRequiredToZapNotification } from "./payments/zapNotifications.js";
 import {
   resolveLightningAddress,
@@ -2254,6 +2255,7 @@ function openZapControls({ focus = false } = {}) {
   }
 
   zapShouldFocusOnOpen = focus;
+  checkChannelAddress();
 
   let result;
   try {
@@ -2541,8 +2543,31 @@ function markZapRetryPending(shares) {
   }
 }
 
+/** The address the creator signed takes the place of the one shown so far. */
+function takeOverChannelAddress(pubkey, address) {
+  if (pubkey !== currentChannelHex) {
+    return;
+  }
+  currentChannelLightningAddress = address;
+  const lnEl = document.getElementById("channelLightning");
+  if (lnEl) {
+    lnEl.textContent = address || "No lightning address found.";
+  }
+  updateZapSplitSummary();
+}
+
+/** Asked when the tip form opens, so that sending doesn't have to wait for it. */
+function checkChannelAddress() {
+  const pubkey = currentChannelHex;
+  if (!pubkey || !currentChannelLightningAddress) {
+    return;
+  }
+  readCreatorAddress(pubkey)
+    .then((address) => takeOverChannelAddress(pubkey, address))
+    .catch((error) => devLogger.warn("[zap] Couldn't check the creator's address yet:", error));
+}
+
 function getZapVideoEvent() {
-  const lightningAddress = currentChannelLightningAddress || "";
   const baseEvent =
     currentChannelProfileEvent && typeof currentChannelProfileEvent === "object"
       ? { ...currentChannelProfileEvent }
@@ -2553,20 +2578,30 @@ function getZapVideoEvent() {
     pubkey: baseEvent.pubkey || currentChannelHex || "",
     tags: Array.isArray(baseEvent.tags) ? [...baseEvent.tags] : [],
     content: typeof baseEvent.content === "string" ? baseEvent.content : "",
-    created_at: baseEvent.created_at || Math.floor(Date.now() / 1000),
-    lightningAddress
+    created_at: baseEvent.created_at || Math.floor(Date.now() / 1000)
   };
 }
 
 async function prepareLightningContext({ amount, overrideFee = null }) {
-  if (!currentChannelLightningAddress) {
+  const pubkey = currentChannelHex;
+  let creatorAddress = currentChannelLightningAddress;
+  if (!creatorAddress) {
     throw new Error("This creator has not configured a Lightning address yet.");
+  }
+  // Only bitvid's part is left: the creator has been paid already.
+  if (calculateZapShares(amount, overrideFee).creatorShare > 0) {
+    creatorAddress = await addressForTip({
+      pubkey,
+      shown: creatorAddress,
+      platformAddress: getCachedPlatformLightningAddress(),
+      onRead: (address) => takeOverChannelAddress(pubkey, address)
+    });
   }
 
   const shares = resolveSharesForAddresses(
     calculateZapShares(amount, overrideFee),
     {
-      creatorAddress: currentChannelLightningAddress,
+      creatorAddress,
       platformAddress: getCachedPlatformLightningAddress()
     }
   );
@@ -2574,9 +2609,7 @@ async function prepareLightningContext({ amount, overrideFee = null }) {
     throw new Error("Enter a zap amount greater than zero.");
   }
 
-  const creatorEntry = await fetchLightningMetadata(
-    currentChannelLightningAddress
-  );
+  const creatorEntry = await fetchLightningMetadata(creatorAddress);
   if (shares.creatorShare > 0) {
     try {
       validateInvoiceAmount(creatorEntry.metadata, shares.creatorShare);
@@ -2613,6 +2646,7 @@ async function prepareLightningContext({ amount, overrideFee = null }) {
 
   return {
     shares,
+    creatorAddress,
     creatorEntry,
     platformEntry,
     platformAddress
@@ -2621,13 +2655,14 @@ async function prepareLightningContext({ amount, overrideFee = null }) {
 
 function createZapDependencies({
   creatorEntry,
+  creatorAddress,
   platformEntry,
   shares,
   shareTracker,
   walletSettings
 }) {
   const creatorKey = normalizeLightningAddressKey(
-    creatorEntry?.address || currentChannelLightningAddress
+    creatorEntry?.address || creatorAddress
   );
   const platformKey = normalizeLightningAddressKey(
     platformEntry?.address || getCachedPlatformLightningAddress()
@@ -2707,7 +2742,7 @@ function createZapDependencies({
         const address =
           shareType === "platform"
             ? platformEntry?.address || getCachedPlatformLightningAddress()
-            : creatorEntry?.address || currentChannelLightningAddress;
+            : creatorEntry?.address || creatorAddress;
         const normalizedParams = {
           ...(params || {})
         };
@@ -2823,6 +2858,8 @@ async function runZapAttempt({ amount, overrideFee = null, walletSettings }) {
     return null;
   }
 
+  // The tip is for the channel it was pressed on, also if another opens meanwhile.
+  const videoEvent = getZapVideoEvent();
   let context;
   try {
     context = await prepareLightningContext({ amount, overrideFee });
@@ -2844,7 +2881,7 @@ async function runZapAttempt({ amount, overrideFee = null, walletSettings }) {
     shareTracker,
     walletSettings: settings
   });
-  const videoEvent = getZapVideoEvent();
+  videoEvent.lightningAddress = context.creatorAddress;
 
   let previousOverride;
   const hasGlobal = typeof globalThis !== "undefined";

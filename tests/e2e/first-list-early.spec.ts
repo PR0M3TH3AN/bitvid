@@ -5,7 +5,6 @@
 
 import type { Page } from "@playwright/test";
 import { finalizeEvent, getPublicKey, nip19 } from "nostr-tools";
-import { ADMIN_SUPER_NPUB } from "../../config/instance-config.js";
 import { test, expect } from "./helpers/bitvidTestFixture";
 import { CLIP } from "./helpers/clip";
 
@@ -27,15 +26,18 @@ const film = (title: string, key: Uint8Array) =>
       isPrivate: false, deleted: false, url: `${FILMS}${title.replace(" ", "-")}.webm`,
     }),
   }, key);
-// The admin's key is nobody's here, so this carries no real signature.
-const adminList = {
-  id: "a1".repeat(32),
-  sig: "0".repeat(128),
+// The site's admin is an account made up for these tests, so its list is really signed.
+const ADMIN_KEY = Uint8Array.from(Buffer.from("a7".repeat(32), "hex"));
+const adminList = finalizeEvent({
   kind: 30000,
-  pubkey: nip19.decode(ADMIN_SUPER_NPUB).data,
   created_at: now() - 1000,
   content: "",
   tags: [["d", "bitvid:admin:blacklist"], ["p", getPublicKey(LISTED)]],
+}, ADMIN_KEY);
+// Newer and with somebody else in it, but not signed by the admin: counts as not there.
+const wrongList = {
+  ...finalizeEvent({ ...adminList, created_at: now(), tags: [adminList.tags[0], ["p", getPublicKey(OTHER)]] }, ADMIN_KEY),
+  sig: "0".repeat(128),
 };
 
 async function prepare(page: Page, relays: string[]) {
@@ -48,6 +50,14 @@ async function prepare(page: Page, relays: string[]) {
           body: CLIP,
         })
       : route.abort());
+  await page.route("**/config/instance-config.js*", async (route) => {
+    const answer = await route.fetch();
+    const body = (await answer.text()).replace(
+      /(ADMIN_SUPER_NPUB =\s*)"npub1[^"]+"/,
+      `$1"${nip19.npubEncode(getPublicKey(ADMIN_KEY))}"`,
+    );
+    await route.fulfill({ response: answer, body });
+  });
   await page.addInitScript((urls) => {
     localStorage.setItem("hasSeenDisclaimer", "true");
     localStorage.setItem("__bitvidTestMode__", "1");
@@ -86,7 +96,7 @@ test("a relay that never opens holds up neither the first visit nor the next one
   page, clearRelay, seedRawEvent, relayUrl,
 }, testInfo) => {
   await clearRelay();
-  for (const event of [adminList, film("Sample hidden", LISTED), film("Sample never", NEVER), film("Sample shown", OTHER)]) {
+  for (const event of [adminList, wrongList, film("Sample hidden", LISTED), film("Sample never", NEVER), film("Sample shown", OTHER)]) {
     await seedRawEvent(event);
   }
   let everythingShut = false;

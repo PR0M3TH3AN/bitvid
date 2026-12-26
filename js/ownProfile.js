@@ -120,7 +120,7 @@ export function withChanges(content, changes) {
   const left = new Map(Object.entries(changes));
   const members = [];
   for (const { text, name } of membersOf(content || "{}")) {
-    if (!(name in changes)) {
+    if (!Object.hasOwn(changes, name)) {
       members.push(text);
     } else if (left.has(name)) {
       if (changes[name]) members.push(`${JSON.stringify(name)}:${JSON.stringify(changes[name])}`);
