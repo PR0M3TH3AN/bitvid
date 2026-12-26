@@ -101,6 +101,19 @@ for (const [size, width, height] of [
     await expect(page.locator("#profileButton")).toBeHidden();
     await expect(page.getByText("You signed out in BitLogin.")).toBeVisible();
     expect(await title.inputValue()).toBe("");
+    // Words somebody can read: dark on light or light on dark, and nothing behind them.
+    const notice = page.locator("#accountNotice");
+    const colours = await notice.evaluate(async (element) => {
+      const moving = element.parentElement!.getAnimations({ subtree: true });
+      await Promise.all(moving.map(({ finished }) => finished.catch(() => {})));
+      const { backgroundColor, color } = getComputedStyle(element);
+      const numbers = (value: string) => value.match(/[\d.]+/g)!.map(Number);
+      const light = ([r, g, b]: number[]) => (r * 299 + g * 587 + b * 114) / 1000;
+      const [back, text] = [numbers(backgroundColor), numbers(color)];
+      return { through: 1 - (back[3] ?? 1), apart: Math.abs(light(back) - light(text)) };
+    });
+    expect(colours.through).toBe(0);
+    expect(colours.apart).toBeGreaterThan(150);
     await page.screenshot({ path: testInfo.outputPath(`signed-out-${size}.png`) });
     await page.locator("#accountNotice").getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("#loginModal")).toBeVisible();
@@ -126,7 +139,10 @@ for (const [size, width, height] of [
     await page.screenshot({ path: testInfo.outputPath(`locked-subscriptions-${size}.png`) });
 
     await openProfileModal(page);
-    await expect(page.locator("#profileModal .account-cover").getByText(LOCKED)).toBeVisible();
+    // The storage help is a window of its own in there, closed and covered as well.
+    const cover = page.locator("#profileModal .account-cover:visible");
+    await expect(cover).toHaveCount(1);
+    await expect(cover.getByText(LOCKED)).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`locked-profile-${size}.png`) });
   });
 }

@@ -4929,6 +4929,12 @@
     flex: 1 1 auto;
   }
 
+  /* It lies over the page's own header, so nothing may show through it. */
+  .notification-banner.account-notice {
+    --notify-background: var(--surface-base);
+    --notify-foreground: var(--color-text);
+  }
+
   .account-cover__buttons {
     display: flex;
     flex-wrap: wrap;
