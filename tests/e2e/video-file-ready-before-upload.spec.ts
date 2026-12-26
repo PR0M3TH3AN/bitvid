@@ -114,6 +114,7 @@ for (const [size, width, height] of [
       await note.getByRole("button", { name: "Keep it in" }).click();
       await expect(note.getByText(KEPT)).toBeVisible();
       await expect(note.getByRole("button", { name: "Leave it out" })).toBeFocused();
+      await picture("place-kept");
       expect(await sent(page)).toEqual([
         { hasPlace: false, size: bytes, isStopped: true },
         { hasPlace: true, size: bytes, isStopped: false },
@@ -121,8 +122,13 @@ for (const [size, width, height] of [
 
       await input.setInputFiles(withTrack);
       await expect(note.getByText(TRACK)).toBeVisible();
+      await expect(page.getByText(/^Uploading video/).filter({ visible: true })).toHaveCount(0);
+      const [anyway, cancel] = await Promise.all(
+        ["Upload anyway", "Cancel"].map((name) => note.getByRole("button", { name }).boundingBox()),
+      );
+      expect(cancel!.y).toBe(anyway!.y);
       await picture("track");
-      expect(await sent(page)).toHaveLength(2);
+      expect((await sent(page)).map(({ isStopped }) => isStopped)).toEqual([true, true]);
       await note.getByRole("button", { name: "Cancel" }).click();
       await expect(note).toBeHidden();
       expect(await sent(page)).toHaveLength(2);
@@ -135,6 +141,11 @@ for (const [size, width, height] of [
       await page.locator(which === "upload" ? "#uploadModal" : "#editVideoModal")
         .locator(".modal-close, #closeEditVideoModal").first().click();
       await expect.poll(async () => (await sent(page))[2].isStopped).toBe(true);
+
+      await openWindow(page, which);
+      await input.setInputFiles({ ...withPlace, buffer: withPlace.buffer.subarray(0, 40) });
+      await expect(note.getByText("bitvid couldn't check whether")).toBeVisible();
+      await picture("unchecked");
     });
   }
 }

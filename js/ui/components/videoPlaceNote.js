@@ -31,8 +31,9 @@ export function createVideoPlaceNote(host, { readPlace = readVideoPlace } = {}) 
     const doc = host.ownerDocument;
     const line = doc.createElement("p");
     line.textContent = text;
-    host.replaceChildren(
-      line,
+    const presses = doc.createElement("div");
+    presses.className = "video-place-note__presses";
+    presses.append(
       ...buttons.map(([label, onPress]) => {
         const button = doc.createElement("button");
         button.type = "button";
@@ -42,6 +43,7 @@ export function createVideoPlaceNote(host, { readPlace = readVideoPlace } = {}) 
         return button;
       }),
     );
+    host.replaceChildren(line, ...(buttons.length ? [presses] : []));
   };
 
   const clear = () => {

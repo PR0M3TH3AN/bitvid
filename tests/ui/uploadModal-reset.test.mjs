@@ -209,6 +209,51 @@ describe("UploadModal Reset Logic", () => {
       assert.strictEqual(modal.results.videoUrl.value, "", "Result URL should be empty");
   });
 
+  it("another file stops the running upload, a finished one stays, a cancelled one leaves nothing", async () => {
+      const container = document.createElement("div");
+      container.id = "modalContainerAnotherFile";
+      document.body.appendChild(container);
+      const modal = new UploadModal({
+          storageService: mockStorageService,
+          r2Service: mockR2Service,
+          getCurrentPubkey: () => "pk1",
+          removeTrackingScripts: () => {},
+          setGlobalModalState: () => {},
+      });
+      await modal.load({ container });
+      modal.storageConfigured = true;
+      modal.isStorageUnlocked = true;
+      const probed = [];
+      modal.captureVideoMetadata = async (file) => { probed.push(file); };
+      const signals = [];
+      const finish = [];
+      modal.mediaUploader.uploadVideo = (_, { signal }) => {
+          signals.push(signal);
+          return new Promise((resolve) => finish.push(resolve));
+      };
+      const pick = (name) => modal.handleVideoSelection({ target: { files: [{ name }], value: name } });
+      const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+      void pick("first.mp4");
+      await tick();
+      modal.videoPlaceNote.choose = async () => null; // asked, and cancelled
+      await pick("second.mp4");
+      assert.equal(signals[0].aborted, true);
+      assert.equal(modal.videoUploadState.status, "idle");
+      assert.equal(modal.results.videoUrl.value, "");
+      assert.deepEqual(probed.map(({ name }) => name), ["first.mp4"]);
+
+      modal.videoPlaceNote.choose = async (file) => file;
+      const third = pick("third.mp4");
+      await tick();
+      finish[1]({ url: "https://films.example/third.mp4", key: "k" });
+      await third;
+      modal.videoPlaceNote.choose = async () => null;
+      await pick("fourth.mp4");
+      assert.equal(modal.videoUploadState.status, "complete");
+      assert.equal(modal.results.videoUrl.value, "https://films.example/third.mp4");
+  });
+
   it("should call resetUploads when close is called", async () => {
       const container = document.createElement("div");
       container.id = "modalContainer3";

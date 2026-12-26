@@ -559,9 +559,6 @@ export class UploadModal {
       const file = e.target.files?.[0];
       if (!file) return;
 
-      // Probe dimensions/duration in the background while the upload proceeds.
-      void this.captureVideoMetadata(file);
-
       if (!this.storageConfigured) {
           this.showError("Please configure storage before selecting a file.");
           e.target.value = ""; // Clear selection
@@ -578,12 +575,29 @@ export class UploadModal {
           }
       }
 
+      this.dropRunningVideoUpload();
       const chosen = await this.videoPlaceNote.choose(file, (other) => this.startVideoUpload(other));
       if (chosen === null) {
           e.target.value = ""; // Cancelled
       }
       if (chosen) {
+          // Probe dimensions/duration in the background while the upload proceeds.
+          void this.captureVideoMetadata(file);
           await this.startVideoUpload(chosen);
+      }
+  }
+
+  /** Another file was chosen: one still on its way stops, a finished one stays. */
+  dropRunningVideoUpload() {
+      if (this.videoUploadState.status !== 'uploading') return;
+      this.videoUploadId++;
+      this.videoUploadStop?.abort();
+      this.videoUploadState = { status: 'idle', progress: 0, url: '', key: '', file: null };
+      this.torrentState = { status: 'idle', infoHash: '', magnet: '', url: '', file: null };
+      this.sourceSections.progress?.classList.add("hidden");
+      this.sourceSections.results?.classList.add("hidden");
+      for (const field of Object.values(this.results)) {
+          if (field) field.value = "";
       }
   }
 

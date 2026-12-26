@@ -391,6 +391,66 @@ test("edit window: the file without the place goes out, then the chosen one, and
   }
 });
 
+test("edit window: choosing another file stops the first at once, a finished one stays", async () => {
+  const { window } = new JSDOM(`<div>
+    <button id="editVideoFileBtn"></button><input type="file" id="editVideoFile">
+    <span id="editVideoUploadStatus"></span><div id="editVideoPlaceNote"></div></div>`);
+  const before = globalThis.HTMLElement;
+  globalThis.HTMLElement = window.HTMLElement;
+  try {
+    const uploads = [];
+    const modal = {
+      fields: {},
+      showError: (message) => assert.fail(message),
+      mediaUploader: {
+        resolveActiveConnection: async () => ({ configured: true, unlocked: true, credentials: {} }),
+        uploadVideo: (file, { signal }) =>
+          new Promise((finish, reject) => {
+            uploads.push({ finish, signal });
+            signal.addEventListener("abort", () => reject(signal.reason));
+          }),
+      },
+    };
+    initEditModalUpload(modal, window.document);
+    const picker = window.document.getElementById("editVideoFile");
+    const status = window.document.getElementById("editVideoUploadStatus");
+    const note = window.document.getElementById("editVideoPlaceNote");
+    const plain = film([ftyp, box("moov", mvhd), mdat]);
+    const withTrack = film([ftyp, box("moov", mvhd, trackOf("camm")), mdat]);
+    const choose = (file) => {
+      Object.defineProperty(picker, "files", { value: [file], configurable: true });
+      picker.dispatchEvent(new window.Event("change"));
+    };
+    const until = async (isSo) => {
+      for (let i = 0; !isSo(); i += 1) {
+        assert.ok(i < 200, String(isSo));
+        await tick();
+      }
+    };
+
+    choose(plain);
+    await until(() => uploads.length === 1);
+    assert.match(status.textContent, /Uploading/);
+    choose(withTrack);
+    await until(() => note.querySelector("button"));
+    assert.equal(uploads[0].signal.aborted, true);
+    assert.equal(status.textContent, "", "nothing looks as if it were uploading");
+    Array.from(note.querySelectorAll("button")).at(-1).click();
+
+    choose(plain);
+    await until(() => uploads.length === 2);
+    uploads[1].finish({ url: "https://films.example/new.mp4" });
+    await until(() => /uploaded/.test(status.textContent));
+    choose(withTrack);
+    await until(() => note.querySelector("button"));
+    assert.match(status.textContent, /uploaded/);
+    assert.equal(uploads.length, 2);
+  } finally {
+    if (before === undefined) delete globalThis.HTMLElement;
+    else globalThis.HTMLElement = before;
+  }
+});
+
 test("fingerprint and upload are of the same file, and a stopped upload goes no further", async () => {
   const stop = new AbortController();
   const seen = [];

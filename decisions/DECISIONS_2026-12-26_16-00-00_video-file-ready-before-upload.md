@@ -12,3 +12,4 @@
 - Two unused helpers in the upload window went; the shared uploader has had them for a while.
 - An uploaded picture is called "picture". A profile picture and a banner also get the time into their address, because one address would mean one picture, kept by browsers for a year.
 - The numbers of a Sony track's position fields are not in a published specification we could find, only in two public readers (ExifTool, telemetry-parser). So the window says "may hold", and only when a latitude or longitude really stands there.
+- Choosing another file stops one still on its way at once, before any question, so no bar of the old one stands under the question. A finished upload stays until the next one begins. Length and size are read only from a film that is uploaded.
