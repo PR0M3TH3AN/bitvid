@@ -18,6 +18,8 @@ globalThis.WebSocket = class extends WebSocket {
 const script = await readFile(new URL("../vendor/nostr-tools.bundle.min.js", import.meta.url), "utf8");
 const library = new Function(`${script}\nreturn NostrTools;`)();
 globalThis.NostrTools = window.NostrTools = library;
+// An open site: nobody here is on a list. Set before the lists are loaded, which read it once.
+(await import("../js/config.js")).setWhitelistMode(false);
 const { NostrClient } = await import("../js/nostr/client.js");
 (await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
 const { registerNostrClient } = await import("../js/nostrClientRegistry.js");

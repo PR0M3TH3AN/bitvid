@@ -29,6 +29,7 @@ const { NostrClient, setActiveSigner, clearActiveSigner } = await import("../js/
 const { registerNostrClient } = await import("../js/nostrClientRegistry.js");
 const { Application } = await import("../js/app.js");
 const { accessControl } = await import("../js/accessControl.js");
+const { setWhitelistMode } = await import("../js/config.js");
 const { openListsEarly } = await import("../js/app/openListsEarly.js");
 const { relayManager } = await import("../js/relayManager.js");
 const { subscriptions } = await import("../js/subscriptions.js");
@@ -93,7 +94,11 @@ async function visit(...relays) {
   return { client, lists, begin: Date.now() };
 }
 
-beforeEach(() => localStorage.clear());
+// These are about the block list: whoever is on no list is let in, so the whitelist is off.
+beforeEach(() => {
+  localStorage.clear();
+  setWhitelistMode(false);
+});
 afterEach(() => {
   for (const client of clients) {
     client.resetRelayReconnectState();
