@@ -211,10 +211,11 @@ export const DEFAULT_RELAY_URLS_OVERRIDE = Object.freeze([
 /**
  * Storage key used to persist whitelist-only mode in the browser.
  *
- * The v2 key starts fresh when an instance opens access. Preferences saved
- * under the original key no longer override the public default.
+ * A new key starts fresh whenever the instance changes its default: v2 when
+ * access was opened, v3 when it went back to whitelist-only. Preferences saved
+ * under an older key no longer override the public default.
  */
-export const ADMIN_WHITELIST_MODE_STORAGE_KEY = "bitvid_admin_whitelist_mode_v2";
+export const ADMIN_WHITELIST_MODE_STORAGE_KEY = "bitvid_admin_whitelist_mode_v3";
 
 /**
  * Whether whitelist-only mode should be enabled the first time an operator
@@ -225,7 +226,7 @@ export const ADMIN_WHITELIST_MODE_STORAGE_KEY = "bitvid_admin_whitelist_mode_v2"
  * Operators can still toggle the mode at runtime; this value only controls the
  * default state when no preference has been stored in localStorage yet.
  */
-export const DEFAULT_WHITELIST_MODE_ENABLED = false;
+export const DEFAULT_WHITELIST_MODE_ENABLED = true;
 
 /**
  * Whether the public client should display content flagged as NSFW.
