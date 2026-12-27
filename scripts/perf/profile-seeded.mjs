@@ -74,7 +74,7 @@ async function main() {
     localStorage.setItem("__bitvidTestMode__", "1");
     localStorage.setItem("__bitvidTestRelays__", JSON.stringify([url]));
     window.__bitvidTestRelays__ = [url];
-    localStorage.setItem("bitvid_admin_whitelist_mode", "false");
+    localStorage.setItem("bitvid_admin_whitelist_mode_v3", "false");
     // long-task observer
     window.__lt__ = [];
     try {

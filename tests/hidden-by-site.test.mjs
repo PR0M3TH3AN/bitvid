@@ -8,6 +8,7 @@ window.NostrTools = NostrTools;
 
 const { Application } = await import("../js/app.js");
 const { accessControl } = await import("../js/accessControl.js");
+const { setWhitelistMode } = await import("../js/config.js");
 const { userBlocks } = await import("../js/userBlocks.js");
 const { isHiddenBySite } = await import("../js/hiddenBySite.js");
 const { default: nostrService } = await import("../js/services/nostrService.js");
@@ -33,7 +34,7 @@ const app = {
 
 beforeEach(() => {
   userBlocks.reset();
-  accessControl.whitelistEnabled = false;
+  setWhitelistMode(false); // An open site: only the block list counts here.
   accessControl._applyState({ editors: [], whitelist: [], blacklist: [npub(LISTED)] });
 });
 afterEach(() => {

@@ -123,7 +123,7 @@ async function gotoWithTestMode(page: Page, relayUrl: string, path = "/") {
     // Also set on window for robustness against storage clearing
     (window as any).__bitvidTestRelays__ = [url];
     // Disable whitelist mode so seeded test users work correctly
-    localStorage.setItem("bitvid_admin_whitelist_mode", "false");
+    localStorage.setItem("bitvid_admin_whitelist_mode_v3", "false");
   }, relayUrl);
 
   await page.goto(testUrl);
