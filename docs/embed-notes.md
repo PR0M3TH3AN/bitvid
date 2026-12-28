@@ -6,6 +6,7 @@ The embed player (`embed.html` / `js/embed.js`) initializes a full `NostrClient`
 -   Connecting to default relays (or configured ones).
 -   Subscribing to metadata (Kind 0) for liveness check.
 -   Waiting for the site's lists (`js/embedAccess.js`) before anything of the video is shown. On a first visit the first relay that has them is enough. If none can be reached, the copy from an earlier visit counts; without one, an invite-only site shows "This video isn't available on BitVid."
+-   Reading videos from other Nostr apps (kinds 21, 22, 34235 and 34236) with the first page's adapter (`js/nostr/videoFromEvent.js`), before the lists are asked. A video with nothing to play says "No playback sources found for this video." and never reaches the lists. What another app marks as sensitive is left out while `ALLOW_NSFW_CONTENT` is off.
 
 ## Duplicate Initialization Issue
 When multiple embeds are present on a single parent page:
