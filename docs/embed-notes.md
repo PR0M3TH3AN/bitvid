@@ -5,6 +5,7 @@ The embed player (`embed.html` / `js/embed.js`) initializes a full `NostrClient`
 -   Initializing `SimplePool` from `nostr-tools`.
 -   Connecting to default relays (or configured ones).
 -   Subscribing to metadata (Kind 0) for liveness check.
+-   Waiting for the site's lists (`js/embedAccess.js`) before anything of the video is shown. On a first visit the first relay that has them is enough. If none can be reached, the copy from an earlier visit counts; without one, an invite-only site shows "This video isn't available on BitVid."
 
 ## Duplicate Initialization Issue
 When multiple embeds are present on a single parent page:

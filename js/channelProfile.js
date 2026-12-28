@@ -10,6 +10,7 @@ import { subscriptions } from "./subscriptions.js";
 import { attachHealthBadges } from "./gridHealth.js";
 import { attachUrlHealthBadges } from "./urlHealthObserver.js";
 import { accessControl } from "./accessControl.js";
+import { isHiddenBySite } from "./hiddenBySite.js";
 import { applyAdminStar, applyAdminRing } from "./ui/adminBadge.js";
 import { getApplication } from "./applicationContext.js";
 import { escapeHTML } from "./utils/domUtils.js";
@@ -3867,6 +3868,22 @@ async function updateChannelMenuState() {
   });
 }
 
+let stopWatchingBlocks = null;
+
+// The page of an account this site has blocked: no name, picture, videos or tips,
+// also when the site's list comes after the page.
+function hideBlockedChannel() {
+  const page = document.querySelector(".channel-profile-container");
+  if (!page || !currentChannelHex || !isHiddenBySite(currentChannelHex)) {
+    return false;
+  }
+  const line = document.createElement("p");
+  line.className = "py-16 text-center text-muted";
+  line.textContent = "This channel isn't available.";
+  page.replaceChildren(line);
+  return true;
+}
+
 /**
  * Initialize the channel profile view.
  * Called when #view=channel-profile&npub=...
@@ -3947,6 +3964,11 @@ export async function initChannelProfileView() {
 
   currentChannelHex = hexPub;
   currentChannelNpub = npub;
+
+  stopWatchingBlocks ||= accessControl.onBlacklistChange(hideBlockedChannel);
+  if (hideBlockedChannel()) {
+    return;
+  }
 
   const app = getApp();
 

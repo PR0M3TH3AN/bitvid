@@ -17,6 +17,7 @@ import { safeDecodeNpub, safeEncodeNpub } from "../../utils/nostrHelpers.js";
 import { formatShortNpub } from "../../utils/formatters.js";
 import { showConfirm } from "../confirmDialog.js";
 import { devLogger } from "../../utils/logger.js";
+import { describeListProblem } from "../../adminListWords.js";
 
 function setLoading(controller, value) {
   if (controller.submissionsLoading) {
@@ -273,7 +274,10 @@ async function approveSubmission(controller, submission) {
   );
   renderSubmissions(controller);
   try {
-    await accessControl.addToWhitelist(actorNpub, applicant);
+    const result = await accessControl.addToWhitelist(actorNpub, applicant);
+    if (result?.ok === false) {
+      throw Object.assign(new Error("approve-failed"), { code: result.error });
+    }
     await markSubmissionResolved({
       submission,
       status: "approved",
@@ -286,7 +290,9 @@ async function approveSubmission(controller, submission) {
     emitSubmissionsChanged();
   } catch (error) {
     devLogger.warn("[profileModal] Approve submission failed:", error);
-    controller.mainController.showError?.("Couldn't approve — please try again.");
+    controller.mainController.showError?.(
+      describeListProblem(error?.code) || "Couldn't approve — please try again.",
+    );
     void populateSubmissions(controller);
   }
 }
@@ -329,7 +335,7 @@ async function approveAppeal(controller, submission) {
   if (authorBlocked) {
     const who = authorNpub ? formatShortNpub(authorNpub) : "this creator";
     const confirmed = await showConfirm(
-      `This video is hidden because its author (${who}) is blocked platform-wide. Unblocking restores ALL of their content, not just this video. Unblock the author?`,
+      `This video is hidden because its author (${who}) is blocked platform-wide. Unblocking counts for ALL of their content, not just this video. Unblock the author?`,
       { title: "Author is blocked", confirmLabel: "Unblock author" },
     );
     if (!confirmed) {
@@ -345,7 +351,9 @@ async function approveAppeal(controller, submission) {
         await accessControl.removeFromEventBlacklist(actorNpub, targetEventId);
       }
     };
-    successMessage = "Appeal approved — the author has been unblocked.";
+    successMessage = accessControl.whitelistMode?.()
+      ? "The author is unblocked, but not on the whitelist. Their videos stay hidden until you add them there."
+      : "Appeal approved — the author has been unblocked.";
   } else if (eventBlocked) {
     const confirmed = await showConfirm(
       "Unblock this video? It'll be removed from the block list and become visible again.",

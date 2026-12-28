@@ -567,15 +567,16 @@ class AccessControl {
 
   // Hex-encoded whitelist pubkeys (resolved from npubs). Used by NIP-71 ingest
   // to scope its relay subscription to authors this instance already allows.
+  // Whoever is blocked isn't among them, also when still on the whitelist.
   getWhitelistPubkeys() {
-    return Array.from(this.whitelistPubkeys);
+    return Array.from(this.whitelistPubkeys).filter((hex) => !this.isBlacklisted(hex));
   }
 
   // On the approved list, whatever the site's switch for showing creators says.
   // canAccess() answers "may be shown at all"; this answers "somebody looked".
   isApprovedCreator(pubkey) {
     const hex = normalizeHexKey(pubkey);
-    if (!hex) {
+    if (!hex || this.isBlacklisted(hex)) {
       return false;
     }
     if (this.whitelistPubkeys.has(hex)) {
@@ -655,6 +656,9 @@ class AccessControl {
   }
 
   async _persistEventBlacklist(actorNpub, nextIds) {
+    if (!this.isSuperAdmin(actorNpub)) {
+      return { ok: false, error: "not-counted" };
+    }
     try {
       await persistAdminState(actorNpub, { eventBlacklist: nextIds });
       await this.refresh();
@@ -736,113 +740,135 @@ class AccessControl {
     }
   }
 
-  async addToWhitelist(actorNpub, targetNpub) {
-    if (!this.canEditAdminLists(actorNpub)) {
-      return { ok: false, error: "forbidden" };
+  /**
+   * One change to the whitelist or the blacklist, made from the newest copies. It
+   * is done when the lists, read again, show it.
+   *
+   * @param {string} actorNpub
+   * @param {() => object} plan The new lists in the order they are sent, or `{ error }`.
+   * @param {() => boolean} isDone
+   * @param {(accepted: string[], code: string) => string} [nameProblem] What to
+   *   call it when only some of the lists got through.
+   */
+  async _changeLists(actorNpub, plan, isDone, nameProblem = (_accepted, code) => code) {
+    if (!this.isSuperAdmin(actorNpub)) {
+      return { ok: false, error: "not-counted" }; // Only the owner's lists are read.
     }
-    if (!isValidNpub(targetNpub)) {
-      return { ok: false, error: "invalid npub" };
-    }
-
-    const normalized = normalizeNpub(targetNpub);
-    if (!normalized) {
-      return { ok: false, error: "invalid npub" };
-    }
-
-    const nextWhitelist = dedupeNpubs([...this.getWhitelist(), normalized]);
-    const nextBlacklist = this.getBlacklist();
-
     try {
-      await persistAdminState(actorNpub, {
-        whitelist: nextWhitelist,
-        blacklist: nextBlacklist,
-      });
       await this.refresh();
-      return { ok: true };
+      if (!this.isRead && (await readHeldAdminState()) === undefined) {
+        return { ok: false, error: "lists-unread" };
+      }
+      const updates = plan();
+      if (updates.error) {
+        return { ok: false, error: updates.error };
+      }
+      try {
+        await persistAdminState(actorNpub, updates);
+      } catch (error) {
+        await this.refresh().catch(() => {});
+        const code = error?.code || "storage-error";
+        return { ok: false, error: nameProblem(error?.accepted || [], code) };
+      }
+      await this.refresh();
+      return isDone() ? { ok: true } : { ok: false, error: "not-counted" };
     } catch (error) {
       return { ok: false, error: error?.code || "storage-error" };
     }
+  }
+
+  _checkListChange(actorNpub, targetNpub) {
+    if (!this.canEditAdminLists(actorNpub)) {
+      return "forbidden";
+    }
+    return isValidNpub(targetNpub) ? "" : "invalid npub";
+  }
+
+  async addToWhitelist(actorNpub, targetNpub) {
+    const problem = this._checkListChange(actorNpub, targetNpub);
+    if (problem) {
+      return { ok: false, error: problem };
+    }
+    const target = normalizeNpub(targetNpub);
+    return this._changeLists(
+      actorNpub,
+      () =>
+        this.blacklist.has(target)
+          ? { error: "blocked" }
+          : { whitelist: dedupeNpubs([...this.getWhitelist(), target]) },
+      () => this.whitelist.has(target),
+    );
   }
 
   async removeFromWhitelist(actorNpub, targetNpub) {
     if (!this.canEditAdminLists(actorNpub)) {
       return { ok: false, error: "forbidden" };
     }
-
-    const normalized = normalizeNpub(targetNpub);
-    if (!normalized) {
+    const target = normalizeNpub(targetNpub);
+    if (!target) {
       return { ok: false, error: "invalid npub" };
     }
-    const nextWhitelist = this.getWhitelist().filter(
-      (value) => value !== normalized
+    return this._changeLists(
+      actorNpub,
+      () => ({ whitelist: this.getWhitelist().filter((value) => value !== target) }),
+      () => !this.whitelist.has(target),
     );
-
-    try {
-      await persistAdminState(actorNpub, { whitelist: nextWhitelist });
-      await this.refresh();
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: error?.code || "storage-error" };
-    }
   }
 
+  /**
+   * Blocks an account and takes it off the whitelist, so that undoing the block
+   * doesn't approve it again. The block goes first: it holds by itself.
+   *
+   * @returns {Promise<{ok: boolean, error?: string, wasApproved?: boolean}>}
+   */
   async addToBlacklist(actorNpub, targetNpub) {
-    if (!this.canEditAdminLists(actorNpub)) {
-      return { ok: false, error: "forbidden" };
+    const problem = this._checkListChange(actorNpub, targetNpub);
+    if (problem) {
+      return { ok: false, error: problem };
     }
-    if (!isValidNpub(targetNpub)) {
-      return { ok: false, error: "invalid npub" };
-    }
-
-    const normalized = normalizeNpub(targetNpub);
-    if (!normalized) {
-      return { ok: false, error: "invalid npub" };
-    }
-
-    const normalizedActor = normalizeNpub(actorNpub);
-    if (normalizedActor && normalized === normalizedActor) {
+    const target = normalizeNpub(targetNpub);
+    if (target === normalizeNpub(actorNpub)) {
       return { ok: false, error: "self" };
     }
-
-    if (this.isSuperAdmin(normalized) || this.isAdminEditor(normalized)) {
-      return { ok: false, error: "immutable" };
-    }
-
-    const nextBlacklist = dedupeNpubs([...this.getBlacklist(), normalized]);
-    const nextWhitelist = this.getWhitelist();
-
-    try {
-      await persistAdminState(actorNpub, {
-        blacklist: nextBlacklist,
-        whitelist: nextWhitelist,
-      });
-      await this.refresh();
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: error?.code || "storage-error" };
-    }
+    let wasApproved = false;
+    const result = await this._changeLists(
+      actorNpub,
+      () => {
+        if (this.isAdminEditor(target)) {
+          return { error: "immutable" };
+        }
+        wasApproved = this.whitelist.has(target);
+        const blacklist = dedupeNpubs([...this.getBlacklist(), target]);
+        return wasApproved
+          ? { blacklist, whitelist: this.getWhitelist().filter((value) => value !== target) }
+          : { blacklist };
+      },
+      () => this.blacklist.has(target) && !this.whitelist.has(target),
+      (accepted, code) => (accepted.includes("blacklist") ? "still-approved" : code),
+    );
+    return { ...result, wasApproved };
   }
 
+  /** Undoes a block. The account isn't approved afterwards, even if both lists had it. */
   async removeFromBlacklist(actorNpub, targetNpub) {
     if (!this.canEditAdminLists(actorNpub)) {
       return { ok: false, error: "forbidden" };
     }
-
-    const normalized = normalizeNpub(targetNpub);
-    if (!normalized) {
+    const target = normalizeNpub(targetNpub);
+    if (!target) {
       return { ok: false, error: "invalid npub" };
     }
-    const nextBlacklist = this.getBlacklist().filter(
-      (value) => value !== normalized
+    return this._changeLists(
+      actorNpub,
+      () => {
+        const blacklist = this.getBlacklist().filter((value) => value !== target);
+        return this.whitelist.has(target)
+          ? { whitelist: this.getWhitelist().filter((value) => value !== target), blacklist }
+          : { blacklist };
+      },
+      () => !this.blacklist.has(target) && !this.whitelist.has(target),
+      (accepted, code) => (accepted.includes("whitelist") ? "still-blocked" : code),
     );
-
-    try {
-      await persistAdminState(actorNpub, { blacklist: nextBlacklist });
-      await this.refresh();
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: error?.code || "storage-error" };
-    }
   }
 
   setWhitelistMode(actorNpub, enabled) {
