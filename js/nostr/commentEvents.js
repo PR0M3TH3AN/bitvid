@@ -12,6 +12,7 @@ import { CACHE_POLICIES } from "./cachePolicies.js";
 import { isSessionActor } from "./sessionActor.js";
 import { queueSignEvent } from "./signRequestQueue.js";
 import { getActiveSigner } from "../nostrClientRegistry.js";
+import { justRefused } from "./ownAccount.js";
 import { sanitizeRelayList as sanitizeRelayUrls } from "./nip46Client.js";
 import { pMap } from "../utils/asyncUtils.js";
 import { RELAY_BACKGROUND_CONCURRENCY } from "./relayConstants.js";
@@ -268,7 +269,8 @@ export async function publishComment(
     error.code = "auth-required";
     return {
       ok: false,
-      error: "auth-required",
+      // Somebody whose signer is on another account needn't sign in again.
+      error: justRefused() ? "signing-failed" : "auth-required",
       message: error.message,
       details: error,
     };

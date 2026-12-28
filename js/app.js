@@ -118,6 +118,8 @@ import {
 } from "./nostr/ensureSignerDecision.js";
 import { showPasswordPrompt } from "./ui/promptDialog.js";
 import { queueSignEvent } from "./nostr/signRequestQueue.js";
+import { whyNotPublished, whyNotSigned } from "./nostr/whyNotSigned.js";
+import { forgetRefusalOnPress, justRefused, onOtherAccount } from "./nostr/ownAccount.js";
 import {
   DEFAULT_NIP07_CORE_METHODS,
   DEFAULT_NIP07_PERMISSION_METHODS,
@@ -329,6 +331,8 @@ class Application {
 
     const { modalManager } = this.bootstrapper.initialize();
     this.modalManager = modalManager;
+    onOtherAccount((message) => this.showError(message));
+    forgetRefusalOnPress(globalThis.document);
 
     this.creatorProfileController = new CreatorProfileController({
       services: { nostrClient },
@@ -3253,7 +3257,7 @@ class Application {
       throw error;
     }
 
-    const signer = await nostrClient.ensureActiveSignerForPubkey(normalized);
+    const signer = await nostrClient.ensureActiveSignerForPubkey(normalized, { toSign: true });
     if (!signer || typeof signer.signEvent !== "function") {
       const error = new Error(
         "An active signer with signEvent support is required to publish DM relays.",
@@ -3597,7 +3601,9 @@ class Application {
       relaySummary = readRelayPublishSummary(publishResult?.legacy) || null;
     } catch (err) {
       devLogger.error("Failed to publish video:", err);
-      this.showError("Failed to share video. Please try again later.");
+      this.showError(
+        whyNotPublished(err, "Failed to share video. Please try again later."),
+      );
       return false;
     }
 
@@ -5194,7 +5200,9 @@ class Application {
     } catch (err) {
       devLogger.error("Failed to delete all versions:", err);
       if (this.pubkey === pubkey) {
-        this.showError("Failed to delete all versions. Please try again.");
+        // A version before it may be gone already.
+        const why = whyNotSigned(err);
+        this.showError(`${why} Failed to delete all versions. Please try again.`.trim());
       }
       return;
     } finally {
@@ -5431,7 +5439,8 @@ class Application {
 
   showError(msg, options) {
     if (this.notificationController) {
-      this.notificationController.showError(msg, options);
+      // "Try again" alone doesn't help while the signer is on another account.
+      this.notificationController.showError(msg && (justRefused() || msg), options);
     } else if (msg) {
       userLogger.error(msg);
     }

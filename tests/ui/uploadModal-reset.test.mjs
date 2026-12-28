@@ -254,6 +254,44 @@ describe("UploadModal Reset Logic", () => {
       assert.equal(modal.results.videoUrl.value, "https://films.example/third.mp4");
   });
 
+  it("after a publish that didn't work, a second press uses the same file", async () => {
+      const container = document.createElement("div");
+      container.id = "modalContainerSecondPress";
+      document.body.appendChild(container);
+      const pressed = [];
+      const modal = new UploadModal({
+          storageService: mockStorageService,
+          r2Service: mockR2Service,
+          getCurrentPubkey: () => "pk1",
+          removeTrackingScripts: () => {},
+          setGlobalModalState: () => {},
+          // The first time the person declines in their signer.
+          publishVideoNote: async (payload) => pressed.push(payload) > 1,
+      });
+      await modal.load({ container });
+      modal.storageConfigured = true;
+      modal.isStorageUnlocked = true;
+      modal.captureVideoMetadata = async () => {};
+      let uploads = 0;
+      modal.mediaUploader.uploadVideo = async () => {
+          uploads += 1;
+          return { url: "https://films.example/own.mp4", key: "k" };
+      };
+      await modal.handleVideoSelection({ target: { files: [{ name: "own.mp4" }], value: "own.mp4" } });
+      modal.inputs.title.value = "My film";
+
+      await modal.handleSubmit();
+      assert.equal(modal.inputs.title.value, "My film");
+      assert.equal(modal.submitButton.disabled, false);
+      await modal.handleSubmit();
+
+      assert.equal(uploads, 1);
+      assert.equal(pressed.length, 2);
+      assert.deepEqual(pressed[1], pressed[0]);
+      assert.match(JSON.stringify(pressed[1]), /films\.example\/own\.mp4/);
+      assert.equal(modal.inputs.title.value, "", "published, so the form is empty again");
+  });
+
   it("what is published has the length and size of its own film only", async () => {
       const films = { // width, height, seconds
           "track.mp4": [100, 50, 11],

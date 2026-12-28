@@ -833,6 +833,11 @@ class UserBlockListManager {
     return this.emitter.on(eventName, handler);
   }
 
+  /** There is a saved list, and it can't be opened right now. */
+  isListUnread() {
+    return this.ownList.unread;
+  }
+
   getBlockedPubkeys() {
     return Array.from(this.blockedPubkeys);
   }
@@ -1712,6 +1717,8 @@ class UserBlockListManager {
         this._otherPrivateMutes = otherMutesInText(decryptMeta.standard.text);
         if (decryptMeta.standard.unread || decryptMeta.legacy.unread) {
           this.ownList.doubt();
+          // Not being able to open the list doesn't bring anybody back.
+          previousState.privateBlocks.forEach((pk) => nextPrivateBlocks.add(pk));
         } else if (source !== "fast-standard") {
           // The first read asks three relays only; another may hold a newer one.
           this.ownList.confirm(normalized);
@@ -2139,7 +2146,7 @@ class UserBlockListManager {
 
     let signer = getActiveSigner();
     if (!signer) {
-      signer = await nostrClient.ensureActiveSignerForPubkey(userPubkey);
+      signer = await nostrClient.ensureActiveSignerForPubkey(userPubkey, { toSign: true });
     }
 
     if (!signer) {

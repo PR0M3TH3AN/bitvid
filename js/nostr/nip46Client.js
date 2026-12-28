@@ -56,7 +56,7 @@ const NIP46_SESSIONS_MAP_VERSION = 2;
 const NIP46_PUBLISH_TIMEOUT_MS = 8_000;
 const NIP46_PING_TIMEOUT_MS = SHORT_TIMEOUT_MS;
 const NIP46_RESPONSE_TIMEOUT_MS = 15_000;
-const NIP46_SIGN_EVENT_TIMEOUT_MS = 20_000;
+const NIP46_SIGN_EVENT_TIMEOUT_MS = 60_000;
 const NIP46_MAX_RETRIES = 1;
 export const NIP46_HANDSHAKE_TIMEOUT_MS = 60_000;
 export const NIP46_AUTH_CHALLENGE_MAX_ATTEMPTS = 5;
@@ -1977,6 +1977,10 @@ export class Nip46RpcClient {
           if (error?.code === "auth-challenge") {
             throw error;
           }
+          // Whoever was asked may still be reading. Nobody waits for a second answer.
+          if (options.asksOnce && error?.code === "nip46-timeout") {
+            throw error;
+          }
         }
       }
 
@@ -2123,6 +2127,7 @@ export class Nip46RpcClient {
           : NIP46_SIGN_EVENT_TIMEOUT_MS,
         retries: Number.isFinite(options.retries) ? options.retries : NIP46_MAX_RETRIES,
         priority: NIP46_PRIORITY.HIGH,
+        asksOnce: true,
       },
     );
 

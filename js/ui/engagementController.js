@@ -1,3 +1,4 @@
+import { whyNotPublished } from "../nostr/whyNotSigned.js";
 import { devLogger } from "../utils/logger.js";
 import { SHORT_TIMEOUT_MS } from "../constants.js";
 
@@ -131,7 +132,9 @@ export default class EngagementController {
             this.ui.showError("No relay accepted the repost attempt.");
             break;
           case "signing-failed":
-            this.ui.showError("Failed to sign the repost. Please try again.");
+            this.ui.showError(
+              whyNotPublished(result.details, "Failed to sign the repost. Please try again."),
+            );
             break;
           default:
             this.ui.showError(
@@ -286,7 +289,9 @@ export default class EngagementController {
             this.ui.showError("No relay accepted the mirror attempt.");
             break;
           case "signing-failed":
-            this.ui.showError("Failed to sign the mirror. Please try again.");
+            this.ui.showError(
+              whyNotPublished(result.details, "Failed to sign the mirror. Please try again."),
+            );
             break;
           default:
             this.ui.showError(

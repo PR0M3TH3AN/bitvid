@@ -10,6 +10,7 @@ import { sanitizeRelayList } from "./nostr/nip46Client.js";
 import { DEFAULT_RELAY_URLS } from "./nostr/toolkit.js";
 import { askEveryRelay } from "./nostr/askEveryRelay.js";
 import { countSentThisVisit, wasSentThisVisit } from "./nostrPublish.js";
+import { otherAccountIsWhy } from "./nostr/extensionAccount.js";
 import { devLogger } from "./utils/logger.js";
 
 const RELAY_LIST_KIND = 10002;
@@ -172,7 +173,10 @@ export class OwnList {
         ? this.settling.catch(() => this.settle(pubkey, how))
         : this.settling;
     }
-    const settling = this.settleNow(pubkey, how).finally(() => {
+    const settling = this.settleNow(pubkey, how).catch(async (error) => {
+      // Somebody who pressed is told if their extension's account is the reason.
+      throw (how.question && (await otherAccountIsWhy(pubkey))) || error;
+    }).finally(() => {
       if (this.settling === settling) {
         this.settling = null;
       }

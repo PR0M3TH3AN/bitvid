@@ -1,5 +1,7 @@
 // js/nostrClientRegistry.js
 
+import { keepToOwnAccount } from "./nostr/ownAccount.js";
+
 let registeredNostrClient = null;
 let requestPermissionsDelegate = null;
 const registeredSigners = new Map();
@@ -140,6 +142,7 @@ export function registerSigner(pubkey, signer, meta = {}) {
     return null;
   }
 
+  keepToOwnAccount(signer, normalized);
   const sanitizedMeta =
     meta && typeof meta === "object" ? { ...meta } : {};
 
@@ -189,6 +192,7 @@ export function setActiveSigner(signerOrPubkey) {
   if (typeof signerOrPubkey === "object") {
     const pubkey = normalizePubkey(signerOrPubkey.pubkey);
     if (pubkey) {
+      keepToOwnAccount(signerOrPubkey, pubkey);
       // Force update of the registry for this pubkey
       registeredSigners.set(pubkey, { signer: signerOrPubkey, meta: {} });
       // emitSignerEvent("signer:connected", ...); // Skip for now to keep diff small

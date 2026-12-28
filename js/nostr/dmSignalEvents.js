@@ -6,7 +6,7 @@ import {
 import { publishEventToRelay } from "../nostrPublish.js";
 import { RELAY_URLS } from "./toolkit.js";
 import { devLogger, userLogger } from "../utils/logger.js";
-import { queueSignEvent } from "./signRequestQueue.js";
+import { BACKGROUND_SIGN_TIMEOUT_MS, queueSignEvent } from "./signRequestQueue.js";
 import { getActiveSigner } from "../nostrClientRegistry.js";
 import { isSessionActor } from "./sessionActor.js";
 import { sanitizeRelayList as sanitizeRelayUrls } from "./nip46Client.js";
@@ -126,7 +126,7 @@ export async function publishDmReadReceipt(
 
   try {
     signedEvent = await queueSignEvent(signer, event, {
-      timeoutMs: options?.timeoutMs,
+      timeoutMs: options?.timeoutMs ?? BACKGROUND_SIGN_TIMEOUT_MS,
     });
   } catch (error) {
     userLogger.warn(
@@ -269,7 +269,7 @@ export async function publishDmTypingIndicator(
 
   try {
     signedEvent = await queueSignEvent(signer, event, {
-      timeoutMs: options?.timeoutMs,
+      timeoutMs: options?.timeoutMs ?? BACKGROUND_SIGN_TIMEOUT_MS,
     });
   } catch (error) {
     userLogger.warn(

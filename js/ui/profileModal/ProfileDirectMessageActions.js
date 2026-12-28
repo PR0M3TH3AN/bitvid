@@ -320,7 +320,7 @@ export class ProfileDirectMessageActions {
       const errorCode =
         typeof result?.error === "string" ? result.error : "unknown";
       userLogger.warn("[profileModal] Failed to send direct message:", errorCode);
-      this.mainController.showError(this.controller.describeDirectMessageSendError(errorCode));
+      this.mainController.showError(this.controller.describeDirectMessageSendError(errorCode, result?.reason));
     } catch (error) {
       userLogger.error("[profileModal] Unexpected DM send failure:", error);
       this.mainController.showError("Unable to send message. Please try again.");
@@ -616,7 +616,7 @@ export class ProfileDirectMessageActions {
         const errorCode =
           typeof result?.error === "string" ? result.error : "unknown";
         userLogger.warn("[profileModal] Failed to send direct message:", errorCode);
-        this.mainController.showError(this.controller.describeDirectMessageSendError(errorCode));
+        this.mainController.showError(this.controller.describeDirectMessageSendError(errorCode, result?.reason));
         this.controller.dmComposerState = "error";
       }
     } catch (error) {

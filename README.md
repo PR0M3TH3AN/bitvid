@@ -54,6 +54,7 @@ and encrypted watch history. Operators can disable the integration by setting
 2. **Login with Nostr**:
    - Use a compatible NIP-07 browser extension or manually input your public key.
    - For the most reliable experience we recommend a well-maintained signer such as [nos2x](https://github.com/fiatjaf/nos2x) or [Alby](https://getalby.com/). Encrypted features (DMs, hashtag preferences, watch history, block/subscription lists) require the extension to respond to decryption requests.
+   - If you switch the account in your extension or remote signer, bitvid stays with the one you signed in with. It asks you to switch back before it saves anything. To use the other account, sign in with it.
    - **Troubleshooting:** if those encrypted lists never finish loading after login, bitvid will surface a notice — your extension's signer is likely locked or its background worker went to sleep. Unlock/reload the extension and refresh the page. (bitvid caps relay fan-out and fast-fails an unresponsive signer so the tab no longer pins the CPU while waiting.)
 
 ### Upload a video
