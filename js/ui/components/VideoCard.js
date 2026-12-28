@@ -2991,21 +2991,6 @@ export class VideoCard {
         this.closeSettingsMenu({ restoreFocus: false });
 
         if (this.callbacks.onRequestMoreMenu) {
-          const actionForwarder = this.callbacks.onMoreAction
-            ? ({ action, dataset, event: actionEvent }) => {
-                const payload = {
-                  ...dataset,
-                  action: action || dataset?.action || "",
-                };
-                this.callbacks.onMoreAction({
-                  event: actionEvent,
-                  video: this.video,
-                  card: this,
-                  dataset: payload,
-                });
-              }
-            : null;
-
           this.callbacks.onRequestMoreMenu({
             event,
             trigger,
@@ -3016,7 +3001,6 @@ export class VideoCard {
             playbackMagnet: this.playbackMagnet,
             capabilities: { ...this.capabilities },
             designSystem: this.designSystem,
-            onAction: actionForwarder,
           });
         }
       });

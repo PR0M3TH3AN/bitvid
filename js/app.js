@@ -4824,7 +4824,6 @@ class Application {
       context: detail.context || "card",
       canManageBlacklist: canManage,
       designSystem: detail.designSystem || this.designSystemContext,
-      onAction: detail.onAction || null,
       onClose: detail.onClose || null,
       restoreFocusOnClose: detail.restoreFocus !== false,
     });
