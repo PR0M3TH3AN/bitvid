@@ -114,10 +114,14 @@ for (const [name, viewport] of [
     await expect(line).toBeInViewport({ ratio: 1 });
     const list = page.locator("#videoList");
     const card = list.locator('[data-testid="video-card"]:visible').first();
-    const top = (locator: any) => locator.evaluate((el: Element) => Math.round(el.getBoundingClientRect().top));
-    const listTop = await top(list);
+    // What stands first under the heading: the row of topics, which comes with the
+    // first cards, or before that the list itself. The line must not move it.
+    const firstTop = () => page.evaluate(() =>
+      Math.round(document.querySelector("#videoListTags:not([hidden]), #videoList")!.getBoundingClientRect().top));
+    await expect(list).toBeVisible({ timeout: 60_000 });
+    const startTop = await firstTop();
     await expect(card).toBeVisible({ timeout: 60_000 });
-    expect(await top(list)).toBe(listTop);
+    expect(await firstTop()).toBe(startTop);
     expect(sent).toEqual([]);
     await testInfo.attach(`usage-notice-${name}`, {
       body: await page.screenshot({ path: testInfo.outputPath(`usage-notice-${name}.png`) }),
@@ -142,8 +146,8 @@ for (const [name, viewport] of [
     await line.getByRole("button", { name: "OK" }).focus();
     await page.keyboard.press("Enter");
     await expect(line).toBeHidden();
-    // The list, not a card: a card lifts by itself under the pointer.
-    expect(await top(list)).toBe(listTop);
+    // Not a card: a card lifts by itself under the pointer.
+    expect(await firstTop()).toBe(startTop);
     await expect
       .poll(() => sent, { timeout: 30_000 })
       .toEqual([{ v: 1, app: "bitvid", surface: "feed", metric: "view" }]);
