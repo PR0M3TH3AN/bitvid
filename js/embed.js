@@ -8,11 +8,11 @@ import { nostrToolsReady } from "./nostrToolsBootstrap.js";
 import { THEME_ACCENT_OVERRIDES } from "../config/instance-config.js";
 import { HEX64_REGEX } from "./utils/hex.js";
 import {
-  NOT_AVAILABLE_MESSAGE,
   isNeverShownAccount,
   isNeverShownVideo,
   wasNeverShown,
 } from "./neverShown.js";
+import { NOT_ON_THIS_SITE_MESSAGE, isShownHere } from "./embedAccess.js";
 import { DELETED_MESSAGE, settleDeletion, wasDeleted } from "./nostr/deletions.js";
 
 // Set accent color from instance config
@@ -88,6 +88,14 @@ const setStatus = (message, tone = "default") => {
   if (toneClass) {
     statusEl.classList.add(toneClass);
   }
+};
+
+/** One quiet line in the frame, without buttons for a player that has nothing to play. */
+const showNotHere = () => {
+  videoEl.removeAttribute("controls");
+  document.getElementById("embedOverlay")?.remove();
+  document.getElementById("embedRoot")?.classList.add("bg-panel");
+  setStatus(NOT_ON_THIS_SITE_MESSAGE);
 };
 
 // ModalManager will instantiate EmbedPlayerModal automatically when running in embed mode.
@@ -410,7 +418,7 @@ const startEmbed = async () => {
     wasNeverShown(video?.id) ||
     isNeverShownVideo(video)
   ) {
-    setStatus(NOT_AVAILABLE_MESSAGE, "error");
+    showNotHere();
     return;
   }
   if (video?.deleted) {
@@ -419,6 +427,11 @@ const startEmbed = async () => {
   }
   if (!video) {
     setStatus("Unable to resolve the requested video.", "error");
+    return;
+  }
+  // Until this is known, nothing of the video is shown: no picture, no title.
+  if (!(await isShownHere(video, { eventId: hint?.eventId }))) {
+    showNotHere();
     return;
   }
 

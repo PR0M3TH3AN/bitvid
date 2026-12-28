@@ -71,7 +71,7 @@ test("nothing on the built-in list is shown or asked for", async ({ page, gotoAp
     await expect(page.getByText("This video isn't available.").first()).toBeVisible({ timeout: 60000 });
     await expect(page.locator("#playerModal:not(.hidden)")).toHaveCount(0);
     await page.goto(`/embed.html?pointer=${pointer}`);
-    await expect(page.locator("#embedStatus")).toHaveText("This video isn't available.", { timeout: 60000 });
+    await expect(page.locator("#embedStatus")).toHaveText("This video isn't available on BitVid.", { timeout: 60000 });
   }
   expect(asked).toEqual([]);
 });

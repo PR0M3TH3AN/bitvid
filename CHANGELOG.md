@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- An embedded video follows the site's lists like a direct link. If it can't be shown, the frame says "This video isn't available on BitVid.", without a picture or title.
 - A blocked account stays hidden whatever other list it's on: in lists, search, comments, links and the player, on its own page and when signing in.
 - Blocking an account takes it off the whitelist. Undoing the block doesn't approve it again, and the messages say what holds after each press. If a change gets through only in part, or not at all, the button says so. For moderators the buttons say "site owner only", because only the owner's lists count.
 - An account that isn't approved yet reads "BitVid is invite-only for now. Ask for an invite below." when it tries to sign in. The form stands below, also while a new key is made. It says that everything written in it is public.
