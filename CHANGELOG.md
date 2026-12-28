@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Deleting a video goes on when one relay refuses at once and the others haven't answered yet: bitvid names them and tries again by itself. A link to a deleted video says so until you close the message or go on.
+- The forms for an appeal, a bug, a feature request and feedback say that everything written in them is public.
+- "Download backup", under the new keys, is a button like the ones beside it. It was dark red on a dark ground.
 - The lines about where a video was filmed say what each press does, and the question says that nothing is uploaded yet. "Title" has a red frame only after "Publish" was pressed without one.
 - Badges and small marks can be read in the light and the dark look.
 - Before something of yours is saved, bitvid asks your relays eight at a time, and each one has its own time to answer. Profiles are checked like lists.

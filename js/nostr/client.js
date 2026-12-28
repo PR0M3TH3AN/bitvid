@@ -117,7 +117,6 @@ import { markVersionsDeleted } from "./markVersionsDeleted.js";
 import {
   publishEventToRelay,
   publishEventToRelays,
-  assertAnyRelayAcceptedOrUnconfirmed,
   anyRelayAcceptedInSummaries,
   attachRelayPublishSummary,
 } from "../nostrPublish.js";
@@ -3158,37 +3157,13 @@ export class NostrClient {
       signedEvent
     );
 
-    let publishSummary;
-    try {
-      // #49: an all-timeout tombstone publish is an unconfirmed soft success
-      // (summary.unconfirmed=true) so a slow-ack revert/delete doesn't abort
-      // midway; explicit relay rejections still throw below.
-      publishSummary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, {
-        context: "video revert",
-      });
-    } catch (publishError) {
-      if (publishError?.relayFailures?.length) {
-        publishError.relayFailures.forEach(
-          ({ url, error: relayError, reason }) => {
-            userLogger.error(
-              `[nostr] Video revert rejected by ${url}: ${reason}`,
-              relayError || reason
-            );
-          }
-        );
-      }
-      throw publishError;
-    }
+    // A refusal doesn't end it, also when nobody else has answered yet:
+    // deleteAllVersions asks each relay for its own answer.
+    const publishSummary = summarizePublishResults(publishResults);
 
     publishSummary.accepted.forEach(({ url }) =>
       devLogger.log(`Revert event published to ${url}`)
     );
-
-    if (publishSummary.unconfirmed) {
-      userLogger.warn(
-        "[nostr] Video revert was sent but no relay confirmed it within the timeout — proceeding as unconfirmed.",
-      );
-    }
 
     if (publishSummary.failed.length) {
       publishSummary.failed.forEach(({ url, error: relayError }) => {

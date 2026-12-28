@@ -3033,7 +3033,7 @@ class Application {
       const isOpen = ({ id, pubkey }) => id && id === this.currentVideo?.id && pubkey !== this.pubkey;
       if (videos.some(isOpen)) {
         void this.hideModal();
-        this.showError(DELETED_MESSAGE);
+        this.showError(DELETED_MESSAGE, { stays: true });
       }
     });
     this.waitingDeletions = keepSendingDeletions(
@@ -5417,9 +5417,9 @@ class Application {
     }
   }
 
-  showError(msg) {
+  showError(msg, options) {
     if (this.notificationController) {
-      this.notificationController.showError(msg);
+      this.notificationController.showError(msg, options);
     } else if (msg) {
       userLogger.error(msg);
     }

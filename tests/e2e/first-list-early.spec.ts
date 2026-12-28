@@ -34,13 +34,20 @@ const adminList = finalizeEvent({
   content: "",
   tags: [["d", "bitvid:admin:blacklist"], ["p", getPublicKey(LISTED)]],
 }, ADMIN_KEY);
+// Only approved creators are shown, as on the live site. Blocked counts more than approved.
+const approvedList = finalizeEvent({
+  kind: 30000,
+  created_at: now() - 1000,
+  content: "",
+  tags: [["d", "bitvid:admin:whitelist"], ...[LISTED, OTHER, NEVER].map((key) => ["p", getPublicKey(key)])],
+}, ADMIN_KEY);
 // Newer and with somebody else in it, but not signed by the admin: counts as not there.
 const wrongList = {
   ...finalizeEvent({ ...adminList, created_at: now(), tags: [adminList.tags[0], ["p", getPublicKey(OTHER)]] }, ADMIN_KEY),
   sig: "0".repeat(128),
 };
 
-async function prepare(page: Page, relays: string[]) {
+async function prepare(page: Page, relays: string[], { isOpenSite = false } = {}) {
   await page.routeWebSocket(/^wss:/, (socket) => socket.close());
   await page.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (route) =>
     route.request().url().startsWith(FILMS)
@@ -75,6 +82,9 @@ async function prepare(page: Page, relays: string[]) {
       }
     }).observe(document, { childList: true, subtree: true });
   }, relays);
+  if (isOpenSite) {
+    await page.addInitScript(() => localStorage.setItem("bitvid_admin_whitelist_mode_v3", "false"));
+  }
   await page.setViewportSize({ width: 375, height: 740 });
   const query = relays.map((url) => encodeURIComponent(url)).join(",");
   return `/?__test__=1&__testRelays__=${query}`;
@@ -96,7 +106,7 @@ test("a relay that never opens holds up neither the first visit nor the next one
   page, clearRelay, seedRawEvent, relayUrl,
 }, testInfo) => {
   await clearRelay();
-  for (const event of [adminList, wrongList, film("Sample hidden", LISTED), film("Sample never", NEVER), film("Sample shown", OTHER)]) {
+  for (const event of [adminList, approvedList, wrongList, film("Sample hidden", LISTED), film("Sample never", NEVER), film("Sample shown", OTHER)]) {
     await seedRawEvent(event);
   }
   let everythingShut = false;
@@ -148,7 +158,7 @@ test("a relay that never opens holds up neither the first visit nor the next one
   await page.screenshot({ path: testInfo.outputPath("next-visit-no-relay-phone.png") });
 });
 
-test("the lists' relay opens late: the videos come after five seconds, and what is blocked goes", async ({
+test("an open site, and the lists' relay opens late: the videos come after five seconds, and what is blocked goes", async ({
   page, clearRelay, seedRawEvent, relayUrl,
 }, testInfo) => {
   await clearRelay();
@@ -173,7 +183,7 @@ test("the lists' relay opens late: the videos come after five seconds, and what 
     });
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, firstTry + 12_000 - Date.now())));
   });
-  await page.goto(await prepare(page, [relayUrl, NEVER_OPENS]));
+  await page.goto(await prepare(page, [relayUrl, NEVER_OPENS], { isOpenSite: true }));
   await expect(shown(page)).toBeVisible({ timeout: 60_000 });
   expect(Date.now() - firstTry).toBeGreaterThan(4500);
   expect(Date.now() - firstTry).toBeLessThan(11_000);

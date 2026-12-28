@@ -46,7 +46,11 @@ function wantsVideo(filter: any) {
 
 async function openSite(page: any, baseURL: string) {
   const sent: any[] = [];
-  await page.addInitScript(() => localStorage.setItem("hasSeenDisclaimer", "true"));
+  await page.addInitScript(() => {
+    localStorage.setItem("hasSeenDisclaimer", "true");
+    // The made-up creator isn't approved, so the site is an open one here.
+    localStorage.setItem("bitvid_admin_whitelist_mode_v3", "false");
+  });
   await page.routeWebSocket(/.*/, (socket: any) => {
     socket.onMessage((message: any) => {
       const [type, id, ...filters] = JSON.parse(String(message));
