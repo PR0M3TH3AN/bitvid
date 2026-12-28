@@ -15,6 +15,7 @@ import {
 } from "./config.js";
 import { accessControl } from "./accessControl.js";
 import { isHiddenBySite } from "./hiddenBySite.js";
+import { describeListProblem } from "./adminListWords.js";
 import { extractBtihFromMagnet, safeDecodeMagnet } from "./magnetUtils.js";
 import { deriveTorrentPlaybackConfig } from "./playbackUtils.js";
 import {
@@ -2121,7 +2122,7 @@ class Application {
       case "storage-error":
         return "Unable to update moderation settings. Please try again.";
       default:
-        return "Unable to update moderation settings. Please try again.";
+        return describeListProblem(code) || "Unable to update moderation settings. Please try again.";
     }
   }
 

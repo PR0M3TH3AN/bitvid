@@ -202,11 +202,11 @@ function sanitizeAdminState(state = {}) {
   const sanitizedEditors = sanitizeNpubList(state.editors || []);
   const sanitizedWhitelist = sanitizeNpubList(state.whitelist || []);
 
+  // Whoever is approved can be blocked all the same; only the admins can't.
   const adminGuardSet = new Set([
     normalizeNpub(ADMIN_SUPER_NPUB),
     ...ADMIN_EDITORS_NPUBS.map(normalizeNpub),
     ...sanitizedEditors.map(normalizeNpub),
-    ...sanitizedWhitelist.map(normalizeNpub),
   ]);
 
   const sanitizedBlacklist = sanitizeNpubList(state.blacklist || []).filter(
@@ -756,9 +756,11 @@ function buildListEvent(listKey, entries, actorHex) {
     }
   }
 
+  // Always newer than the copy it replaces, also when two changes share a second.
+  const lastDate = readCachedAdminState()?.dates?.[listKey] || 0;
   return buildAdminListEvent(listKey, {
     pubkey: actorHex,
-    created_at: Math.floor(Date.now() / 1000),
+    created_at: Math.max(Math.floor(Date.now() / 1000), lastDate + 1),
     hexPubkeys,
   });
 }
@@ -884,6 +886,15 @@ function publishListWithFirstAcceptance(pool, relays, event, options = {}) {
   return { firstAcceptance, allResults, resultsBuffer };
 }
 
+// What a relay took counts here at once, also when the next relay asked still has
+// the older copy. Only the owner's lists are the site's.
+function keepAccepted(accepted, actorHex) {
+  if (accepted.length && actorHex === decodeNpubToHex(ADMIN_SUPER_NPUB)) {
+    const events = accepted.map(([listKey, event]) => [ADMIN_LIST_IDENTIFIERS[listKey], event]);
+    writeCachedAdminState(stateFromEvents(new Map(events)));
+  }
+}
+
 async function persistNostrState(actorNpub, updates = {}) {
   const nostrClient = requireNostrClient();
 
@@ -963,24 +974,21 @@ async function persistNostrState(actorNpub, updates = {}) {
   if (Array.isArray(updates.eventBlacklist)) {
     sanitizedUpdates.eventBlacklist = sanitizeEventIdList(updates.eventBlacklist);
   }
-  const entries = Object.entries(sanitizedUpdates).filter(([, value]) =>
-    Array.isArray(value)
-  );
-
-  if (!entries.length) {
-    return;
-  }
-
-  for (const [listKey, npubs] of entries) {
-    const event = buildListEvent(listKey, npubs, actorHex);
-
-    let signedEvent;
+  // In the order given, and all signed before the first is sent: a "no" from the
+  // signer changes nothing.
+  const listKeys = Object.keys(updates).filter((key) => Array.isArray(sanitizedUpdates[key]));
+  const signed = [];
+  for (const listKey of listKeys) {
+    const event = buildListEvent(listKey, sanitizedUpdates[listKey], actorHex);
     try {
-      signedEvent = await signer.signEvent(event);
+      signed.push([listKey, await signer.signEvent(event)]);
     } catch (error) {
       throw createError("signature-failed", "Failed to sign admin list event.", error);
     }
+  }
 
+  const accepted = [];
+  for (const [listKey, signedEvent] of signed) {
     const relays = ensureNostrReady();
     const { firstAcceptance, allResults } = publishListWithFirstAcceptance(
       nostrClient.pool,
@@ -1008,8 +1016,11 @@ async function persistNostrState(actorNpub, updates = {}) {
       await firstAcceptance;
     } catch (error) {
       await logSettledResults.catch(() => {});
+      keepAccepted(accepted, actorHex);
+      error.accepted = accepted.map(([name]) => name);
       throw error;
     }
+    accepted.push([listKey, signedEvent]);
 
     logSettledResults.catch((loggingError) => {
       devLogger.warn(
@@ -1018,6 +1029,7 @@ async function persistNostrState(actorNpub, updates = {}) {
       );
     });
   }
+  keepAccepted(accepted, actorHex);
 }
 
 export async function loadAdminState() {
@@ -1052,7 +1064,11 @@ export async function loadAdminState() {
           ...sanitizeAdminState({
             editors: baseEditors,
             whitelist: baseWhitelist,
-            blacklist: [...baseBlacklist, ...communityEntries],
+            // Other people's lists hide nobody whom this site has approved.
+            blacklist: [
+              ...baseBlacklist,
+              ...communityEntries.filter((npub) => !baseWhitelist.includes(npub)),
+            ],
             eventBlacklist: nostrState?.eventBlacklist || [],
           }),
         };

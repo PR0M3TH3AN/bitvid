@@ -1,3 +1,4 @@
+import { describeListChange, describeListProblem } from "../adminListWords.js";
 import { normalizeDesignSystemContext } from "../designSystem.js";
 import logger, { userLogger } from "../utils/logger.js";
 import moderationService from "../services/moderationService.js";
@@ -1458,7 +1459,7 @@ export default class MoreMenuController {
           );
 
           if (result?.ok) {
-            this.callbacks.showSuccess("Creator added to the blacklist.");
+            this.callbacks.showSuccess(describeListChange("blacklist", "add", result));
             try {
               await this.callbacks.refreshAllVideoGrids({
                 reason: "admin-blacklist-update",
@@ -1491,7 +1492,7 @@ export default class MoreMenuController {
                 break;
               default:
                 this.callbacks.showError(
-                  "Failed to update the blacklist. Please try again.",
+                  describeListProblem(code) || "Failed to update the blacklist. Please try again.",
                 );
                 break;
             }

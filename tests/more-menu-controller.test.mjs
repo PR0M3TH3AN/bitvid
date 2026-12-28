@@ -75,7 +75,7 @@ test('blacklist-author requires moderator access and refreshes subscriptions', a
     'ensureReady',
     ['canEdit', 'npub1actor'],
     ['add', 'npub1actor', 'npub:authorhex'],
-    ['success', 'Creator added to the blacklist.'],
+    ['success', 'Blocked. Nothing of this account is shown here anymore.'],
   ]);
   assert.deepEqual(refreshedWith, {
     reason: 'admin-blacklist-update',

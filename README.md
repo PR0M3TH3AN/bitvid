@@ -132,8 +132,9 @@ Operators can tune thresholds and lists from the Profile modal:
 
 - A built-in list of accounts and file hosts that are never shown (`js/neverShown.js`)
   holds on every page and in embeds, whatever the site's lists or a visitor's settings say.
-- The site's list of blocked accounts hides them in lists, search, comments and messages. It stays
-  the site's: signing in doesn't change your own block list.
+- The site's list of blocked accounts hides them in lists, search, comments, messages and on their own
+  page, whatever other list they are on. It stays the site's: signing in doesn't change your own block list.
+- Blocking an approved account takes it off the whitelist too. Undoing the block doesn't approve it again.
 - Your subscriptions, blocks and topics are only saved once your relays have shown the list they hold.
   If some can't be reached, bitvid asks first whether you had one, unless your account is new.
 - The **Moderation** tab manages blur and autoplay limits plus the relay-synced mute/ban lists.
