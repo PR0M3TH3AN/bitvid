@@ -180,7 +180,12 @@ test("a delete that every relay refuses changes nothing", async () => {
   const page = makePage();
   await page.app.loadVideos();
   page.relay.answer = () => "blocked";
-  await assert.rejects(page.remove());
+  const { result } = await page.remove();
+  await page.settled();
+  assert.equal(result.confirmed, false, "so the uploaded file stays too");
+  assert.deepEqual([...new Set([...result.reverts, ...result.deletes].flatMap(({ summary }) => summary.failed.map(({ url }) => url)))], ["wss://silent.example"]);
+  assert.equal(page.client.tombstones.size, 0);
+  assert.deepEqual(page.titles(), ["Old title", "Stays"]);
   assert.deepEqual(page.service.getFilteredActiveVideos().map((v) => v.title).sort(), ["Old title", "Stays"]);
 });
 
