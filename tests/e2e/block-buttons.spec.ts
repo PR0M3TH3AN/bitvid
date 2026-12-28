@@ -22,6 +22,7 @@ const film = (title: string, key: Uint8Array) =>
 
 test("blocking takes a creator away, unblocking doesn't approve them again", async ({ page, relay, relayUrl, openProfileModal }) => {
   await page.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (route) => route.abort());
+  await page.routeWebSocket(/^wss?:\/\/(?!localhost|127\.0\.0\.1)/, (socket) => socket.close());
   // A card whose film can't be reached is hidden, so these can be.
   await page.route("https://example.com/v.webm*", (route) =>
     route.fulfill({ status: 200, contentType: "video/webm", headers: { "access-control-allow-origin": "*" }, body: CLIP }));
@@ -57,9 +58,9 @@ test("blocking takes a creator away, unblocking doesn't approve them again", asy
 
   await expect(async () => {
     await card("Film that goes").getByRole("button", { name: "More options" }).click();
-    await expect(page.getByRole("menuitem", { name: "Blacklist creator" })).toBeVisible({ timeout: 3000 });
+    await expect(page.getByRole("menuitem", { name: "Blacklist creator", includeHidden: true })).toBeVisible({ timeout: 3000 });
   }).toPass({ timeout: 60000 });
-  await page.getByRole("menuitem", { name: "Blacklist creator" }).click();
+  await page.getByRole("menuitem", { name: "Blacklist creator", includeHidden: true }).click();
   await expect(page.getByText("Blocked, and taken off the whitelist.")).toBeVisible({ timeout: 30000 });
   await expect(card("Film that goes")).toHaveCount(0);
   await expect(card("Film that stays")).toBeVisible();
