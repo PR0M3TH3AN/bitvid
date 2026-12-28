@@ -1478,7 +1478,9 @@ class WatchHistoryManager {
 
       for (const encryptor of encryptors) {
         try {
-          const encrypted = await encryptor.encrypt(actorPubkey, plaintext);
+          const encrypted = await encryptor.encrypt(actorPubkey, plaintext, {
+            timeoutMs: BACKGROUND_SIGN_TIMEOUT_MS,
+          });
           if (typeof encrypted === "string" && encrypted) {
             content = encrypted;
             encryptionTags.push(["encrypted", encryptor.scheme]);

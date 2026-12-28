@@ -504,23 +504,30 @@ test("work in the background doesn't repeat the sentence, a press brings it back
 const settle = async () => {
   for (let i = 0; i < 50; i += 1) await Promise.resolve();
 };
+/** A remote signer whose owner doesn't answer. */
+const silentRemote = async (onQuestion) => {
+  const { Nip46RpcClient } = await import("../js/nostr/nip46Client.js");
+  return Object.assign(Object.create(Nip46RpcClient.prototype), {
+    remotePubkey: BENS, relays: [RELAY], pendingRequests: new Map(),
+    requestQueue: { enqueue: (run) => run() },
+    ensureSubscription: async () => {},
+    ensurePool: async () => pool,
+    encryptPayload: async ({ id, method }) => JSON.stringify({ id, method }),
+    signEventWithKey: (event) => event,
+    publishEventToRelays: async (_pool, _relays, { content }) => {
+      onQuestion(JSON.parse(content));
+      return [{ success: true }];
+    },
+    assertAnyRelayAccepted: () => {},
+  });
+};
 test("there is a minute to sign, and one question", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let questions = 0;
   const silent = { ...extension, signEvent: () => ((questions += 1), new Promise(() => {})) };
   window.nostr = silent;
   const byExtension = await createNip07Adapter(silent, { preloadedPubkey: ANNAS });
-  const { Nip46RpcClient } = await import("../js/nostr/nip46Client.js");
-  const remote = Object.assign(Object.create(Nip46RpcClient.prototype), {
-    remotePubkey: BENS, relays: [RELAY], pendingRequests: new Map(),
-    requestQueue: { enqueue: (run) => run() },
-    ensureSubscription: async () => {},
-    ensurePool: async () => pool,
-    encryptPayload: async () => "sealed",
-    signEventWithKey: (event) => event,
-    publishEventToRelays: async () => ((questions += 1), [{ success: true }]),
-    assertAnyRelayAccepted: () => {},
-  });
+  const remote = await silentRemote(() => (questions += 1));
   const byRemote = {
     type: "nip46", pubkey: ANNAS, signEvent: (event, options) => remote.signEvent(event, options),
   };
@@ -543,6 +550,82 @@ test("there is a minute to sign, and one question", async (t) => {
     assert.equal(whyNotPublished(why, "?"), "Your signer didn't answer. Nothing was published. Try again.");
     assert.equal(questions, 1, "asked once");
   }
+});
+
+test("a minute to confirm an encryption too: one question a press, and the page says that it waits", async (t) => {
+  const { onSignerWait } = await import("../js/nostr/signerWait.js");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const questions = [];
+  const waits = [];
+  const stop = onSignerWait((isWaiting) => waits.push(isWaiting));
+  const remote = await silentRemote((question) => questions.push(question));
+  // As the lists do it: one way of encrypting after the other.
+  const save = async (options) => {
+    for (const way of ["nip44Encrypt", "nip44Encrypt", "nip04Encrypt"]) {
+      try {
+        return await remote[way](ANNAS, "text", options);
+      } catch {
+        // The next way.
+      }
+    }
+    return "nothing";
+  };
+  const goOn = async (seconds) => {
+    for (let i = 0; i < seconds; i += 1) {
+      t.mock.timers.tick(1000);
+      await settle();
+    }
+  };
+
+  let saved = null;
+  save().then((value) => (saved = value));
+  await settle();
+  await goOn(2);
+  assert.deepEqual(waits, [], "nothing is said for a quick answer");
+  await goOn(57);
+  assert.deepEqual(waits, [true]);
+  assert.equal(saved, null, "still time");
+  await goOn(2);
+  assert.equal(saved, "nothing");
+  assert.deepEqual(waits, [true, false]);
+  assert.deepEqual(questions.map(({ method }) => method), ["nip44_encrypt"]);
+
+  nextPress();
+  saved = null;
+  save().then((value) => (saved = value));
+  await settle();
+  assert.equal(questions.length, 2, "the next press asks again");
+  await goOn(30);
+  remote.pendingRequests.get(questions[1].id).resolve("sealed text");
+  await settle();
+  assert.equal(saved, "sealed text");
+  assert.deepEqual(waits, [true, false, true, false]);
+
+  nextPress();
+  saved = null;
+  remote.nip44Encrypt(ANNAS, "text", { timeoutMs: 20_000 }).catch(() => (saved = "given up"));
+  await settle();
+  await goOn(21);
+  assert.equal(saved, "given up");
+  assert.equal(waits.length, 4, "work in the background says nothing");
+  stop();
+});
+
+test("what was said after the wait stays", { skip: !Application }, () => {
+  const statusMessage = { textContent: "" };
+  const page = {
+    notificationController: { statusMessage },
+    showStatus: (text) => (statusMessage.textContent = text),
+  };
+  const wait = (isWaiting) => Application.prototype.showSignerWait.call(page, isWaiting);
+  wait(true);
+  assert.equal(statusMessage.textContent, "Waiting for your signer. Confirm it there.");
+  wait(false);
+  assert.equal(statusMessage.textContent, "");
+  wait(true);
+  page.showStatus("Saved.");
+  wait(false);
+  assert.equal(statusMessage.textContent, "Saved.");
 });
 
 test("the upload form keeps what was typed when nothing was published", async () => {

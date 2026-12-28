@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- If your signer is on another device, you have a minute to confirm there, also when something of yours is encrypted. bitvid says that it's waiting, and asks once.
 - If you repost or mirror a video without an account, bitvid tells you that you can't undo it here.
 - Screen readers find the "…" menus and the other small panels that open over the page.
 - While bitvid can't tell yet whose videos it shows, the list says that it's fetching them, and after a while that it can't show them right now. An invite-only site doesn't ask visitors to upload the first video.

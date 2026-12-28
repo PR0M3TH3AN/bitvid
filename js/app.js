@@ -120,6 +120,7 @@ import { showPasswordPrompt } from "./ui/promptDialog.js";
 import { queueSignEvent } from "./nostr/signRequestQueue.js";
 import { whyNotPublished, whyNotSigned } from "./nostr/whyNotSigned.js";
 import { forgetRefusalOnPress, justRefused, onOtherAccount } from "./nostr/ownAccount.js";
+import { onSignerWait } from "./nostr/signerWait.js";
 import {
   DEFAULT_NIP07_CORE_METHODS,
   DEFAULT_NIP07_PERMISSION_METHODS,
@@ -333,6 +334,7 @@ class Application {
     this.modalManager = modalManager;
     onOtherAccount((message) => this.showError(message));
     forgetRefusalOnPress(globalThis.document);
+    onSignerWait((isWaiting) => this.showSignerWait(isWaiting));
 
     this.creatorProfileController = new CreatorProfileController({
       services: { nostrClient },
@@ -5449,6 +5451,14 @@ class Application {
   showStatus(msg, options = {}) {
     if (this.notificationController) {
       this.notificationController.showStatus(msg, options);
+    }
+  }
+
+  showSignerWait(isWaiting) {
+    const text = "Waiting for your signer. Confirm it there.";
+    // What came after it stays.
+    if (isWaiting || this.notificationController?.statusMessage?.textContent === text) {
+      this.showStatus(isWaiting ? text : "");
     }
   }
 
