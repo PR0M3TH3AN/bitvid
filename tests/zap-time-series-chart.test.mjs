@@ -4,7 +4,7 @@
 // store). buildPopularityChartSvg draws two token-colored lines + date ticks.
 //
 // test_integrity_note:
-//   change_type: ["new_tests"]
+//   change_type: ["spec_correction"]
 //   scenarios:
 //     - id: SCN-zap-sats-series
 //       given: "zap events (9735) across days, incl. a duplicate payment_hash"
@@ -18,43 +18,38 @@
 //     - "series buckets/cumulative/total"
 //     - "SVG polyline count, series color classes, date-tick text present"
 //   determinism_controls:
-//     - "in-test bech32 bolt11 vector; injected getSats; JSDOM"
+//     - "in-test invoices read by nostr-tools; stand-in signature check; JSDOM"
 //   anti_cheat_rationale:
 //     prevents: ["hard-coded return value", "over-mocking internal logic"]
 //   relaxation:
 //     did_relax_any_assertion: false
+//     if_true_explain_spec_basis: "The fixtures are now complete NIP-57 receipts (a signed request and an invoice); every value asserted is unchanged. See docs/spec_changes/2026-12-22-zap-request-check.md."
 
 import test from "node:test";
 import { strict as assert } from "node:assert";
 import { JSDOM } from "jsdom";
-import { bech32 } from "../vendor/crypto-helpers.bundle.min.js";
+import { invoice, zapReceipt, zapRequest, zapTools as tools } from "./test-helpers/zap-receipt-fixture.mjs";
 import {
   buildZapSatsTimeSeries,
   buildPopularityChartSvg,
 } from "../js/viewCountChart.js";
+import { readZaps } from "../js/payments/zapReader.js";
 
-const lenWords = (n) => [n >> 5, n & 31];
-function bolt11WithPaymentHash(fillByte) {
-  const pWords = bech32.toWords(new Uint8Array(32).fill(fillByte));
-  const words = [0, 0, 0, 0, 0, 0, 0, 1, ...lenWords(pWords.length), ...pWords, ...new Array(104).fill(0)];
-  return bech32.encode("lnbc", words, 2000);
-}
 const DAY = 86400;
-const receipt = (id, createdAt, fillByte) => ({
-  id,
-  kind: 9735,
-  created_at: createdAt,
-  tags: [["bolt11", bolt11WithPaymentHash(fillByte)]],
-});
-const tools = { nip57: { getSatoshisAmountFromBolt11: () => 500 } };
+const VIDEO = [["a", `30078:${"c".repeat(64)}:video-1`]];
+const receipt = (id, createdAt, payment) =>
+  zapReceipt(id, VIDEO, 500, {
+    request: zapRequest(VIDEO, { sats: 500, createdAt, comment: id }),
+    bolt11: invoice(500, payment),
+  });
 
-test("buildZapSatsTimeSeries: cumulative sats per day", () => {
+test("buildZapSatsTimeSeries: cumulative sats per day", async () => {
   const events = [
-    receipt("a", 10 * DAY + 100, 0x11),
-    receipt("b", 11 * DAY + 100, 0x22),
-    receipt("c", 11 * DAY + 200, 0x33),
+    receipt("a", 10 * DAY + 100, "one"),
+    receipt("b", 11 * DAY + 100, "two"),
+    receipt("c", 11 * DAY + 200, "three"),
   ];
-  const { series, total } = buildZapSatsTimeSeries(events, { tools });
+  const { series, total } = buildZapSatsTimeSeries(await readZaps(events, { tools }));
   assert.equal(total, 1500, "3 × 500 sats");
   assert.equal(series.length, 2, "two day buckets");
   assert.equal(series[0].sats, 500);
@@ -62,18 +57,18 @@ test("buildZapSatsTimeSeries: cumulative sats per day", () => {
   assert.equal(series[1].cumulative, 1500, "cumulative across days");
 });
 
-test("buildZapSatsTimeSeries: a repeated payment_hash is counted once", () => {
+test("buildZapSatsTimeSeries: a repeated payment_hash is counted once", async () => {
   const events = [
-    receipt("a", 10 * DAY, 0xab),
-    receipt("b", 10 * DAY, 0xab), // same payment_hash (same bolt11 fill) → dup
+    receipt("a", 10 * DAY, "same"),
+    receipt("b", 10 * DAY, "same"), // same invoice → dup
   ];
-  const { total } = buildZapSatsTimeSeries(events, { tools });
+  const { total } = buildZapSatsTimeSeries(await readZaps(events, { tools }));
   assert.equal(total, 500, "deduped by payment_hash, not 1000");
 });
 
-test("buildZapSatsTimeSeries: empty/garbage → empty series", () => {
-  assert.deepEqual(buildZapSatsTimeSeries([], { tools }), { series: [], total: 0 });
-  assert.deepEqual(buildZapSatsTimeSeries(null, { tools }), { series: [], total: 0 });
+test("buildZapSatsTimeSeries: empty/garbage → empty series", async () => {
+  assert.deepEqual(buildZapSatsTimeSeries(await readZaps([], { tools })), { series: [], total: 0 });
+  assert.deepEqual(buildZapSatsTimeSeries(await readZaps(null, { tools })), { series: [], total: 0 });
 });
 
 test("buildPopularityChartSvg: two colored lines + visible date ticks", () => {

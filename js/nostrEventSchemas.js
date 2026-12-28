@@ -100,6 +100,8 @@ const DEFAULT_APPEND_TAGS = [];
 // payment_hash` yields one canonical event per real payment. In bitvid's family
 // (30078 video, 30079 view). See docs/zap-tally-plan.md.
 export const ZAP_TALLY_KIND = 30081;
+// NIP-57 zap request: signed by the payer, carried inside receipts and tallies.
+export const ZAP_REQUEST_KIND = 9734;
 
 // bitvid-native creator playlist (#37). Addressable (30000–39999) so `d =
 // playlist id` yields one canonical, replaceable event per playlist. In bitvid's

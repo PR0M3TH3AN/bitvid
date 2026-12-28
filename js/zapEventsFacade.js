@@ -2,9 +2,9 @@
 //
 // Lists the zap events for a video/profile pointer so the Popularity chart can
 // draw a zaps-over-time series (docs/zap-tally-plan.md §5.9). Fetches BOTH real
-// NIP-57 receipts (kind 9735) and bitvid tallies (ZAP_TALLY_KIND); the chart's
-// buildZapSatsTimeSeries verifies tallies + dedups by payment_hash, so this just
-// needs to return the raw events. Routed through the L1 SubscriptionManager
+// NIP-57 receipts (kind 9735) and bitvid tallies (ZAP_TALLY_KIND); the chart
+// reads them with readZaps (js/payments/zapReader.js), so this just needs to
+// return the raw events. Routed through the L1 SubscriptionManager
 // (relay caps + in-flight dedupe), matching the zap-totals store.
 
 import { nostrClient } from "./nostrClientFacade.js";

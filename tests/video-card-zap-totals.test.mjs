@@ -18,7 +18,7 @@
 //     prevents: ["hard-coded return value", "over-mocking internal logic"]
 //   relaxation:
 //     did_relax_any_assertion: false
-//     if_true_explain_spec_basis: "hidden-when-zero replaced with always-visible (matches the view counter the feature sits beside; the maintainer wants a persistent counter). Equally strict: still asserts exact textContent per state."
+//     if_true_explain_spec_basis: "hidden-when-zero replaced with always-visible (matches the view counter the feature sits beside; the maintainer wants a persistent counter). Equally strict: still asserts exact textContent per state. 2026-12-22: the receipt is now a complete NIP-57 one and the value asserted is unchanged, see docs/spec_changes/2026-12-22-zap-request-check.md."
 
 import "./test-helpers/setup-localstorage.mjs";
 import test from "node:test";
@@ -28,6 +28,7 @@ import { createZapTotalBinder } from "../js/ui/views/videoCardZapTotals.js";
 import zapTotalsStore, {
   initZapTotals,
 } from "../js/zapTotals.js";
+import { zapReceipt, zapTools } from "./test-helpers/zap-receipt-fixture.mjs";
 
 const A1 = "30078:aaaa:video-1";
 
@@ -52,7 +53,7 @@ test("binder: zero stays hidden, receipts reveal and format, prune drops detache
       relays: ["wss://relay.example"],
       getSubscriptionManager: () => ({ list: async () => receipts }),
     },
-    tools: { nip57: { getSatoshisAmountFromBolt11: () => NaN } },
+    tools: zapTools,
   });
 
   const binder = createZapTotalBinder();
@@ -66,17 +67,8 @@ test("binder: zero stays hidden, receipts reveal and format, prune drops detache
   assert.equal(wrapper.classList.contains("hidden"), false, "visible from bind");
   assert.match(badge.textContent, /^0 sats$/, "shows 0 sats until receipts arrive");
 
-  // A receipt batch lands: 2100 sats via the zap request's amount tag.
-  receipts = [
-    {
-      id: "r1",
-      kind: 9735,
-      tags: [
-        ["a", A1],
-        ["description", JSON.stringify({ tags: [["amount", "2100000"]] })],
-      ],
-    },
-  ];
+  // A receipt batch lands: 2100 sats.
+  receipts = [zapReceipt("r1", [["a", A1]], 2100)];
   await zapTotalsStore.flush();
 
   assert.equal(wrapper.classList.contains("hidden"), false, "stays visible");

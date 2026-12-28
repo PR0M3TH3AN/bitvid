@@ -30,8 +30,8 @@ paid zap can leave **no on-relay record at all**, and:
 The zap-totals store (`js/zapTotals.js`) already layers three concerns; this
 plan **adds a fourth source** and leaves the rest intact:
 
-1. **Real 9735 receipts** — fetched + summed from relays, deduped by event id
-   (`runBatch`). Gold standard when they exist. **Keep.**
+1. **Real 9735 receipts** — fetched + summed from relays (`runBatch`), read and
+   deduped as §4 says. Gold standard when they exist. **Keep.**
 2. **Session optimistic bump** — `ingestLocalZap`, shown instantly on send,
    cleared when a real receipt for the pointer later arrives. **Keep.**
 3. **Durable local ledger** — `localStorage: bitvid:sentZaps:v1`, seeds the
@@ -144,28 +144,32 @@ Per-pointer entry becomes:
 {
   sats,                 // real receipts (9735) + verified tallies, deduped
   optimisticSats,       // durable ledger + session bumps (unchanged)
-  receiptIds: Set,      // dedup by EVENT id (unchanged, for 9735)
-  paymentHashes: Set,   // NEW: dedup across sources by payment_hash
+  zaps: Map,            // counted zaps by zap request id, each with its
+                        // sats and payment_hash
   fetchedAt,
 }
 ```
 
 Folding rules in `runBatch` (which now queries **both** kinds — see §5):
-- **9735 receipt**: if its `payment_hash` (from its bolt11) is already in
-  `paymentHashes` for the pointer → skip; else add sats, record event id +
-  payment_hash. 9735 is **preferred**: if a tally with the same payment_hash was
-  already counted, the 9735 replaces it (same sats — no delta — but marks the
-  payment as recipient-attested).
-- **bitvid tally**: run the §3 verification. If it fails → ignore. If its
-  `payment_hash` is already counted (by a 9735 or an earlier tally) → skip. Else
-  add the bolt11-derived sats, record payment_hash.
+- **Both kinds** are read by `js/payments/zapReader.js`, from the zap request in
+  their `description`. The request must be kind 9734 with a good signature, its
+  id must be its own hash, and it names one `p` and at most one `e` and one `a`.
+  What was zapped and when come from the request; the event's own tags only help
+  the relay find it.
+- **The sats** come from the invoice. If the request states an amount, the two
+  must agree. With no readable invoice, the zap counts as nothing.
+- **bitvid tally**: also has to pass the §3 verification.
+- **Once each**: one request is one zap, however many events carry it (the
+  smallest invoice is kept), and one `payment_hash` is one payment, however many
+  requests name it.
 - **optimistic/ledger prune** (existing behavior, generalized): when a pointer
-  gains *any* real counted zap (9735 **or** verified tally) whose payment_hash
+  gains *any* counted zap (9735 **or** verified tally; an event that isn't
+  counted changes nothing) whose payment_hash
   matches nothing we optimistically bumped, we still clear the pointer's
   `optimisticSats` + ledger entry, because the relay is now authoritative for it.
   (Same "relay wins" rule already shipped; just triggered by tallies too.)
 
-Result: exactly-once counting per real payment, 9735-preferred, tally as the
+Result: exactly-once counting per payment, tally as the
 fallback, local ledger as the instant/offline overlay.
 
 ---
@@ -281,12 +285,12 @@ with today's on-relay zap data (real 9735 receipts) even before the tally event
 
 **Changes**
 
-1. **Zap time-series data.** Add a `buildZapSatsTimeSeries(events, { tools })`
+1. **Zap time-series data.** Add a `buildZapSatsTimeSeries(zaps, { pointer })`
    next to `buildViewCountTimeSeries`: bucket **cumulative SATS** per day from
    the union of **9735 receipts** and **verified bitvid tallies** (§3), deduping
    by **payment_hash** (reuse the store's rule so the chart and the badge agree).
    Amount per event = `getSatoshisAmountFromBolt11` (authoritative), created_at =
-   the receipt/tally timestamp. Output shape mirrors the view series:
+   the zap request's timestamp, signed by the payer. Output shape mirrors the view series:
    `{ series:[{bucketStart, sats, cumulative}], total }`.
 
 2. **Zap event source.** Add `listVideoZapEventsWithDefaultClient(pointer)` +
