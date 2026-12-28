@@ -20,6 +20,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 import { startRelay } from "../../../scripts/agent/simple-relay.mjs";
 import { finalizeEvent, getPublicKey } from "nostr-tools";
 import { WebSocket } from "ws";
+import { openPage } from "./openPage";
 import { attachCoverageAndConsoleCapture } from "./playwrightCoverageInstrumentation";
 
 // Polyfill WebSocket for node environment
@@ -191,6 +192,8 @@ type BitvidFixtures = {
 // ------------------------------------------------------------------
 
 export const test = base.extend<BitvidFixtures>({
+  page: async ({ context }, use) => use(await openPage(context)),
+
   _coverageAndConsoleCapture: [
     async ({ page, browserName }, use, testInfo) => {
       const stopCapture = await attachCoverageAndConsoleCapture(page, testInfo, browserName);
