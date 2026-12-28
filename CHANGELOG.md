@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- An account that isn't approved yet reads "BitVid is invite-only for now. Ask for an invite below." when it tries to sign in. The form stands below, also while a new key is made. It says that everything written in it is public.
 - The lines about where a video was filmed say what each press does, and the question says that nothing is uploaded yet. "Title" has a red frame only after "Publish" was pressed without one.
 - Badges and small marks can be read in the light and the dark look.
 - Before something of yours is saved, bitvid asks your relays eight at a time, and each one has its own time to answer. Profiles are checked like lists.

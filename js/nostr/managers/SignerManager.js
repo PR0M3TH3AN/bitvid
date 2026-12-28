@@ -73,6 +73,7 @@ import { queueSignEvent } from "../signRequestQueue.js";
 import { signEventWithPrivateKey } from "../publishHelpers.js";
 import { ensureNostrTools, getCachedNostrTools } from "../toolkit.js";
 import { accessControl } from "../../accessControl.js";
+import { describeRefusal } from "../../accessWords.js";
 import { waitForRemoteSignerHandshake } from "../signerRemoteHandshake.js";
 
 export class SignerManager {
@@ -917,10 +918,7 @@ export class SignerManager {
         // If readiness can't be confirmed, fall through to the live check.
       }
       if (!accessControl.canAccess(pubkey)) {
-        if (accessControl.isBlacklisted(pubkey)) {
-          throw new Error("Your account has been blocked on this platform.");
-        }
-        throw new Error("Access restricted to admins and moderators only.");
+        throw new Error(describeRefusal(accessControl, pubkey));
       }
       return true;
     };
