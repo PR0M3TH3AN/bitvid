@@ -26,7 +26,7 @@ const script = await readFile(new URL("../vendor/nostr-tools.bundle.min.js", imp
 const library = new Function(`${script}\nreturn NostrTools;`)();
 globalThis.NostrTools = window.NostrTools = library;
 const { nostrClient } = await import("../js/nostrClientFacade.js");
-(await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
+(await import("./test-helpers/one-library.mjs")).useOnly(library);
 
 const RELAY = "wss://relay-one.example";
 const KEY = library.generateSecretKey();

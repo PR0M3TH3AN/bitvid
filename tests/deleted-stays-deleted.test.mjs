@@ -20,7 +20,7 @@ const library = new Function(`${script}\nreturn NostrTools;`)();
 globalThis.NostrTools = window.NostrTools = library;
 const { NostrClient } = await import("../js/nostr/client.js");
 const { convertEventToVideo } = await import("../js/nostr/index.js");
-(await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
+(await import("./test-helpers/one-library.mjs")).useOnly(library);
 const { registerNostrClient } = await import("../js/nostrClientRegistry.js");
 const { nostrClient: usual } = await import("../js/nostrClientFacade.js");
 const { NostrService } = await import("../js/services/nostrService.js");
