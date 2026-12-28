@@ -189,6 +189,7 @@ test("S3UploadService", async (t) => {
 
     await t.test("uploads thumbnail if provided", async () => {
       const deps = createMockDeps();
+      deps.preparePicture = async (picture) => picture;
       const service = new S3UploadService(deps);
       const thumbnailFile = new File(["img"], "thumb.jpg", {
         type: "image/jpeg",

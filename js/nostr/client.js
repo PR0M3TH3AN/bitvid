@@ -11,7 +11,7 @@
  * - Event Publishing: Handles signing and broadcasting events (Kind 0, 1, 30078, etc.).
  * - State Management:
  *   - `allEvents`: A raw map of all fetched video events.
- *   - `activeMap`: A derived map containing only the *latest* version of each video (deduplicated by `videoRootId`).
+ *   - `activeMap`: A derived map containing only the *latest* version of each video (deduplicated by author and `videoRootId`).
  *   - `rawEvents`: A cache of the exact raw JSON events from relays (for signature verification).
  * - Caching: Implements a dual-layer cache (IndexedDB + localStorage) to restore app state instantly on load.
  * - Signer Management: Orchestrates NIP-07 (Extension), NIP-46 (Remote/Bunker), and NIP-01 (Local nsec) signers.
@@ -48,6 +48,10 @@ import { RelayBatchFetcher } from "./relayBatchFetcher.js";
 // logic below relies on it, and a stale local copy (missing the LEGACY: guard)
 // caused deleted legacy videos to resurrect — keep this imported, not duplicated.
 import { getActiveKey } from "./utils.js";
+import { videoKey } from "../utils/videoKey.js";
+import { isOlderThanTombstone, recordTombstones } from "./tombstones.js";
+import { askAboutDeletions, noteDeletion, settleDeletion } from "./deletions.js";
+import { sendDeletion } from "./sendDeletion.js";
 import { createPersistedPlaintextCache } from "./persistedPlaintextCache.js";
 import {
   createWatchHistoryManager,
@@ -109,10 +113,11 @@ import {
   logRelayCountFailure,
 } from "./countDiagnostics.js";
 import "./maxListenerDiagnostics.js";
+import { markVersionsDeleted } from "./markVersionsDeleted.js";
 import {
   publishEventToRelay,
   publishEventToRelays,
-  assertAnyRelayAcceptedOrUnconfirmed,
+  anyRelayAcceptedInSummaries,
   attachRelayPublishSummary,
 } from "../nostrPublish.js";
 import {
@@ -227,6 +232,7 @@ import { createNip07Adapter } from "./adapters/nip07Adapter.js";
 import { createNsecAdapter } from "./adapters/nsecAdapter.js";
 import { createNip46Adapter } from "./adapters/nip46Adapter.js";
 import { queueSignEvent } from "./signRequestQueue.js";
+import { videoFromEvent } from "./videoFromEvent.js";
 import { EventsMap } from "./eventsMap.js";
 import { PersistenceManager } from "./managers/PersistenceManager.js";
 import { ConnectionManager } from "./managers/ConnectionManager.js";
@@ -315,12 +321,9 @@ import {
 } from "./relayConstants.js";
 import { STANDARD_TIMEOUT_MS } from "../constants.js";
 
-const EVENTS_CACHE_STORAGE_KEY = "bitvid:eventsCache:v1";
 // We use the policy TTL, but currently the storage backend is hardcoded to IDB (with localStorage fallback).
 // Future refactors should make EventsCacheStore dynamic based on CACHE_POLICIES[NOTE_TYPES.VIDEO_POST].storage.
 const EVENTS_CACHE_TTL_MS = CACHE_POLICIES[NOTE_TYPES.VIDEO_POST]?.ttl ?? (10 * 60 * 1000);
-const EVENTS_CACHE_DB_NAME = "bitvid-events-cache";
-const EVENTS_CACHE_DB_VERSION = 1;
 const DEFAULT_VIDEO_REQUEST_LIMIT = 150;
 const MAX_VIDEO_REQUEST_LIMIT = 500;
 
@@ -439,7 +442,9 @@ export class NostrClient {
    * For a detailed architectural overview, see `docs/nostr-client-overview.md`.
    */
   constructor() {
-    this.connectionManager = new ConnectionManager(this);
+    this.connectionManager = new ConnectionManager();
+    this.connectionManager.onDeletion = (event) => noteDeletion(this, event);
+    this.connectionManager.onReconnected = () => this.getSubscriptionManager().handleReconnect();
     this.signerManager = new SignerManager(this);
     this.relayBatchFetcher = new RelayBatchFetcher(this);
 
@@ -461,7 +466,7 @@ export class NostrClient {
 
     /**
      * @type {Map<string, object>}
-     * Maps `videoRootId` (or `pubkey:dTag`) to the latest valid Video object.
+     * Maps the author and `videoRootId` (or `pubkey:dTag`) to the latest valid Video object.
      * This is the "materialized view" used by the UI.
      * It automatically deduplicates versions, keeping only the most recent one.
      * @public
@@ -595,6 +600,7 @@ export class NostrClient {
     this.dmDecryptor = null;
     this.dmDecryptorPromise = null;
     this.isInitialized = false;
+    this.poolReady = new Promise((resolve) => (this.markPoolReady = resolve)); // Kept videos are read, relays can be asked.
     this.initPromise = null;
   }
 
@@ -646,79 +652,11 @@ export class NostrClient {
    * @param {number} createdAt - The timestamp of the deletion event.
    */
   recordTombstone(activeKey, createdAt) {
-    const key = typeof activeKey === "string" ? activeKey.trim() : "";
-    if (!key) {
-      return;
-    }
-
-    let timestamp = Number(createdAt);
-    if (!Number.isFinite(timestamp)) {
-      return;
-    }
-    timestamp = Math.max(0, Math.floor(timestamp));
-    if (timestamp <= 0) {
-      return;
-    }
-
-    const previous = this.tombstones.get(key);
-    const previousTimestamp = Number.isFinite(previous)
-      ? Math.max(0, Math.floor(previous))
-      : 0;
-    if (previousTimestamp >= timestamp) {
-      return;
-    }
-
-    this.tombstones.set(key, timestamp);
-    this.dirtyTombstones.add(key);
-
-    const activeVideo = this.activeMap.get(key);
-    if (activeVideo) {
-      const activeCreated = Number.isFinite(activeVideo?.created_at)
-        ? Math.floor(activeVideo.created_at)
-        : 0;
-      if (activeCreated && activeCreated <= timestamp) {
-        activeVideo.deleted = true;
-        this.activeMap.delete(key);
-      }
-    }
-
-    for (const video of this.allEvents.values()) {
-      if (!video || typeof video !== "object") {
-        continue;
-      }
-      if (getActiveKey(video) !== key) {
-        continue;
-      }
-      const createdAtValue = Number.isFinite(video?.created_at)
-        ? Math.floor(video.created_at)
-        : 0;
-      if (createdAtValue && createdAtValue <= timestamp) {
-        video.deleted = true;
-      }
-    }
+    recordTombstones(this, [activeKey], createdAt);
   }
 
   isOlderThanTombstone(video) {
-    if (!video || typeof video !== "object") {
-      return false;
-    }
-
-    const activeKey = getActiveKey(video);
-    if (!activeKey) {
-      return false;
-    }
-
-    const tombstone = this.tombstones.get(activeKey);
-    if (!Number.isFinite(tombstone)) {
-      return false;
-    }
-
-    const normalizedTombstone = Math.max(0, Math.floor(tombstone));
-    const createdAtValue = Number.isFinite(video?.created_at)
-      ? Math.floor(video.created_at)
-      : 0;
-
-    return createdAtValue > 0 && createdAtValue <= normalizedTombstone;
+    return isOlderThanTombstone(this, video);
   }
 
   /**
@@ -758,9 +696,8 @@ export class NostrClient {
   }
 
   applyRootCreatedAt(video) {
-    if (!video || typeof video !== "object") return;
-    const rootId = video.videoRootId;
-    if (!rootId) return;
+    if (!video?.videoRootId) return;
+    const rootId = videoKey(video);
 
     let currentMin = this.rootCreatedAtByRoot.get(rootId);
     if (currentMin === undefined) {
@@ -1008,7 +945,15 @@ export class NostrClient {
     });
   }
 
+  /** After a reload there may be no signer yet when somebody presses. */
+  async findOwnSigner() {
+    if (this.pubkey && !this.signerManager.resolveActiveSigner(this.pubkey)?.signEvent) {
+      await this.ensureActiveSignerForPubkey(this.pubkey, { toSign: true });
+    }
+  }
+
   async publishVideoReaction(pointer, options = {}) {
+    await this.findOwnSigner();
     return publishVideoReactionForClient(this, pointer, options, {
       resolveActiveSigner: (p) => this.signerManager.resolveActiveSigner(p),
       shouldRequestExtensionPermissions,
@@ -1018,6 +963,7 @@ export class NostrClient {
   }
 
   async publishVideoComment(target, options = {}) {
+    await this.findOwnSigner();
     return publishCommentForClient(this, target, options, {
       resolveActiveSigner: (p) => this.signerManager.resolveActiveSigner(p),
       shouldRequestExtensionPermissions,
@@ -1088,7 +1034,7 @@ export class NostrClient {
       }
 
       try {
-        await this.ensurePool();
+        this.markPoolReady(await this.ensurePool());
         const results = await this.connectToRelays();
         const successfulRelays = results
           .filter((r) => r.success)
@@ -2058,6 +2004,8 @@ export class NostrClient {
         ok: false,
         error: failures[0]?.error || "publish-failed",
         details: failures,
+        // Why, when nothing of it was sent.
+        reason: failures.length === rumorEvents.length ? failures[0]?.details : null,
       };
     }
 
@@ -2146,7 +2094,7 @@ export class NostrClient {
     try {
       signedEvent = await signingAdapter.signEvent(event);
     } catch (error) {
-      return { ok: false, error: "signature-failed", details: error };
+      return { ok: false, error: "signature-failed", details: error, reason: error };
     }
 
     if (!signedEvent || typeof signedEvent.id !== "string") {
@@ -2341,12 +2289,16 @@ export class NostrClient {
         ? this.signerManager.resolveActiveSigner(resolvedActorOverride)
         : this.signerManager.resolveActiveSigner(this.pubkey);
     const baseActiveSigner = activeSignerCandidate || this.signerManager.getActiveSigner();
-    const signer =
+    let signer =
       typeof resolvedActorOverride === "string" && resolvedActorOverride.trim()
         ? activeSignerCandidate
         : baseActiveSigner
         ? this.signerManager.resolveActiveSigner(baseActiveSigner.pubkey || this.pubkey)
         : null;
+    signer ||= await this.ensureActiveSignerForPubkey(
+      resolvedActorOverride || this.pubkey,
+      { toSign: true },
+    );
 
     if (!signer || typeof signer.signEvent !== "function") {
       return { ok: false, error: "sign-event-unavailable" };
@@ -2394,7 +2346,7 @@ export class NostrClient {
         ? resolvedOptions.signingAdapter
         : signer && typeof signer.signEvent === "function"
         ? {
-            signEvent: (event) => signer.signEvent(event),
+            signEvent: (event) => queueSignEvent(signer, event),
             getPubkey: async () => actorHex || signer.pubkey || "",
             getDisplayName: async () => "",
           }
@@ -2850,6 +2802,7 @@ export class NostrClient {
    */
   async publishVideo(videoPayload, pubkey) {
     const context = await prepareVideoPublishPayload(videoPayload, pubkey);
+    await this.ensureActiveSignerForPubkey(pubkey, { toSign: true });
 
     devLogger.log("Publish event with series identifier:", context.videoRootId);
     devLogger.log("Event content:", context.event.content);
@@ -2862,6 +2815,7 @@ export class NostrClient {
           context: "video note",
           logName: "Video note",
           devLogLabel: "video note",
+          silenceIsFine: true,
           resolveActiveSigner: (p) => this.signerManager.resolveActiveSigner(p),
         },
       );
@@ -2958,13 +2912,14 @@ export class NostrClient {
   }
 
   async _signAndPublishEdit(context, userPubkeyLower) {
-    await this.ensureActiveSignerForPubkey(userPubkeyLower);
+    await this.ensureActiveSignerForPubkey(userPubkeyLower, { toSign: true });
 
     try {
       const { signedEvent, summary } = await this.signAndPublishEvent(context.event, {
         context: "edited video note",
         logName: "Edited video note",
         devLogLabel: "edited video note",
+        silenceIsFine: true,
         resolveActiveSigner: (p) => this.signerManager.resolveActiveSigner(p),
       });
 
@@ -2982,7 +2937,7 @@ export class NostrClient {
     }
   }
 
-  async ensureActiveSignerForPubkey(pubkey) {
+  async ensureActiveSignerForPubkey(pubkey, options = {}) {
     // If the registry has no sign-capable signer (e.g. a reload restored the
     // pubkey/UI but not the in-memory signer) and a "keep unlocked" nsec key is
     // cached, restore it before falling back to the extension path — so a reload
@@ -3004,7 +2959,7 @@ export class NostrClient {
         }
       }
     }
-    return this.signerManager.ensureActiveSignerForPubkey(pubkey);
+    return this.signerManager.ensureActiveSignerForPubkey(pubkey, options);
   }
 
   async derivePrivateKeyFromSecret(secret) {
@@ -3183,7 +3138,7 @@ export class NostrClient {
       stableDTag,
     });
 
-    await this.ensureActiveSignerForPubkey(pubkey);
+    await this.ensureActiveSignerForPubkey(pubkey, { toSign: true });
 
     const signer = this.signerManager.resolveActiveSigner(pubkey);
     if (!signer || typeof signer.signEvent !== "function") {
@@ -3219,37 +3174,13 @@ export class NostrClient {
       signedEvent
     );
 
-    let publishSummary;
-    try {
-      // #49: an all-timeout tombstone publish is an unconfirmed soft success
-      // (summary.unconfirmed=true) so a slow-ack revert/delete doesn't abort
-      // midway; explicit relay rejections still throw below.
-      publishSummary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, {
-        context: "video revert",
-      });
-    } catch (publishError) {
-      if (publishError?.relayFailures?.length) {
-        publishError.relayFailures.forEach(
-          ({ url, error: relayError, reason }) => {
-            userLogger.error(
-              `[nostr] Video revert rejected by ${url}: ${reason}`,
-              relayError || reason
-            );
-          }
-        );
-      }
-      throw publishError;
-    }
+    // A refusal doesn't end it, also when nobody else has answered yet:
+    // deleteAllVersions asks each relay for its own answer.
+    const publishSummary = summarizePublishResults(publishResults);
 
     publishSummary.accepted.forEach(({ url }) =>
       devLogger.log(`Revert event published to ${url}`)
     );
-
-    if (publishSummary.unconfirmed) {
-      userLogger.warn(
-        "[nostr] Video revert was sent but no relay confirmed it within the timeout — proceeding as unconfirmed.",
-      );
-    }
 
     if (publishSummary.failed.length) {
       publishSummary.failed.forEach(({ url, error: relayError }) => {
@@ -3356,6 +3287,8 @@ export class NostrClient {
   async _softDeleteVersions(matchingEvents, inferredRoot, targetVideo, pubkey) {
     const revertSummaries = [];
     const revertEvents = [];
+    // Each entry is newer than every version, see _hardDeleteVersions.
+    const newest = Math.max(0, ...Array.from(matchingEvents.values(), (vid) => vid.created_at || 0));
 
     await Promise.all(
       Array.from(matchingEvents.values()).map(async (vid) => {
@@ -3387,9 +3320,9 @@ export class NostrClient {
           {
             id: vid.id,
             pubkey: vid.pubkey,
-            // Preserve the original timestamp so the tombstone is published with
-            // a strictly-newer created_at and actually replaces the live version.
-            created_at: vid.created_at,
+            // The tombstone is published with a strictly-newer created_at and
+            // actually replaces the live version.
+            created_at: newest,
             content: JSON.stringify(contentPayload),
             tags: Array.isArray(vid.tags) ? vid.tags : [],
           },
@@ -3415,25 +3348,6 @@ export class NostrClient {
           revertEvents.push(revertEvent);
           this.rawEvents.set(revertEvent.id, revertEvent);
         }
-
-        const cached = this.allEvents.get(vid.id) || vid;
-        cached.deleted = true;
-        cached.url = "";
-        cached.magnet = "";
-        cached.thumbnail = "";
-        cached.description = "This version was deleted by the creator.";
-        cached.videoRootId = baseRoot;
-        this.allEvents.set(vid.id, cached);
-        this.dirtyEventIds.add(vid.id);
-
-        const activeKey = getActiveKey(cached);
-        if (activeKey) {
-          this.activeMap.delete(activeKey);
-          const revertCreatedAt = Number.isFinite(revertEvent?.created_at)
-            ? Math.floor(revertEvent.created_at)
-            : Math.floor(Date.now() / 1000);
-          this.recordTombstone(activeKey, revertCreatedAt);
-        }
       })
     );
 
@@ -3445,7 +3359,7 @@ export class NostrClient {
    * Collects all event IDs (`e` tags) and addresses (`a` tags) and publishes a deletion request.
    *
    * @param {Map} matchingEvents - The original events to delete.
-   * @param {object[]} revertEvents - The soft-delete events created in the previous step (also deleted).
+   * @param {object[]} revertEvents - The soft-delete events created in the previous step (these stay).
    * @param {object} targetVideo - The main video object.
    * @param {string} inferredRoot - The root ID.
    * @param {string} pubkey - The active user's pubkey.
@@ -3484,8 +3398,11 @@ export class NostrClient {
       }
     };
 
+    // Not the "deleted" entries themselves: they stay, so that they beat an old
+    // copy from a relay that has missed this. A request covers an address up to
+    // its own time, so its time is just before theirs.
     matchingEvents.forEach((event) => collectIdentifiersFromEvent(event));
-    revertEvents.forEach((event) => collectIdentifiersFromEvent(event));
+    const createdAt = Math.min(Math.floor(Date.now() / 1000), ...revertEvents.map((event) => event.created_at - 1));
     if (targetVideo) {
       collectIdentifiersFromEvent(targetVideo);
     }
@@ -3500,7 +3417,7 @@ export class NostrClient {
 
     const deleteSummaries = [];
     if (identifierRecords.length) {
-      await this.ensureActiveSignerForPubkey(pubkey);
+      await this.ensureActiveSignerForPubkey(pubkey, { toSign: true });
 
       const signer = this.signerManager.resolveActiveSigner(pubkey);
       if (!signer || typeof signer.signEvent !== "function") {
@@ -3541,7 +3458,7 @@ export class NostrClient {
 
         const deleteEvent = buildDeletionEvent({
           pubkey,
-          created_at: Math.floor(Date.now() / 1000),
+          created_at: createdAt,
           eventIds,
           addresses,
           reason: inferredRoot
@@ -3553,8 +3470,7 @@ export class NostrClient {
         const publishResults = await publishEventToRelays(
           this.pool,
           this.getDeletePublishRelays(),
-          signedDelete,
-          { waitForAll: true }
+          signedDelete
         );
         const publishSummary = summarizePublishResults(publishResults);
 
@@ -3614,12 +3530,12 @@ export class NostrClient {
    *    with `content: { deleted: true }`. This ensures that even if NIP-09 fails, clients resolving "latest"
    *    will see a tombstone.
    * 3. **Hard Delete (NIP-09)**: We construct a Kind 5 event referencing:
-   *    - Every single Event ID (`e` tag) in the history.
+   *    - Every single Event ID (`e` tag) in the history, but not the "deleted" entries from step 2.
    *    - Every NIP-33 address (`a` tag) found.
    *    - The video root ID.
    *    Relays that respect Kind 5 will physically delete these rows.
-   * 4. **Local Tombstone**: We update `this.tombstones` and `this.activeMap` immediately to hide the video
-   *    from the UI without waiting for relay confirmation.
+   * 4. **Local Tombstone**: Once one relay has taken a marker or the Kind 5 event, we update
+   *    `this.tombstones` and `this.activeMap` so the video leaves the page. When none has, it stays.
    *
    * @param {string} videoRootId - The unique root identifier of the video series.
    * @param {string} pubkey - The owner's public key (must match event author).
@@ -3665,6 +3581,19 @@ export class NostrClient {
       pubkey
     );
 
+    // Gone here only once a relay has taken it. Until then everybody sees it.
+    const markIfTaken = (isTaken) => {
+      if (isTaken) {
+        markVersionsDeleted(this, matchingEvents.values(), {
+          reverts: revertSummaries,
+          root: inferredRoot || targetVideo?.videoRootId || targetVideo?.id,
+        });
+      }
+      return isTaken;
+    };
+    const hasAny = (sent) => anyRelayAcceptedInSummaries(sent.map(({ summary }) => summary));
+    const markersTaken = markIfTaken(hasAny(revertSummaries));
+
     const deleteSummaries = await this._hardDeleteVersions(
       matchingEvents,
       revertEvents,
@@ -3673,12 +3602,19 @@ export class NostrClient {
       pubkey
     );
 
+    // Until here one relay was enough. Now each one is asked for its own answer.
+    const places = await sendDeletion({
+      pool: this.pool,
+      relays: this.getDeletePublishRelays(),
+      events: [...revertEvents, ...deleteSummaries.map(({ event }) => event)],
+      ids: Array.from(matchingEvents.keys()),
+    });
+    // Taken by a relay, or no relay has it any more.
+    const isTaken = markersTaken || hasAny(deleteSummaries) || places.some((place) => place.isTaken);
+    markIfTaken(!markersTaken && (isTaken || places.every(({ state }) => state === "gone")));
     this.saveLocalData("delete-events", { immediate: true });
 
-    return {
-      reverts: revertSummaries,
-      deletes: deleteSummaries,
-    };
+    return { reverts: revertSummaries, deletes: deleteSummaries, places, confirmed: isTaken };
   }
 
   /**
@@ -3833,7 +3769,11 @@ export class NostrClient {
       label: "subscribeVideos",
       filters: [filter],
       onEvent: (event) => buffer.push(event),
-      onEose: () => buffer.handleEose(),
+      onEose: async () => {
+        await buffer.handleEose();
+        options.onEose?.();
+        askAboutDeletions(this, this.getActiveVideos());
+      },
     });
 
     // Preserve the legacy subscription contract: callers hold the return value
@@ -4098,7 +4038,9 @@ export class NostrClient {
   async getEventById(eventId, options = {}) {
     const includeRaw = options?.includeRaw === true;
 
-    const local = this.allEvents.get(eventId) || null;
+    // An entry that couldn't be read on an earlier visit is read anew.
+    const held = this.allEvents.get(eventId);
+    const local = held && !held.invalid ? held : null;
     const localRaw = this.rawEvents.get(eventId) || null;
 
     if (local) {
@@ -4127,7 +4069,10 @@ export class NostrClient {
       return { video: local || null, rawEvent: null };
     }
 
-    const video = convertEventToVideo(rawEvent);
+    const video = videoFromEvent(rawEvent);
+    if (video.invalid) {
+      return includeRaw ? { video, rawEvent } : video;
+    }
     this.applyRootCreatedAt(video);
     const activeKey = getActiveKey(video);
     if (video.deleted) {
@@ -4137,6 +4082,7 @@ export class NostrClient {
     }
     this.allEvents.set(eventId, video);
     this.dirtyEventIds.add(eventId);
+    await settleDeletion(this, video);
 
     if (includeRaw) {
       return { video, rawEvent };
@@ -4220,7 +4166,7 @@ export class NostrClient {
     const seen = new Set();
 
     for (const candidate of this.allEvents.values()) {
-      if (!candidate || typeof candidate !== "object") continue;
+      if (!candidate || typeof candidate !== "object" || candidate.isDeletionEntry) continue;
 
       if (targetPubkey) {
         const candidatePubkey = typeof candidate.pubkey === "string"
@@ -4371,6 +4317,8 @@ export class NostrClient {
 
     let localMatches = this.getLocalVideoHistory(video);
 
+    const isOwn = ({ pubkey }) => !targetPubkey || String(pubkey).toLowerCase() === targetPubkey;
+
     // Ensure we have the "Root" event (genesis block) even if we didn't start with it.
     const ensureRootPresence = async () => {
       const normalizedRoot = targetRoot && typeof targetRoot === "string"
@@ -4387,6 +4335,7 @@ export class NostrClient {
 
       const cachedRoot = this.allEvents.get(normalizedRoot);
       if (cachedRoot) {
+        if (!isOwn(cachedRoot)) return;
         this.applyRootCreatedAt(cachedRoot);
         localMatches.push(cachedRoot);
         return;
@@ -4405,7 +4354,7 @@ export class NostrClient {
         const rootEvent = await this.pool.get(this.getHealthyRelays(this.relays), { ids: [normalizedRoot] });
         if (rootEvent && rootEvent.id === normalizedRoot) {
           const processed = this._processAndCacheEvent(rootEvent);
-          if (processed) localMatches.push(processed);
+          if (processed && isOwn(processed)) localMatches.push(processed);
         }
       } catch (error) {
         devLogger.warn(

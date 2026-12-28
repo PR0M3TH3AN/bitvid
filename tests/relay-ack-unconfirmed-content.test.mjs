@@ -79,7 +79,7 @@ function publishWith(pool) {
     event: { kind: 30078, pubkey: PUB, created_at: 100, tags: [], content: "{}" },
     resolveActiveSigner: () => signer,
     shouldRequestExtensionPermissions: () => false,
-    options: { context: "video note", logName: "Video note" },
+    options: { context: "video note", logName: "Video note", silenceIsFine: true },
   });
 }
 

@@ -202,11 +202,11 @@ function sanitizeAdminState(state = {}) {
   const sanitizedEditors = sanitizeNpubList(state.editors || []);
   const sanitizedWhitelist = sanitizeNpubList(state.whitelist || []);
 
+  // Whoever is approved can be blocked all the same; only the admins can't.
   const adminGuardSet = new Set([
     normalizeNpub(ADMIN_SUPER_NPUB),
     ...ADMIN_EDITORS_NPUBS.map(normalizeNpub),
     ...sanitizedEditors.map(normalizeNpub),
-    ...sanitizedWhitelist.map(normalizeNpub),
   ]);
 
   const sanitizedBlacklist = sanitizeNpubList(state.blacklist || []).filter(
@@ -266,7 +266,12 @@ export const readCachedAdminState = () => {
 
   try {
     const parsed = JSON.parse(raw);
-    return sanitizeAdminState(parsed || {});
+    const state = sanitizeAdminState(parsed || {});
+    // Copies from older versions still hide what they name, but don't count as read.
+    state.checked = parsed?.checked === true;
+    state.read = state.checked && parsed.read === true;
+    state.dates = (state.checked && parsed.dates) || {};
+    return state.read || hasAnyEntries(state) ? state : null;
   } catch (error) {
     devLogger.warn(
       "[adminListStore] Failed to parse admin state cache:",
@@ -288,7 +293,8 @@ export const writeCachedAdminState = (state) => {
 
   try {
     const sanitized = sanitizeAdminState(state || {});
-    localStorage.setItem(ADMIN_STATE_CACHE_KEY, JSON.stringify(sanitized));
+    const { read = false, checked = false, dates = {} } = state || {};
+    localStorage.setItem(ADMIN_STATE_CACHE_KEY, JSON.stringify({ ...sanitized, read, checked, dates }));
   } catch (error) {
     devLogger.warn(
       "[adminListStore] Failed to write admin state cache:",
@@ -612,37 +618,57 @@ async function fetchLatestListEvent(filter, contextLabel = "admin-list") {
   }, null);
 }
 
-async function loadNostrList(identifier) {
-  const dTagValue = `${ADMIN_LIST_NAMESPACE}:${identifier}`;
-  let superAdminHex = "";
+async function loadListEvent(identifier) {
+  const filter = { "#d": [`${ADMIN_LIST_NAMESPACE}:${identifier}`] };
   try {
-    superAdminHex = decodeNpubToHex(ADMIN_SUPER_NPUB);
+    filter.authors = [decodeNpubToHex(ADMIN_SUPER_NPUB)];
   } catch (error) {
     devLogger.warn(
       `[adminListStore] Failed to decode super admin npub for ${identifier} lookup:`,
       error,
     );
   }
+  return [identifier, await fetchLatestListEvent(filter, identifier)];
+}
 
-  const filter = { "#d": [dTagValue] };
-  if (superAdminHex) {
-    filter.authors = [superAdminHex];
-  }
-
-  const event = await fetchLatestListEvent(filter, identifier);
-  const extractor = identifier === ADMIN_LIST_IDENTIFIERS.eventBlacklist ? extractEventIdsFromEvent : extractNpubsFromEvent;
-  return event ? extractor(event) : [];
+/**
+ * The lists out of their events. Each counts by itself: one that no relay had
+ * this time, or only an older copy of, stays as this browser kept it. `read`
+ * says that a relay had the block list itself, now or earlier: an empty list was
+ * read, a missing one wasn't.
+ * What an older version kept without checking goes once the block list is read.
+ */
+function stateFromEvents(events) {
+  const isHeld = Boolean(events.get(ADMIN_LIST_IDENTIFIERS.blacklist));
+  const copy = readCachedAdminState();
+  const kept = copy?.checked || !isHeld ? copy : null;
+  const dates = { ...kept?.dates };
+  const list = (name, key, extract) => {
+    const event = events.get(name);
+    if (!event || event.created_at < dates[key]) {
+      return kept?.[key] || [];
+    }
+    dates[key] = event.created_at;
+    return extract(event);
+  };
+  const names = ADMIN_LIST_IDENTIFIERS;
+  return {
+    ...sanitizeAdminState({
+      editors: list(names.editors, "editors", extractNpubsFromEvent),
+      whitelist: list(names.whitelist, "whitelist", extractNpubsFromEvent),
+      blacklist: list(names.blacklist, "blacklist", extractNpubsFromEvent),
+      eventBlacklist: list(names.eventBlacklist, "eventBlacklist", extractEventIdsFromEvent),
+    }),
+    read: isHeld || kept?.read === true,
+    checked: kept?.checked ?? true,
+    dates,
+  };
 }
 
 async function loadNostrState() {
-  const [editors, whitelist, blacklist, eventBlacklist] = await Promise.all([
-    loadNostrList(ADMIN_LIST_IDENTIFIERS.editors),
-    loadNostrList(ADMIN_LIST_IDENTIFIERS.whitelist),
-    loadNostrList(ADMIN_LIST_IDENTIFIERS.blacklist),
-    loadNostrList(ADMIN_LIST_IDENTIFIERS.eventBlacklist),
-  ]);
-
-  return sanitizeAdminState({ editors, whitelist, blacklist, eventBlacklist });
+  const { editors, whitelist, blacklist, eventBlacklist } = ADMIN_LIST_IDENTIFIERS;
+  const names = [editors, whitelist, blacklist, eventBlacklist];
+  return stateFromEvents(new Map(await Promise.all(names.map(loadListEvent))));
 }
 
 async function loadCommunityBlacklistEntries() {
@@ -730,9 +756,11 @@ function buildListEvent(listKey, entries, actorHex) {
     }
   }
 
+  // Always newer than the copy it replaces, also when two changes share a second.
+  const lastDate = readCachedAdminState()?.dates?.[listKey] || 0;
   return buildAdminListEvent(listKey, {
     pubkey: actorHex,
-    created_at: Math.floor(Date.now() / 1000),
+    created_at: Math.max(Math.floor(Date.now() / 1000), lastDate + 1),
     hexPubkeys,
   });
 }
@@ -858,6 +886,15 @@ function publishListWithFirstAcceptance(pool, relays, event, options = {}) {
   return { firstAcceptance, allResults, resultsBuffer };
 }
 
+// What a relay took counts here at once, also when the next relay asked still has
+// the older copy. Only the owner's lists are the site's.
+function keepAccepted(accepted, actorHex) {
+  if (accepted.length && actorHex === decodeNpubToHex(ADMIN_SUPER_NPUB)) {
+    const events = accepted.map(([listKey, event]) => [ADMIN_LIST_IDENTIFIERS[listKey], event]);
+    writeCachedAdminState(stateFromEvents(new Map(events)));
+  }
+}
+
 async function persistNostrState(actorNpub, updates = {}) {
   const nostrClient = requireNostrClient();
 
@@ -874,7 +911,8 @@ async function persistNostrState(actorNpub, updates = {}) {
 
   ensureNostrReady();
   // Sign with the ACTIVE signer (extension / nsec / NIP-46), not window.nostr.
-  const signer = getActiveSigner();
+  const signer = getActiveSigner() ||
+    (await nostrClient.ensureActiveSignerForPubkey?.(nostrClient.pubkey, { toSign: true }));
   if (!signer || typeof signer.signEvent !== "function") {
     throw createError("nostr-signer-missing", "No active signer to update admin lists. Please log in.");
   }
@@ -937,24 +975,21 @@ async function persistNostrState(actorNpub, updates = {}) {
   if (Array.isArray(updates.eventBlacklist)) {
     sanitizedUpdates.eventBlacklist = sanitizeEventIdList(updates.eventBlacklist);
   }
-  const entries = Object.entries(sanitizedUpdates).filter(([, value]) =>
-    Array.isArray(value)
-  );
-
-  if (!entries.length) {
-    return;
-  }
-
-  for (const [listKey, npubs] of entries) {
-    const event = buildListEvent(listKey, npubs, actorHex);
-
-    let signedEvent;
+  // In the order given, and all signed before the first is sent: a "no" from the
+  // signer changes nothing.
+  const listKeys = Object.keys(updates).filter((key) => Array.isArray(sanitizedUpdates[key]));
+  const signed = [];
+  for (const listKey of listKeys) {
+    const event = buildListEvent(listKey, sanitizedUpdates[listKey], actorHex);
     try {
-      signedEvent = await signer.signEvent(event);
+      signed.push([listKey, await signer.signEvent(event)]);
     } catch (error) {
       throw createError("signature-failed", "Failed to sign admin list event.", error);
     }
+  }
 
+  const accepted = [];
+  for (const [listKey, signedEvent] of signed) {
     const relays = ensureNostrReady();
     const { firstAcceptance, allResults } = publishListWithFirstAcceptance(
       nostrClient.pool,
@@ -982,8 +1017,11 @@ async function persistNostrState(actorNpub, updates = {}) {
       await firstAcceptance;
     } catch (error) {
       await logSettledResults.catch(() => {});
+      keepAccepted(accepted, actorHex);
+      error.accepted = accepted.map(([name]) => name);
       throw error;
     }
+    accepted.push([listKey, signedEvent]);
 
     logSettledResults.catch((loggingError) => {
       devLogger.warn(
@@ -992,6 +1030,7 @@ async function persistNostrState(actorNpub, updates = {}) {
       );
     });
   }
+  keepAccepted(accepted, actorHex);
 }
 
 export async function loadAdminState() {
@@ -1021,12 +1060,19 @@ export async function loadAdminState() {
           ? nostrState.blacklist
           : [];
 
-        mergedState = sanitizeAdminState({
-          editors: baseEditors,
-          whitelist: baseWhitelist,
-          blacklist: [...baseBlacklist, ...communityEntries],
-          eventBlacklist: nostrState?.eventBlacklist || [],
-        });
+        mergedState = {
+          ...nostrState,
+          ...sanitizeAdminState({
+            editors: baseEditors,
+            whitelist: baseWhitelist,
+            // Other people's lists hide nobody whom this site has approved.
+            blacklist: [
+              ...baseBlacklist,
+              ...communityEntries.filter((npub) => !baseWhitelist.includes(npub)),
+            ],
+            eventBlacklist: nostrState?.eventBlacklist || [],
+          }),
+        };
       }
     } catch (error) {
       devLogger.warn(
@@ -1048,21 +1094,72 @@ export async function loadAdminState() {
     throw error;
   }
 
-  if (!cachedState) {
-    cachedState = readCachedAdminState();
+  // "Nothing" isn't kept, unless a relay said so with an empty list.
+  if (mergedState.read || hasAnyEntries(mergedState)) {
+    writeCachedAdminState(mergedState);
   }
+  return mergedState;
+}
 
-  if (mergedState) {
-    if (hasAnyEntries(mergedState)) {
-      writeCachedAdminState(mergedState);
-    } else if (cachedState && hasAnyEntries(cachedState)) {
-      return cachedState;
-    } else {
-      writeCachedAdminState(mergedState);
+/**
+ * The admins' lists from a relay that holds them, without waiting for relays that
+ * are still connecting. Every relay that is connected is heard first, and the
+ * newest copy of each list counts.
+ *
+ * @returns {Promise<object|null|undefined>} Null when every relay has answered and
+ *   none holds them. Undefined when one that didn't answer may still have them.
+ */
+export async function readHeldAdminState() {
+  const client = requireNostrClient();
+  const relays = ensureNostrReady();
+  const prefix = `${ADMIN_LIST_NAMESPACE}:`;
+  const filter = {
+    kinds: [30000],
+    authors: [decodeNpubToHex(ADMIN_SUPER_NPUB)],
+    "#d": [...new Set(Object.values(ADMIN_LIST_IDENTIFIERS))].map((name) => prefix + name),
+  };
+  const newest = new Map();
+  const waitingFor = new Set(relays);
+  const isConnected = (url) => client.connectionManager.isRelayConnected(url);
+  const ask = async (url) => {
+    const events = await client
+      .getSubscriptionManager()
+      .list({ filters: [filter], relays: [url] })
+      .catch(() => []);
+    for (const event of events) {
+      const name = event?.tags?.find((tag) => tag[0] === "d")?.[1]?.slice(prefix.length);
+      const known = newest.get(name);
+      if (
+        !known ||
+        event.created_at > known.created_at ||
+        (event.created_at === known.created_at && event.id > known.id)
+      ) {
+        newest.set(name, event);
+      }
     }
-  }
+    waitingFor.delete(url);
+  };
+  const isHeld = () => newest.has(ADMIN_LIST_IDENTIFIERS.blacklist);
 
-  return mergedState || sanitizeAdminState();
+  await new Promise((resolve) => {
+    relays.forEach(async (url) => {
+      await ask(url);
+      if (!waitingFor.size || (isHeld() && ![...waitingFor].some(isConnected))) {
+        resolve();
+      }
+    });
+  });
+
+  if (!isHeld()) {
+    return relays.every(isConnected) ? null : undefined;
+  }
+  if (parseCommunityBlacklistReferences(newest.get(ADMIN_COMMUNITY_BLACKLIST_SOURCES)).length) {
+    // They point to other people's lists, which have to be read too.
+    return loadAdminState().catch(() => undefined);
+  }
+  const state = stateFromEvents(newest);
+  writeCachedAdminState(state);
+  return state;
 }
 
 export async function persistAdminState(actorNpub, updates) {

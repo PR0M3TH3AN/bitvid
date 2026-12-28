@@ -66,6 +66,32 @@ describe("BitLogin auth provider", () => {
     assert.equal(activated, fakeSigner);
   });
 
+  it("gives a chosen account only its own signer, and keeps the other one", async () => {
+    accessControl.canAccess = () => true;
+    const activated = [];
+    const nostrClient = {
+      signerManager: { setActiveSigner: (signer) => activated.push(signer) },
+    };
+    const signer = { type: "bitlogin", pubkey: HEX_PUBKEY };
+    setPendingBitloginResult({ pubkey: HEX_PUBKEY, signer });
+
+    await assert.rejects(
+      () =>
+        bitloginProvider.login({
+          nostrClient,
+          options: { expectPubkey: "b".repeat(64) },
+        }),
+      { code: "provider-unavailable" },
+    );
+    assert.deepEqual(activated, []);
+
+    await bitloginProvider.login({
+      nostrClient,
+      options: { expectPubkey: HEX_PUBKEY },
+    });
+    assert.deepEqual(activated, [signer]);
+  });
+
   it("consumes the pending result exactly once (no replay across calls)", async () => {
     accessControl.canAccess = () => true;
     const fakeNostrClient = { signerManager: { setActiveSigner: () => {} } };

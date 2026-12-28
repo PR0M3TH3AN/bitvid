@@ -10,6 +10,7 @@ import {
   encodeLnurlBech32,
 } from "./lnurl.js";
 import { ensureWallet, sendPayment } from "./nwcClient.js";
+import { invoiceExpiry, isUnclearPayment } from "./paymentOutcome.js";
 import { getPlatformLightningAddress } from "./platformAddress.js";
 import { RELAY_URLS } from "../nostr/toolkit.js";
 import { signEventWithPrivateKey } from "../nostr/publishHelpers.js";
@@ -20,6 +21,12 @@ import {
   parsePercentValue,
   resolvePlatformFeePercent,
 } from "./platformFee.js";
+import {
+  PLATFORM_SHARE_HELD_MESSAGE,
+  PLATFORM_SHARE_WAITS_MESSAGE,
+  PLATFORM_SHARE_NOT_SENT_MESSAGE,
+  isFailedReceipt,
+} from "./zapSplitRules.js";
 import { HEX64_REGEX } from "../utils/hex.js";
 import { buildVideoAddressPointer } from "../utils/videoPointer.js";
 
@@ -510,6 +517,16 @@ async function processShare({
       `[zapSplit] Failed to send ${recipientType} zap share.`,
       error
     );
+    if (isUnclearPayment(error)) {
+      // It can be paid only once, so the same one is safe to send again.
+      error.kept = {
+        invoice: invoice.invoice,
+        amountSats,
+        zapRequest,
+        lnurl: lnurlTag,
+        expiresAt: invoiceExpiry(invoice.invoice),
+      };
+    }
     return {
       recipientType,
       address,
@@ -587,17 +604,49 @@ export async function splitAndZap(
   }
 
   if (platformShare > 0) {
-    receipts.push(
-      await processShare({
-        recipientType: "platform",
-        address: platformAddress,
-        amountSats: platformShare,
-        comment: note,
-        videoEvent,
-        wallet,
-        deps,
-      })
-    );
+    // bitvid is only paid once the creator has been. Without this a failed
+    // creator payment still sent the platform its share, so the whole of what
+    // left the tipper's wallet went to bitvid.
+    const notSent = (message) => ({
+      recipientType: "platform",
+      address: platformAddress,
+      amount: platformShare,
+      payment: null,
+      zapRequest: null,
+      status: "error",
+      error: new Error(message),
+    });
+    if (receipts.some(isFailedReceipt)) {
+      receipts.push(
+        notSent(
+          receipts.some((receipt) => isUnclearPayment(receipt.error))
+            ? PLATFORM_SHARE_WAITS_MESSAGE
+            : PLATFORM_SHARE_HELD_MESSAGE
+        )
+      );
+    } else {
+      try {
+        receipts.push(
+          await processShare({
+            recipientType: "platform",
+            address: platformAddress,
+            amountSats: platformShare,
+            comment: note,
+            videoEvent,
+            wallet,
+            deps,
+          })
+        );
+      } catch (error) {
+        // It ended before a payment to bitvid began. The creator's part is done,
+        // so only this one is left to send.
+        if (!receipts.length) {
+          throw error;
+        }
+        userLogger.warn("[zapSplit] The platform share wasn't sent.", error);
+        receipts.push(notSent(PLATFORM_SHARE_NOT_SENT_MESSAGE));
+      }
+    }
   }
 
   return {

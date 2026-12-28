@@ -5,7 +5,7 @@ Welcome to bitvid, a new kind of video platform that puts you in control. Unlike
 - **You're in Control**: Your videos stay yours. No company owns or controls your content – you share it directly with your viewers.
 - **Always Available**: Because videos are shared between viewers, popular content actually loads faster instead of slower. No more buffering during peak times!
 - **Privacy First**: No need for email or password – you log in with a secure key that only you control.
-- **Support Creators Directly**: Send tips to creators you love without a platform taking a big cut.
+- **Support Creators Directly**: Tips go straight from your wallet to the creator's. bitvid gets a share too, and you see both amounts before you send. [How tips work](#view=docs&doc=how-tips-work).
 - **Free and Open**: bitvid's code is open source, meaning anyone can check how it works or help make it better.
 
 ## How Does It Work?

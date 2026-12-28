@@ -75,3 +75,84 @@ test("setActiveEventIds uses one batched report sub, updated in place", async (t
   await service.setActiveEventIds([]);
   assert.ok(closed, "emptying the set closes the live subscription");
 });
+
+test("the list waits for the reports of connected relays only, and later ones still count", async (t) => {
+  withMockedNostrTools(t);
+  const { service } = createModerationServiceHarness(t);
+  const OPEN = "wss://open.example";
+  const SHUT = "wss://shut.example";
+  const answer = new Map();
+  const asked = [];
+  const manager = {
+    getRelays: () => [OPEN, SHUT],
+    subscribe: () => ({ update() {}, close() {} }),
+    list({ filters, relays }) {
+      asked.push([relays, filters]);
+      return new Promise((resolve) => answer.set(relays[0], resolve));
+    },
+  };
+  service.nostrClient = {
+    getSubscriptionManager: () => manager,
+    connectionManager: { isRelayConnected: (url) => url === OPEN },
+  };
+  const ingested = [];
+  service.ingestReportEvent = (event) => ingested.push(event.id);
+
+  let done = false;
+  const ready = service.setActiveEventIds([A, B]).then(() => (done = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(asked, [[[OPEN], f(A, B)], [[SHUT], f(A, B)]], "each relay is asked once, for all ids");
+  assert.equal(done, false, "a connected relay is waited for");
+
+  answer.get(OPEN)([{ id: "from-open" }]);
+  await ready;
+  assert.deepEqual(ingested, ["from-open"]);
+
+  answer.get(SHUT)([{ id: "from-shut" }]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(ingested, ["from-open", "from-shut"], "a late answer counts too");
+});
+
+test("no relay is connected yet: the list waits for the first that answers, one second at most", async (t) => {
+  withMockedNostrTools(t);
+  const { service } = createModerationServiceHarness(t);
+  const [REFUSES, OPENS, SHUT] = ["wss://refuses.example", "wss://opens.example", "wss://shut.example"];
+  const connected = new Set();
+  const answer = new Map();
+  service.nostrClient = {
+    getSubscriptionManager: () => ({
+      getRelays: () => [REFUSES, OPENS, SHUT],
+      subscribe: () => ({ update() {}, close() {} }),
+      list: ({ relays }) => new Promise((resolve) => answer.set(relays[0], resolve)),
+    }),
+    connectionManager: { isRelayConnected: (url) => connected.has(url) },
+  };
+  const ingested = [];
+  service.ingestReportEvent = (event) => ingested.push(event.id);
+  const seenBy = [];
+  const draw = (name, ids) => service.setActiveEventIds(ids).then(() => seenBy.push([name, ...ingested]));
+
+  const first = draw("first", [A]);
+  const again = draw("again", [A]);
+  answer.get(REFUSES)([]);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(seenBy, [], "a refusal isn't an answer, and drawing it twice doesn't get past the wait");
+  connected.add(OPENS);
+  answer.get(OPENS)([{ id: "report" }]);
+  await Promise.all([first, again]);
+  assert.deepEqual(seenBy, [["first", "report"], ["again", "report"]]);
+
+  // A connected relay that is slow with one list doesn't hold up the next drawing of it.
+  const slow = draw("slow", [A, C]);
+  await draw("next", [A, C]);
+  assert.deepEqual(seenBy.at(-1), ["next", "report"]);
+  answer.get(OPENS)([]);
+  await slow;
+
+  // Nobody answers at all.
+  connected.clear();
+  const begin = Date.now();
+  await service.setActiveEventIds([A, B]);
+  const waited = Date.now() - begin;
+  assert.ok(waited >= 950 && waited < 2500, `${waited} ms`);
+});

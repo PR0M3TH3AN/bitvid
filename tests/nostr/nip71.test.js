@@ -204,7 +204,7 @@ test("populateNip71MetadataForVideos fetches missing records once", async () => 
   assert.equal(video.nip71?.title, "Stream Title");
   assert.deepEqual(video.nip71?.hashtags, ["Stream"]);
 
-  const cacheEntry = nip71Cache.get("root-1");
+  const cacheEntry = nip71Cache.get("pub1:root-1");
   assert.ok(cacheEntry?.fetchedPointers.has(pointerValue));
 
   const pointerMapReload = collectNip71PointerRequests([video]);

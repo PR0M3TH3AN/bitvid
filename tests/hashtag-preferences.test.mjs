@@ -1,3 +1,4 @@
+import { endWithResult } from "./test-helpers/end-with-result.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { waitFor } from "./test-helpers/wait-for.mjs";
@@ -26,6 +27,14 @@ const originalWriteRelays = Array.isArray(nostrClient.writeRelays)
   : nostrClient.writeRelays;
 const originalRelayEntries = relayManager.getEntries();
 const originalWindowNostr = window.nostr;
+
+// A relay that answers, and holds nothing.
+const ensureRelay = async () => ({
+  subscribe: (_filters, { oneose }) => {
+    queueMicrotask(oneose);
+    return { close() {} };
+  },
+});
 
 function restoreNostrClient() {
   nostrClient.pool = originalPool;
@@ -56,6 +65,7 @@ test.beforeEach(async () => {
 
   // Setup default pool mock for publish and list
   nostrClient.pool = {
+    ensureRelay,
     list: async () => [],
     publish: (urls, event) => ({
       on: (eventName, handler) => {
@@ -78,12 +88,12 @@ test.beforeEach(async () => {
   }
 });
 
+endWithResult();
 test.after(() => {
   restoreNostrClient();
   restoreRelayManager();
   window.nostr = originalWindowNostr;
   clearActiveSigner();
-  setTimeout(() => process.exit(0), 100);
 });
 
 test(
@@ -105,6 +115,7 @@ test(
     });
 
     nostrClient.pool = {
+      ensureRelay,
       async list(relays, filters) {
         assert.deepEqual(relays, ["wss://relay.one"]);
         assert.equal(filters.length, 1);
@@ -157,6 +168,7 @@ test(
     });
 
     nostrClient.pool = {
+      ensureRelay,
       async list() {
         return [
           {
@@ -212,6 +224,7 @@ test(
     });
 
     nostrClient.pool = {
+      ensureRelay,
       async list() {
         return [
           {
@@ -546,6 +559,7 @@ test(
 
     const publishedEvents = [];
     nostrClient.pool = {
+      ensureRelay,
       list: async () => [],
       publish(urls, event) {
         publishedEvents.push({ urls, event });
@@ -619,6 +633,7 @@ test(
 
     const publishedEvents = [];
     nostrClient.pool = {
+      ensureRelay,
       list: async () => [],
       publish(urls, event) {
         publishedEvents.push({ urls, event });
@@ -690,6 +705,7 @@ test(
     });
 
     nostrClient.pool = {
+      ensureRelay,
       async list(relays, filters) {
         assert.deepEqual(relays, ["wss://relay.tie"]);
         const kind = filters[0].kinds[0];
@@ -782,6 +798,7 @@ test(
 
     // Mock pool list to return an event
     nostrClient.pool = {
+        ensureRelay,
         list: async () => [{
             id: "evt1",
             created_at: 1000,
@@ -830,6 +847,7 @@ test(
 
       // Mock pool list to return an event
       nostrClient.pool = {
+          ensureRelay,
           list: async () => [{
               id: "evt2",
               created_at: 1000,

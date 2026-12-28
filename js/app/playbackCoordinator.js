@@ -14,6 +14,13 @@ import {
   detachHls,
   isHlsUrl,
 } from "../services/hlsPlayback.js";
+import {
+  NOT_AVAILABLE_MESSAGE,
+  isNeverShownAddress,
+  isNeverShownVideo,
+  wasNeverShown,
+} from "../neverShown.js";
+import { DELETED_MESSAGE, wasDeleted } from "../nostr/deletions.js";
 
 /**
  * Normalize a deep-link / caller "force this playback source" value to the
@@ -100,9 +107,13 @@ export function createPlaybackCoordinator(deps) {
           } else {
             // 2) fallback => getOldEventById
             this.getOldEventById(eventId)
-              .then((video) => {
+              .then(async (video) => {
                 if (video) {
                   this.playVideoByEventId(eventId, { relay, forcedSource });
+                } else if (wasNeverShown(eventId)) {
+                  this.showError(NOT_AVAILABLE_MESSAGE);
+                } else if (await wasDeleted(nostrClient, eventId, decoded.data.author)) {
+                  this.showError(DELETED_MESSAGE, { stays: true });
                 } else {
                   this.showError("No matching video found for that link.");
                 }
@@ -642,6 +653,10 @@ export function createPlaybackCoordinator(deps) {
      * and falls back to WebTorrent when needed.
      */
     async playVideoWithFallback(options = {}) {
+      if (isNeverShownAddress([options?.url, options?.magnet])) {
+        this.showError(NOT_AVAILABLE_MESSAGE);
+        return { source: null, error: new Error("not available") };
+      }
       const playbackStrategyService = this.playbackStrategyService;
       if (!playbackStrategyService) {
         this.showError("Playback strategy service is not available.");
@@ -773,10 +788,19 @@ export function createPlaybackCoordinator(deps) {
       }
 
       let video = this.videosMap.get(eventId);
+      const wasInList = Boolean(video);
       if (!video) {
         video = await this.getOldEventById(eventId);
       }
-      if (!video) {
+      if (wasNeverShown(eventId) || isNeverShownVideo(video)) {
+        this.showError(NOT_AVAILABLE_MESSAGE);
+        return;
+      }
+      if (!video || nostrClient?.isOlderThanTombstone?.(video)) {
+        if (video || (await wasDeleted(nostrClient, eventId))) {
+          this.showError(DELETED_MESSAGE, { stays: true });
+          return;
+        }
         if (fallbackUrl || fallbackMagnetCandidate) {
           return this.playVideoWithoutEvent({
             url: fallbackUrl,
@@ -791,7 +815,10 @@ export function createPlaybackCoordinator(deps) {
       }
 
       try {
-        await accessControl.waitForReady();
+        // A card on the page went through the lists already, as far as they are known.
+        if (!wasInList) {
+          await accessControl.waitForReady();
+        }
       } catch (error) {
         devLogger.warn(
           "Failed to ensure admin lists were loaded before playback:",
@@ -1179,6 +1206,7 @@ export function createPlaybackCoordinator(deps) {
 
       syncActiveVideoRootTimestamp({
         activeVideo: this.currentVideo,
+        video,
         rootId,
         timestamp: normalized,
         buildModalTimestampPayload: (payload) =>

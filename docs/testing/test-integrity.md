@@ -108,3 +108,6 @@ This agent’s goal is NOT “make CI green.” Its goal is “make the suite re
 - Test Integrity Note
 - “Cheat vectors blocked” summary (what trivial implementations it prevents)
 
+### Which Nostr library a test runs with
+
+The page runs `vendor/nostr-tools.bundle.min.js`. In Node, `js/nostr/toolkit.js` takes the npm copy instead, and the two differ: the page's copy gives up on a connection after 4.4 seconds, the npm copy doesn't. A test about connections or subscriptions has to hand the page's copy over itself, as `tests/late-relay.test.mjs` does with `rememberNostrTools`. That test was green with the npm copy while the page failed.

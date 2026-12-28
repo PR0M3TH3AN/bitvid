@@ -1,3 +1,4 @@
+import { describeListButton } from "../../adminListWords.js";
 import { normalizeDesignSystemContext } from "../../designSystem.js";
 
 function resolveDocument(documentRef) {
@@ -152,6 +153,45 @@ function appendMenuAction(doc, list, {
   return button;
 }
 
+/**
+ * What a person can do about a creator: first what counts for themselves, then,
+ * apart from it, what counts for everyone who uses the site.
+ */
+function appendCreatorActions(doc, list, { dataset, withSiteRows = false, eventId = "" }) {
+  appendMenuSeparator(doc, list);
+  appendMenuHeading(doc, list, "For you");
+  for (const [text, action] of [
+    ["Mute this creator", "mute-author"],
+    ["Unmute this creator", "unmute-author"],
+    ["Hide this creator", "block-author"],
+  ]) {
+    appendMenuAction(doc, list, { text, action, dataset });
+  }
+
+  if (withSiteRows) {
+    const parts = [
+      appendMenuSeparator(doc, list),
+      appendMenuHeading(doc, list, "For everyone on BitVid"),
+    ];
+    parts.forEach((part) => (part.dataset.siteRows = ""));
+    appendMenuAction(doc, list, {
+      text: describeListButton("Block this creator"),
+      action: "blacklist-author",
+      variant: "critical",
+      dataset,
+    });
+    if (eventId) {
+      appendMenuAction(doc, list, {
+        text: describeListButton("Block this video"),
+        action: "blacklist-event",
+        variant: "critical",
+        dataset: { eventId },
+      });
+    }
+  }
+  appendMenuSeparator(doc, list);
+}
+
 export function createVideoMoreMenuPanel({
   document: documentRef = null,
   video = null,
@@ -226,14 +266,14 @@ export function createVideoMoreMenuPanel({
   appendMenuHeading(doc, list, "Boost on Nostr…");
 
   appendMenuAction(doc, list, {
-    text: "Repost (kind 6)",
+    text: "Repost",
     action: "repost-event",
     dataset: baseBoostDataset,
   });
 
   if (playbackUrl && metadata.isPrivate !== true) {
     appendMenuAction(doc, list, {
-      text: "Mirror (kind 1063)",
+      text: "Mirror",
       action: "mirror-video",
       dataset: {
         ...baseBoostDataset,
@@ -272,38 +312,10 @@ export function createVideoMoreMenuPanel({
     });
   }
 
-  appendMenuAction(doc, list, {
-    text: "Mute creator",
-    action: "mute-author",
+  appendCreatorActions(doc, list, {
     dataset: { author: metadata.pubkey, context },
-  });
-
-  appendMenuAction(doc, list, {
-    text: "Unmute creator",
-    action: "unmute-author",
-    dataset: { author: metadata.pubkey, context },
-  });
-
-  if (canManageBlacklist) {
-    appendMenuAction(doc, list, {
-      text: "Blacklist creator",
-      action: "blacklist-author",
-      variant: "critical",
-      dataset: { author: metadata.pubkey },
-    });
-    appendMenuAction(doc, list, {
-      text: "Block this video",
-      action: "blacklist-event",
-      variant: "critical",
-      dataset: { eventId: metadata.id },
-    });
-  }
-
-  appendMenuAction(doc, list, {
-    text: "Block creator",
-    action: "block-author",
-    variant: "critical",
-    dataset: { author: metadata.pubkey },
+    withSiteRows: canManageBlacklist,
+    eventId: metadata.id,
   });
 
   appendMenuAction(doc, list, {
@@ -315,8 +327,6 @@ export function createVideoMoreMenuPanel({
       pointerRelay: pointer && pointer.relay ? pointer.relay : "",
     },
   });
-
-  appendMenuSeparator(doc, list);
 
   appendMenuAction(doc, list, {
     text: "Event Details",
@@ -491,31 +501,7 @@ export function createChannelProfileMenuPanel({
     dataset: { context: normalizedContext },
   });
 
-  appendMenuAction(doc, list, {
-    text: "Mute channel",
-    action: "mute-author",
-    dataset: { context: normalizedContext },
-  });
-
-  appendMenuAction(doc, list, {
-    text: "Unmute channel",
-    action: "unmute-author",
-    dataset: { context: normalizedContext },
-  });
-
-  appendMenuAction(doc, list, {
-    text: "Blacklist channel",
-    action: "blacklist-author",
-    variant: "critical",
-    dataset: { context: normalizedContext },
-  });
-
-  appendMenuAction(doc, list, {
-    text: "Block channel",
-    action: "block-author",
-    variant: "critical",
-    dataset: { context: normalizedContext },
-  });
+  appendCreatorActions(doc, list, { dataset: { context: normalizedContext }, withSiteRows: true });
 
   appendMenuAction(doc, list, {
     text: "Report",
@@ -543,7 +529,6 @@ export function createVideoSettingsMenuPanel({
   const normalizedIndex = Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0;
   const perms = {
     canEdit: capabilities?.canEdit === true,
-    canRevert: capabilities?.canRevert === true,
     canDelete: capabilities?.canDelete === true,
   };
 
@@ -558,18 +543,6 @@ export function createVideoSettingsMenuPanel({
       eventId: metadata.id,
     },
   });
-
-  if (perms.canRevert) {
-    appendMenuAction(doc, list, {
-      text: "Revert",
-      action: "revert",
-      variant: "critical",
-      dataset: {
-        index: String(normalizedIndex),
-        eventId: metadata.id,
-      },
-    });
-  }
 
   if (perms.canDelete) {
     appendMenuAction(doc, list, {

@@ -2,6 +2,7 @@ import {
   DEFAULT_RELAY_URLS,
   RELAY_URLS,
   ensureNostrTools,
+  getCachedNostrTools,
   resolveSimplePoolConstructor,
   shimLegacySimplePoolMethods,
   nostrToolsBootstrapFailure,
@@ -15,6 +16,8 @@ import {
 } from "../countDiagnostics.js";
 import {
   RELAY_CONNECT_TIMEOUT_MS,
+  RELAY_OPENING_LIMIT_MS,
+  RELAY_OPENING_WAIT_MS,
   RELAY_RECONNECT_BASE_DELAY_MS,
   RELAY_RECONNECT_MAX_DELAY_MS,
   RELAY_RECONNECT_MAX_ATTEMPTS,
@@ -26,6 +29,7 @@ import {
   RELAY_FAILURE_WINDOW_THRESHOLD,
   RELAY_SUMMARY_LOG_INTERVAL_MS,
 } from "../relayConstants.js";
+import { createListCheck } from "../listCheck.js";
 import { LONG_TIMEOUT_MS } from "../../constants.js";
 
 function withRequestTimeout(promise, timeoutMs, onTimeout, message = "Request timed out") {
@@ -96,6 +100,14 @@ export class ConnectionManager {
     this.relayReconnectTimer = null;
     this.relayReconnectAttempt = 0;
     this.countRequestCounter = 0;
+    this.onReconnected = null;
+    this.onDeletion = null;
+    this.openingRelays = new Map();
+    this.lateRelays = new Set();
+    this.listCheck = createListCheck({
+      verifyEvent: (event) => getCachedNostrTools()?.verifyEvent(event),
+      onDeletion: (event) => this.onDeletion?.(event),
+    });
   }
 
   async ensurePool() {
@@ -146,13 +158,17 @@ export class ConnectionManager {
       // thread, which profiling showed costs ~1.2s of blocking CPU during feed
       // load / tab switches (it dropped to ~16ms when skipped). Skipping trusts
       // relays not to forge authorship. Alternatives: verify in a Web Worker, or
-      // only skip for the user's own trustedRelayURLs.
-      const instance = new SimplePool({ verifyEvent: () => true });
+      // only skip for the user's own trustedRelayURLs. Lists are few, and checked.
+      const instance = new SimplePool({ verifyEvent: this.listCheck.passes });
 
       if (typeof instance.ensureRelay === "function") {
         const originalEnsureRelay = instance.ensureRelay.bind(instance);
-        instance.ensureRelay = async (url) => {
-          const relay = await originalEnsureRelay(url);
+        instance.ensureRelay = async (url, params) => {
+          const relay = await this.joinOpening(
+            url,
+            originalEnsureRelay(url, { connectionTimeout: RELAY_OPENING_LIMIT_MS }),
+            params?.connectionTimeout || RELAY_OPENING_WAIT_MS,
+          );
           if (relay && typeof relay.setMaxListeners === "function") {
             try {
               relay.setMaxListeners(200);
@@ -160,7 +176,7 @@ export class ConnectionManager {
               // ignore
             }
           }
-          return relay;
+          return this.listCheck.listenTo(relay);
         };
       } else {
         devLogger.warn(
@@ -187,8 +203,60 @@ export class ConnectionManager {
     return shared;
   }
 
+  /**
+   * One question waits only so long for a slow connection. The connection itself
+   * goes on opening, and whoever asks next joins it instead of starting over.
+   * The questions that didn't wait are asked again once it is open.
+   */
+  async joinOpening(url, opening, waitMs) {
+    this.openingRelays.set(url, (this.openingRelays.get(url) || 0) + 1);
+    const settled = () => {
+      const left = this.openingRelays.get(url) - 1;
+      if (left) {
+        this.openingRelays.set(url, left);
+      } else {
+        this.openingRelays.delete(url);
+      }
+    };
+    opening.then(settled, settled);
+    opening.then(
+      () => this.lateRelays.delete(url) && this.onReconnected?.(),
+      () => this.lateRelays.delete(url),
+    );
+    let timer;
+    const tooLong = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        this.lateRelays.add(url);
+        reject(new Error("connection timed out"));
+      }, waitMs);
+    });
+    try {
+      return await Promise.race([opening, tooLong]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** True while no relay is connected and at least one may still be. */
+  isStillOpening() {
+    const states = this.pool?.listConnectionStatus?.();
+    return this.openingRelays.size > 0 && ![...(states?.values() || [])].some(Boolean);
+  }
+
+  /** The end of an answer also comes when the connection was refused. */
+  isRelayConnected(url) {
+    const states = this.pool?.listConnectionStatus?.();
+    if (!states) {
+      return true;
+    }
+    const plain = (value) => new URL(value).href.replace(/\/+$/, "");
+    return [...states].some(([known, connected]) => connected && plain(known) === plain(url));
+  }
+
   async connectToRelays() {
-    const relayTargets = this.getHealthyRelays(this.relays);
+    const healthy = this.getHealthyRelays(this.relays);
+    // With every relay on hold, trying them is all there is to do.
+    const relayTargets = healthy.length ? healthy : this.relays;
     if (!relayTargets.length) {
       return [];
     }
@@ -202,13 +270,13 @@ export class ConnectionManager {
               resolve({ url, success: false });
             }, RELAY_CONNECT_TIMEOUT_MS);
 
-            const succeed = () => {
+            const finish = (success) => {
               clearTimeout(timeout);
               sub.unsub();
-              resolve({ url, success: true });
+              resolve({ url, success, refused: !success });
             };
-            sub.on("event", succeed);
-            sub.on("eose", succeed);
+            sub.on("event", () => finish(true));
+            sub.on("eose", () => finish(this.isRelayConnected(url)));
           })
       )
     );
@@ -216,7 +284,7 @@ export class ConnectionManager {
     for (const result of results) {
       if (result.success) {
         this.clearRelayBackoff(result.url);
-      } else {
+      } else if (!result.refused) {
         this.markRelayUnreachable(result.url, LONG_TIMEOUT_MS, {
           reason: "connect-timeout",
         });
@@ -279,6 +347,8 @@ export class ConnectionManager {
         const successful = results.some((result) => result.success);
         if (successful) {
           this.resetRelayReconnectState();
+          // The lists opened while nothing was connected ask again.
+          this.onReconnected?.();
           return;
         }
       } catch (error) {

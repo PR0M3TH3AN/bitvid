@@ -69,6 +69,12 @@ test("trusted mute lists from seeds hide authors for anonymous viewers", async (
       };
     },
     list: async () => [],
+    ensureRelay: async () => ({
+      subscribe: (_filters, { oneose }) => {
+        queueMicrotask(oneose);
+        return { close() {} };
+      },
+    }),
   };
 
   userBlocks.loadBlocks = async () => {};

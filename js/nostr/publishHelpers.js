@@ -1,6 +1,8 @@
+import { markUnsigned } from "./whyNotSigned.js";
 import { ENSURE_PRESENCE_REBROADCAST_COOLDOWN_SECONDS } from "../config.js";
 import {
   publishEventToRelays,
+  assertAnyRelayAccepted,
   assertAnyRelayAcceptedOrUnconfirmed,
   summarizePublishResults,
 } from "../nostrPublish.js";
@@ -343,6 +345,10 @@ export async function signAndPublishEvent({
     devLogLabel = logName,
     rejectionLogLevel = "error",
     relaysOverride = null,
+    // For callers that tell the person when no relay has confirmed it yet.
+    silenceIsFine = false,
+    // Only for a repost or mirror by somebody who isn't signed in.
+    asVisitor = false,
   } = options;
 
   const normalizedEventPubkey =
@@ -351,7 +357,7 @@ export async function signAndPublishEvent({
       : "";
   const normalizedLogged =
     typeof client?.pubkey === "string" ? client.pubkey.toLowerCase() : "";
-  const usingSessionActor =
+  const isSomebodyElse =
     normalizedEventPubkey &&
     normalizedLogged &&
     normalizedEventPubkey !== normalizedLogged;
@@ -361,11 +367,12 @@ export async function signAndPublishEvent({
       ? resolveActiveSigner(normalizedEventPubkey || client?.pubkey)
       : null;
   const canUseActiveSigner =
-    !usingSessionActor && signer && typeof signer.signEvent === "function";
+    !isSomebodyElse && signer && typeof signer.signEvent === "function";
 
   let eventToSign = event;
   let signedEvent = null;
   let signerPubkey = null;
+  let whyNot = null;
 
   if (canUseActiveSigner) {
     let permissionResult = { ok: true };
@@ -384,34 +391,34 @@ export async function signAndPublishEvent({
           timeoutMs: options.timeoutMs,
         });
       } catch (error) {
+        whyNot = error;
         userLogger.warn(
           "[nostr] Failed to sign event with active signer:",
           error,
         );
       }
     } else {
+      whyNot = permissionResult.error;
       userLogger.warn(
-        "[nostr] Active signer permissions missing; falling back to session signer.",
+        "[nostr] Active signer permissions missing.",
         permissionResult.error,
       );
     }
   }
 
+  // What somebody publishes goes out under their name or not at all.
+  if (!signedEvent && (normalizedLogged || !asVisitor)) {
+    if (whyNot instanceof Error) {
+      throw markUnsigned(whyNot);
+    }
+    const error = new Error("An active signer is needed to publish this.");
+    error.code = "signer-missing";
+    throw markUnsigned(error);
+  }
+
   if (!signedEvent) {
     try {
-      const currentSessionPubkey =
-        typeof client?.sessionActor?.pubkey === "string"
-          ? client.sessionActor.pubkey.toLowerCase()
-          : "";
-
-      if (
-        typeof client?.ensureSessionActor === "function" &&
-        usingSessionActor &&
-        normalizedEventPubkey &&
-        normalizedEventPubkey !== currentSessionPubkey
-      ) {
-        await client.ensureSessionActor(true);
-      } else if (typeof client?.ensureSessionActor === "function") {
+      if (typeof client?.ensureSessionActor === "function") {
         await client.ensureSessionActor();
       }
 
@@ -469,10 +476,12 @@ export async function signAndPublishEvent({
 
   let publishSummary;
   try {
-    // #49: an all-timeout publish (sent, nothing rejected) is treated as an
-    // unconfirmed soft success — summary.unconfirmed=true — instead of a false
-    // "failed to publish". Explicit relay rejections still throw below.
-    publishSummary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, { context });
+    // #49: sent and nothing rejected is an unconfirmed publish
+    // (summary.unconfirmed=true), not a false "failed to publish", where the
+    // caller says so. Explicit relay rejections still throw below.
+    publishSummary = (
+      silenceIsFine ? assertAnyRelayAcceptedOrUnconfirmed : assertAnyRelayAccepted
+    )(publishResults, { context });
   } catch (publishError) {
     if (publishError?.relayFailures?.length) {
       const logLevel = rejectionLogLevel === "warn" ? "warn" : "error";
@@ -896,6 +905,7 @@ export async function repostEvent({
       ? client.pubkey.trim()
       : "";
 
+  const isVisitor = !actorPubkey;
   if (!actorPubkey) {
     try {
       const ensured =
@@ -962,6 +972,7 @@ export async function repostEvent({
         context: "repost",
         logName: "Repost",
         devLogLabel: "repost",
+        asVisitor: isVisitor,
         relaysOverride: relays,
       },
     });
@@ -1128,6 +1139,7 @@ export async function mirrorVideoEvent({
       ? client.pubkey.trim()
       : "";
 
+  const isVisitor = !actorPubkey;
   if (!actorPubkey) {
     try {
       const ensured =
@@ -1188,6 +1200,7 @@ export async function mirrorVideoEvent({
         context: "mirror",
         logName: "NIP-94 mirror",
         devLogLabel: "NIP-94 mirror",
+        asVisitor: isVisitor,
         rejectionLogLevel: "warn",
         relaysOverride: relays,
       },
@@ -1340,9 +1353,7 @@ export async function rebroadcastEvent({ client, eventId, options = {} }) {
   const publishResults = await publishEventToRelays(client?.pool, relays, rawEvent);
 
   try {
-    // #49: rebroadcast re-publishes an existing event, so an all-timeout is a
-    // safe unconfirmed success; only explicit rejections fall to the catch.
-    const summary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, {
+    const summary = assertAnyRelayAccepted(publishResults, {
       context: "rebroadcast",
     });
     return {

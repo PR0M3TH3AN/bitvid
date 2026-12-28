@@ -66,6 +66,8 @@ import {
   summarizeUrlForLog,
 } from "../nip46LoggingUtils.js";
 
+import { otherAccountError } from "../ownAccount.js";
+import { signsWithExtension } from "../extensionAccount.js";
 import { devLogger, userLogger } from "../../utils/logger.js";
 import { HEX64_REGEX } from "../../utils/hex.js";
 import { createPrivateKeyCipherClosures } from "../signerHelpers.js";
@@ -73,6 +75,7 @@ import { queueSignEvent } from "../signRequestQueue.js";
 import { signEventWithPrivateKey } from "../publishHelpers.js";
 import { ensureNostrTools, getCachedNostrTools } from "../toolkit.js";
 import { accessControl } from "../../accessControl.js";
+import { describeRefusal } from "../../accessWords.js";
 import { waitForRemoteSignerHandshake } from "../signerRemoteHandshake.js";
 
 export class SignerManager {
@@ -233,7 +236,8 @@ export class SignerManager {
     }
   }
 
-  async ensureActiveSignerForPubkey(pubkey) {
+  /** `toSign`: somebody is waiting for it, so they are told if it can't be had. */
+  async ensureActiveSignerForPubkey(pubkey, { toSign = false } = {}) {
     const normalizedPubkey =
       typeof pubkey === "string" && pubkey.trim()
         ? pubkey.trim().toLowerCase()
@@ -286,6 +290,9 @@ export class SignerManager {
     }
 
     if (normalizedPubkey && extensionPubkey !== normalizedPubkey) {
+      if (toSign && signsWithExtension(normalizedPubkey)) {
+        otherAccountError("extension");
+      }
       return existingSigner;
     }
 
@@ -917,10 +924,7 @@ export class SignerManager {
         // If readiness can't be confirmed, fall through to the live check.
       }
       if (!accessControl.canAccess(pubkey)) {
-        if (accessControl.isBlacklisted(pubkey)) {
-          throw new Error("Your account has been blocked on this platform.");
-        }
-        throw new Error("Access restricted to admins and moderators only.");
+        throw new Error(describeRefusal(accessControl, pubkey));
       }
       return true;
     };

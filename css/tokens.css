@@ -81,6 +81,7 @@
   --blur-thumbnail-blur: 18px;
   --modal-nav-backdrop-blur: 6px;
   --popularity-modal-max-width: 28rem;
+  --question-max-width: 28rem;
   --popularity-modal-chart-height: 130px;
 
   --app-header-centerline-offset: calc(
@@ -166,29 +167,31 @@
   --notification-banner-text: var(--text-primary);
   --notification-banner-icon: var(--text-primary);
 
+  /* Notices lie over the page's header: a solid ground and the page's own text
+     colour in both looks. What kind it is, the edge and a tint say. */
   --notification-banner-critical-accent: var(--status-danger-strong);
   --notification-banner-critical-accent-strong: var(--status-danger);
   --notification-banner-critical-border: var(--color-ring-critical-soft);
-  --notification-banner-critical-background: var(--surface-raised-critical);
-  --notification-banner-critical-text: var(--status-danger-on);
+  --notification-banner-critical-background: var(--surface-base);
+  --notification-banner-critical-text: var(--text-primary);
 
   --notification-banner-success-accent: var(--status-success-strong);
   --notification-banner-success-accent-strong: var(--status-success);
   --notification-banner-success-border: var(--status-success-border);
-  --notification-banner-success-background: var(--status-success-surface);
-  --notification-banner-success-text: var(--status-success-on);
+  --notification-banner-success-background: var(--surface-base);
+  --notification-banner-success-text: var(--text-primary);
 
   --notification-banner-info-accent: var(--status-info-strong);
   --notification-banner-info-accent-strong: var(--status-info);
   --notification-banner-info-border: var(--status-info-border);
-  --notification-banner-info-background: var(--status-info-surface);
-  --notification-banner-info-text: var(--status-info-on);
+  --notification-banner-info-background: var(--surface-base);
+  --notification-banner-info-text: var(--text-primary);
 
   --notification-banner-warning-accent: var(--status-warning-strong);
   --notification-banner-warning-accent-strong: var(--status-warning);
   --notification-banner-warning-border: var(--status-warning-border);
-  --notification-banner-warning-background: var(--status-warning-surface);
-  --notification-banner-warning-text: var(--status-warning-on);
+  --notification-banner-warning-background: var(--surface-base);
+  --notification-banner-warning-text: var(--text-primary);
 
   /* Layout & stacking */
   --scrollbar-width: 0.5rem;
@@ -441,6 +444,13 @@
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-base: 1rem;
+  /* The page's own rem is smaller than 16px. These two never go below their size. */
+  --font-size-min-14: max(0.875rem, 14px);
+  --video-place-press-min: 44px;
+  --font-size-min-16: max(1rem, 16px);
+  /* A finger needs this much, whatever the text size is. */
+  --account-press-min: 44px;
+  --account-cover-min-block: 16rem;
   --font-size-lg: 1.125rem;
   --font-size-xl: 1.5rem;
   --font-size-2xl: 2rem;
@@ -533,7 +543,7 @@
   --color-info-pressed: rgb(29 78 216);
   --color-info-glass: rgb(59 130 246 / 0.14);
   --color-info-border: rgb(59 130 246 / 0.35);
-  --color-info-on: rgb(227 242 255);
+  --color-info-on: rgb(23 55 122);
 
   --color-muted-strong: rgb(71 85 105);
   --color-text: rgb(24 31 44);
@@ -559,6 +569,7 @@
   --color-warning-border: rgb(234 179 8 / 0.35);
   --color-warning-glass: rgb(253 224 71 / 0.18);
   --color-warning-on: rgb(92 55 2);
+  --color-warning-solid-on: rgb(92 55 2);
 
   --color-success: rgb(22 163 74);
   --color-success-strong: rgb(21 128 61);
@@ -747,7 +758,8 @@
   --color-warning-surface: rgb(253 224 71 / 0.22);
   --color-warning-border: rgb(250 204 21 / 0.42);
   --color-warning-glass: rgb(253 224 71 / 0.2);
-  --color-warning-on: rgb(26 18 0);
+  --color-warning-on: rgb(254 243 199);
+  --color-warning-solid-on: rgb(26 18 0);
 
   --color-success: rgb(34 197 94);
   --color-success-strong: rgb(22 163 74);

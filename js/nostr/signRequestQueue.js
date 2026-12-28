@@ -1,6 +1,11 @@
+import { markUnsigned } from "./whyNotSigned.js";
 import { devLogger } from "../utils/logger.js";
+import { OTHER_ACCOUNT, OTHER_EVENT } from "./ownAccount.js";
 
-const DEFAULT_SIGN_TIMEOUT_MS = 20_000;
+// Time to read the signer's window, or to fetch a phone and unlock it.
+const DEFAULT_SIGN_TIMEOUT_MS = 60_000;
+/** For what nobody pressed and nobody waits for. */
+export const BACKGROUND_SIGN_TIMEOUT_MS = 20_000;
 const signQueues = new WeakMap();
 
 const SIGN_ERROR_CODES = new Set([
@@ -8,6 +13,8 @@ const SIGN_ERROR_CODES = new Set([
   "timeout",
   "not-capable",
   "signer-disconnected",
+  OTHER_ACCOUNT,
+  OTHER_EVENT,
 ]);
 
 function resolveTimeoutMs(timeoutMs) {
@@ -79,21 +86,35 @@ function createSignError(code, originalError) {
   return error;
 }
 
-function runWithTimeout(operation, timeoutMs) {
+function runWithTimeout(operation, timeoutMs, signer) {
   const resolvedTimeout = resolveTimeoutMs(timeoutMs);
   let timeoutId;
   let timedOut = false;
+  let settled = false;
   const signPromise = Promise.resolve().then(operation);
   const timeoutPromise = new Promise((_, reject) => {
-    timeoutId = setTimeout(() => {
-      timedOut = true;
-      reject(createSignError("timeout", new Error(
-        `signEvent timed out after ${resolvedTimeout}ms`,
-      )));
-    }, resolvedTimeout);
+    const startClock = () => {
+      if (settled) {
+        return;
+      }
+      timeoutId = setTimeout(() => {
+        // A locked signer isn't slow: it waits for its owner, however long that
+        // takes. The time starts anew once it is open.
+        if (signer?.isPaused?.()) {
+          signer.whenReady().then(startClock, () => {});
+          return;
+        }
+        timedOut = true;
+        reject(createSignError("timeout", new Error(
+          `signEvent timed out after ${resolvedTimeout}ms`,
+        )));
+      }, resolvedTimeout);
+    };
+    startClock();
   });
 
   return Promise.race([signPromise, timeoutPromise]).finally(() => {
+    settled = true;
     if (timeoutId) {
       clearTimeout(timeoutId);
     }
@@ -115,9 +136,12 @@ export async function queueSignEvent(signer, event, options = {}) {
   }
 
   const queue = signQueues.get(signer) || Promise.resolve();
+  // A remote signer has a clock of its own.
+  const limit = signer.type === "nip46" ? [{ timeoutMs: resolveTimeoutMs(options.timeoutMs) }] : [];
   const runSign = async () => runWithTimeout(
-    () => signer.signEvent(event),
+    () => signer.signEvent(event, ...limit),
     options.timeoutMs,
+    signer,
   );
   const queued = queue.then(runSign, runSign);
   signQueues.set(signer, queued.catch(() => {}));
@@ -125,6 +149,6 @@ export async function queueSignEvent(signer, event, options = {}) {
   try {
     return await queued;
   } catch (error) {
-    throw normalizeSignError(error);
+    throw markUnsigned(normalizeSignError(error));
   }
 }

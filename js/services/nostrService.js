@@ -1,9 +1,12 @@
 import { nostrClient } from "../nostrClientFacade.js";
 import { convertEventToVideo, isAudioOnlyVideoObject } from "../nostr/index.js";
 import { accessControl } from "../accessControl.js";
+import { isNeverShownVideo } from "../neverShown.js";
 import { ALLOW_NSFW_CONTENT } from "../config.js";
 import { devLogger, userLogger } from "../utils/logger.js";
 import { LRUCache } from "../utils/lruCache.js";
+import { videoKey } from "../utils/videoKey.js";
+import { getActiveKey } from "../nostr/utils.js";
 import { describeAttachment, extractAttachmentsFromMessage } from "../attachments/attachmentUtils.js";
 import moderationService from "./moderationService.js";
 import {
@@ -17,6 +20,8 @@ import {
 } from "../directMessagesStore.js";
 import { writeMessages } from "../storage/dmDb.js";
 import { DmNotificationManager } from "./dmNotificationManager.js";
+import { listPages } from "../nostr/listPages.js";
+import { askAboutDeletions } from "../nostr/deletions.js";
 import { getDmDecryptWorkerQueueSize } from "../nostr/dmDecryptWorkerClient.js";
 import {
   getVideosMap as getStoredVideosMap,
@@ -200,6 +205,8 @@ function resolveDirectMessageSortValue(message) {
   );
 }
 
+// How long an empty list shows the waiting picture before it says that nothing connects.
+const RELAY_PATIENCE_MS = 15000;
 const SNAPSHOT_PREVIEW_LIMIT = 160;
 
 function sanitizeSnapshotPreview(value) {
@@ -291,17 +298,6 @@ function getMemoryUsageSnapshot() {
     totalJSHeapSize: performance.memory.totalJSHeapSize,
     jsHeapSizeLimit: performance.memory.jsHeapSizeLimit,
   };
-}
-
-function getActiveKey(video) {
-  if (video.videoRootId) {
-    return `ROOT:${video.videoRootId}`;
-  }
-  const dTag = video.tags?.find((t) => Array.isArray(t) && t[0] === "d");
-  if (dTag && typeof dTag[1] === "string") {
-    return `${video.pubkey}:${dTag[1]}`;
-  }
-  return `LEGACY:${video.id}`;
 }
 
 function resolveDirectMessageRemotePubkey(message, actorPubkey = "") {
@@ -609,6 +605,9 @@ function hydrateMessagesFromSnapshot(snapshot, actorPubkey = "") {
 export class NostrService {
   constructor({ logger } = {}) {
     this.nostrClient = nostrClient;
+    if (nostrClient) {
+      nostrClient.onVideosGone = (videos) => this.emit("videos:gone", { videos });
+    }
     this.accessControl = accessControl;
     this.logger = normalizeLogger(logger);
     this.emitter = new SimpleEventEmitter((message, error) => {
@@ -630,6 +629,8 @@ export class NostrService {
     this.dmMessageIndex = new Map();
     this.dmSubscription = null;
     this.dmActorPubkey = null;
+    // Goes up each time the messages are cleared: later answers don't count.
+    this.dmRound = 0;
     this.dmSubscriptionRelays = null;
     this.dmHydratedFromSnapshot = false;
     this.dmNotificationManager = new DmNotificationManager({
@@ -792,6 +793,7 @@ export class NostrService {
   // doesn't show the previous account's messages, while switching back stays fast
   // (its cached DMs survive). Logout still fully clears (keepSnapshot defaults off).
   clearDirectMessages({ actorPubkey = null, emit = true, keepSnapshot = false } = {}) {
+    this.dmRound += 1;
     this.dmMessages = [];
     this.dmMessageIndex = new Map();
     this.dmHydratedFromSnapshot = false;
@@ -982,6 +984,7 @@ export class NostrService {
       return [];
     }
 
+    const round = this.dmRound;
     let stored = [];
     try {
       stored = await loadDirectMessageSnapshot(activeActor);
@@ -989,6 +992,7 @@ export class NostrService {
       userLogger.warn("[nostrService] Failed to load DM snapshot", error);
       return [];
     }
+    if (round !== this.dmRound) return [];
 
     const hydrated = hydrateMessagesFromSnapshot(stored, activeActor);
 
@@ -1064,11 +1068,13 @@ export class NostrService {
     const forceHydration =
       this.dmActorPubkey && this.dmActorPubkey !== normalizedActor;
 
+    const round = this.dmRound;
     await this.hydrateDirectMessagesFromStore({
       actorPubkey: normalizedActor,
       emit: true,
       force: forceHydration,
     });
+    if (round !== this.dmRound) return [];
 
     this.dmActorPubkey = normalizedActor;
 
@@ -1109,6 +1115,7 @@ export class NostrService {
         ...(resolvedSince !== null ? { since: resolvedSince } : {}),
         ...(resolvedUntil !== null ? { until: resolvedUntil } : {}),
         onMessage: (message) => {
+          if (round !== this.dmRound) return;
           this.applyDirectMessage(message, { reason: "load-incremental" });
         },
       });
@@ -1116,6 +1123,7 @@ export class NostrService {
       userLogger.warn("[nostrService] Failed to load direct messages", error);
       return this.getDirectMessages();
     }
+    if (round !== this.dmRound) return [];
 
     const collected = [];
 
@@ -1233,10 +1241,12 @@ export class NostrService {
       this.stopDirectMessageSubscription();
     }
 
+    const round = this.dmRound;
     const relaySelection = await this.resolveDirectMessageRelaySelection(
       normalizedActor,
       relays,
     );
+    if (round !== this.dmRound) return null;
     const resolvedRelays = relaySelection.relays;
 
     try {
@@ -1246,6 +1256,7 @@ export class NostrService {
           relays: resolvedRelays,
           onEvent: handlers.onEvent,
           onMessage: (message, context = {}) => {
+            if (round !== this.dmRound) return;
             this.applyDirectMessage(message, {
               reason: "subscription",
               event: context.event || null,
@@ -1429,6 +1440,11 @@ export class NostrService {
     this.emit("subscription:changed", { subscription: subscription || null });
   }
 
+  /** While relays are still connecting or answering, an empty list means nothing. */
+  isWaitingForRelays() {
+    return Boolean(this.videoFeedNotification && !this.videoFeedNotification.answered);
+  }
+
   clearVideoSubscription() {
     this.videoFeedNotification = null;
     const current = getStoredVideoSubscription();
@@ -1456,6 +1472,24 @@ export class NostrService {
     setStoredVideosMap(map);
     this.markAuthorIndexDirty();
     this.emit("videos:cache", { size: map.size });
+    askAboutDeletions(this.nostrClient, videos);
+  }
+
+  /**
+   * After a delete or an edit: drop what is gone or has a newer version, and add
+   * the newest versions. Channel and subscription lists are built from this.
+   */
+  replaceCachedVersions(newest = []) {
+    const map = this.ensureVideosMap();
+    const latestOf = new Map(newest.map((video) => [videoKey(video), video]));
+    for (const [id, video] of map) {
+      const latest = latestOf.get(videoKey(video));
+      if (this.isVideoUnavailable(video) || latest?.created_at > video?.created_at) {
+        map.delete(id);
+      }
+    }
+    this.markAuthorIndexDirty();
+    this.cacheVideos(newest);
   }
 
   resetVideosCache() {
@@ -1518,6 +1552,7 @@ export class NostrService {
 
   isVideoUnavailable(video) {
     return video?.deleted === true || video?.invalid === true ||
+      isNeverShownVideo(video) ||
       (typeof this.nostrClient?.isOlderThanTombstone === "function" &&
         this.nostrClient.isOlderThanTombstone(video));
   }
@@ -1702,8 +1737,10 @@ export class NostrService {
     blacklistedEventIds,
     isAuthorBlocked,
     onVideos,
+    onAnswered,
   } = {}) {
     this.ensureInitialLoadDeferred();
+    const load = (this.latestVideoLoad = {});
 
     try {
       // Ensure access control is ready before we attempt the optimistic re-filter
@@ -1717,6 +1754,9 @@ export class NostrService {
         );
       }
 
+      // A later load is listening by now, and its list is the one that is shown.
+      if (this.latestVideoLoad !== load) return [];
+
       if (forceFetch) {
         this.clearVideoSubscription();
       }
@@ -1725,6 +1765,7 @@ export class NostrService {
       const notification =
         (getStoredVideoSubscription() && this.videoFeedNotification) || {};
       notification.onVideos = onVideos;
+      notification.onAnswered = onAnswered;
       this.videoFeedNotification = notification;
 
       const applyAndNotify = (videos, reason) => {
@@ -1798,11 +1839,27 @@ export class NostrService {
       }
 
       if (!getStoredVideoSubscription()) {
+        const answered = () => {
+          clearTimeout(patience);
+          if (this.videoFeedNotification === notification) {
+            notification.answered = true;
+            notification.onAnswered?.();
+          }
+        };
+        // Some networks take a connection and never open it.
+        const patience = setTimeout(answered, RELAY_PATIENCE_MS);
+        patience.unref?.();
         const subscriptionOptions = {
           // Start from the freshest cached timestamp to avoid replaying the full history;
           // use loadOlderVideos when the user scrolls for backfill.
           since: this.nostrClient.getLatestCachedCreatedAt() || undefined,
           limit: this.nostrClient.clampVideoRequestLimit(200),
+          // Every relay has answered or given up; one that is still opening hasn't.
+          onEose: () => {
+            if (!this.nostrClient.connectionManager?.isStillOpening()) {
+              answered();
+            }
+          },
         };
         const subscription = this.nostrClient.subscribeVideos(
           (updatedVideos) => {
@@ -1929,7 +1986,11 @@ export class NostrService {
         this.nostrClient.relays.map(async (url) => {
           try {
             this.log(`[nostrService] Querying relay: ${url}`);
-            const events = await this.nostrClient.pool.list([url], [filter]);
+            const events = await listPages(
+              (pageFilter) => this.nostrClient.pool.list([url], [pageFilter]),
+              filter,
+              { mostPages: options?.everyPage ? 40 : 1 },
+            );
             this.log(`[nostrService] Relay ${url} returned ${events.length} events.`);
             for (const evt of events) {
               if (evt && evt.id) {
@@ -1973,7 +2034,8 @@ export class NostrService {
 
       // Update activeMap for affected keys
       for (const [id, video] of localAll.entries()) {
-        if (video.deleted) continue;
+        // Its deletion may have come after it.
+        if (this.isVideoUnavailable(video)) continue;
         const activeKey = getActiveKey(video);
         const existing = this.nostrClient.activeMap.get(activeKey);
 
@@ -2317,7 +2379,7 @@ export class NostrService {
         this.nostrClient.applyTombstoneGuard(cached);
       }
     }
-    if (cached && !cached.deleted) {
+    if (cached && !cached.deleted && !cached.invalid) {
       if (isBlockedNsfw(cached)) {
         return null;
       }
@@ -2327,7 +2389,7 @@ export class NostrService {
     }
 
     const fetched = await this.nostrClient.getEventById(eventId);
-    if (fetched && !fetched.deleted) {
+    if (fetched && !fetched.deleted && !fetched.invalid) {
       if (isBlockedNsfw(fetched)) {
         return null;
       }

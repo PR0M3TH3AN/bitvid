@@ -1,4 +1,5 @@
 import { accessControl } from "../../accessControl.js";
+import { describeRefusal } from "../../accessWords.js";
 
 const PROVIDER_ID = "nip07";
 const PROVIDER_LABEL = "extension (nip-07)";
@@ -64,10 +65,7 @@ export default {
 
     const validator = (pubkey) => {
       if (!accessControl.canAccess(pubkey)) {
-        if (accessControl.isBlacklisted(pubkey)) {
-          throw new Error("Your account has been blocked on this platform.");
-        }
-        throw new Error("Access restricted to admins and moderators users only.");
+        throw new Error(describeRefusal(accessControl, pubkey));
       }
       return true;
     };

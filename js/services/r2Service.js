@@ -47,6 +47,7 @@ import {
 } from "../utils/storagePointer.js";
 import { safeEncodeNpub } from "../utils/nostrHelpers.js";
 import { isLikelyCorsError } from "../utils/uploadErrorHints.js";
+import { pictureToPublish, pictureErrorText } from "../utils/pictureToPublish.js";
 import {
   getVideoNoteErrorMessage,
   normalizeVideoNotePayload,
@@ -80,7 +81,9 @@ export class R2Service {
     ensureBucketCors: ensureBucketCorsOverride,
     deleteObject: deleteObjectOverride,
     listObjects: listObjectsOverride,
+    preparePicture = pictureToPublish,
   } = {}) {
+    this.preparePicture = preparePicture;
     this.listeners = new Map();
     this.cloudflareSettings = null;
     this.makeR2Client = makeR2ClientOverride || makeR2Client;
@@ -632,6 +635,7 @@ export class R2Service {
     // We attempt to ensure the bucket exists and CORS is set up using the S3 keys if possible.
     if (accessKeyId && secretAccessKey) {
       try {
+        await ensureS3SdkLoaded();
         const s3 = this.makeR2Client({
           accountId,
           accessKeyId,
@@ -950,6 +954,7 @@ export class R2Service {
     };
 
     try {
+      await ensureS3SdkLoaded();
       const s3 = this.makeR2Client({
         accountId,
         accessKeyId,
@@ -965,16 +970,16 @@ export class R2Service {
 
       if (thumbnailFile) {
         this.setCloudflareUploadStatus("Uploading thumbnail...", "info");
-        const thumbExt = thumbnailFile.name.split('.').pop() || 'jpg';
-        const thumbKey = key.replace(/\.[^/.]+$/, "") + `.thumb.${thumbExt}`;
-
         try {
+          const picture = await this.preparePicture(thumbnailFile);
+          const thumbExt = picture.name.split('.').pop() || 'jpg';
+          const thumbKey = key.replace(/\.[^/.]+$/, "") + `.thumb.${thumbExt}`;
           await this.multipartUpload({
             s3,
             bucket: bucketEntry.bucket,
             key: thumbKey,
-            file: thumbnailFile,
-            contentType: thumbnailFile.type || "image/jpeg",
+            file: picture,
+            contentType: picture.type || "image/jpeg",
             createBucketIfMissing: true,
             region: effectiveSettings.region,
           });
@@ -986,7 +991,7 @@ export class R2Service {
           userLogger.warn("Thumbnail upload failed, continuing with video...", err);
           thumbnailFailed = true;
           this.setCloudflareUploadStatus(
-            "Thumbnail upload failed — publishing without it.",
+            pictureErrorText(err, "Thumbnail upload failed — publishing without it."),
             "warning"
           );
         }
@@ -1181,6 +1186,7 @@ export class R2Service {
     bucket,
     key,
     onProgress,
+    signal,
   } = {}) {
     devLogger.debug("r2Service.uploadFile validation inputs", {
       hasFile: Boolean(file),
@@ -1205,6 +1211,7 @@ export class R2Service {
     let s3 = null;
     const useR2 = provider === "cloudflare_r2" || Boolean(accountId);
 
+    await ensureS3SdkLoaded();
     if (useR2) {
       s3 = this.makeR2Client({
         accountId,
@@ -1214,7 +1221,6 @@ export class R2Service {
         region,
       });
     } else {
-      await ensureS3SdkLoaded();
       s3 = makeS3Client({
         endpoint,
         region,
@@ -1232,6 +1238,7 @@ export class R2Service {
       contentType: file.type || "application/octet-stream",
       createBucketIfMissing: true,
       region,
+      signal,
       onProgress: (fraction) => {
         if (typeof onProgress === "function") {
           onProgress(fraction);

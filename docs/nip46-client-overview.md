@@ -78,7 +78,7 @@ sequenceDiagram
 
 ## Error Handling
 
-*   **Timeouts**: RPC calls have a default timeout (15s).
+*   **Timeouts**: RPC calls have a default timeout (15s). Signing and encrypting go through `js/nostr/signerWait.js`: 60s, one question, and the page says that it's waiting.
 *   **Rate Limiting**: If relays reply with `rate-limited`, the client performs exponential backoff.
 *   **Session Recovery**: On page load, `readStoredNip46Session` rehydrates the session from `localStorage` to resume without re-connecting.
 

@@ -4,6 +4,7 @@ import { isDevMode } from "../config.js";
 import { nostrToolsReady } from "../nostrToolsBootstrap.js";
 import { devLogger, userLogger } from "../utils/logger.js";
 import { recordReq } from "./reqTelemetry.js";
+import { isNeverShownEvent } from "../neverShown.js";
 
 /**
  * The default relay set bitvid bootstraps with before loading a user's
@@ -250,6 +251,18 @@ function createLegacySubscriptionContext(relays, filters) {
   }
 
   return { relayList, filterList, requests };
+}
+
+/**
+ * A question may have several parts, but each relay gives one answer to all of
+ * them. The library asks right and then waits for one answer per part. So it is
+ * told how many relays there are.
+ */
+function countByRelay(requests) {
+  return {
+    length: new Set(requests.map(({ url }) => url)).size,
+    [Symbol.iterator]: () => requests.values(),
+  };
 }
 
 const nostrToolsReadySource =
@@ -511,6 +524,12 @@ export function shimLegacySimplePoolMethods(pool) {
     return pool || null;
   }
 
+  // Every note from every relay passes here before anybody hears of it.
+  if (typeof pool.verifyEvent === "function") {
+    const verifyEvent = pool.verifyEvent;
+    pool.verifyEvent = (event) => !isNeverShownEvent(event) && verifyEvent(event);
+  }
+
   const subscribeMap =
     typeof pool.subscribeMap === "function" ? pool.subscribeMap.bind(pool) : null;
   const subscribeMany =
@@ -646,7 +665,7 @@ export function shimLegacySimplePoolMethods(pool) {
 
       try {
         if (subscribeMap) {
-          closer = subscribeMap(requests, subscribeParams);
+          closer = subscribeMap(countByRelay(requests), subscribeParams);
         } else if (subscribeMany) {
           closer = subscribeMany(relayList, filterList, subscribeParams);
         } else if (subscribeSingle && filterList.length) {

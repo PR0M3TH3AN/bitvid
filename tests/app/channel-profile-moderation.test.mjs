@@ -9,9 +9,11 @@ import {
   applyChannelVisualBlur,
   __setChannelProfileTestState,
   __ensureChannelModerationEventsForTests,
+  __setupChannelMoreMenuForTests,
 } from "../../js/channelProfile.js";
 import { nostrClient } from "../../js/nostrClientFacade.js";
 import moderationService from "../../js/services/moderationService.js";
+import { accessControl } from "../../js/accessControl.js";
 import { setApplication } from "../../js/applicationContext.js";
 import { normalizeVideoModerationContext } from "../../js/ui/moderationUiHelpers.js";
 import { buildModerationBadgeText } from "../../js/ui/moderationCopy.js";
@@ -36,6 +38,9 @@ function setupDom(t) {
     window: globalThis.window,
     document: globalThis.document,
     HTMLElement: globalThis.HTMLElement,
+    HTMLStyleElement: globalThis.HTMLStyleElement,
+    Element: globalThis.Element,
+    getComputedStyle: globalThis.getComputedStyle,
     CustomEvent: globalThis.CustomEvent,
     Event: globalThis.Event,
     Node: globalThis.Node,
@@ -47,6 +52,9 @@ function setupDom(t) {
   globalThis.window = window;
   globalThis.document = document;
   globalThis.HTMLElement = window.HTMLElement;
+  globalThis.HTMLStyleElement = window.HTMLStyleElement;
+  globalThis.Element = window.Element;
+  globalThis.getComputedStyle = window.getComputedStyle.bind(window);
   globalThis.CustomEvent = window.CustomEvent;
   globalThis.Event = window.Event;
   globalThis.Node = window.Node;
@@ -520,4 +528,66 @@ test("channel video cards update moderation state in place when summary changes"
   assert.equal(thumbnailEl.dataset.thumbnailState, "blurred");
   assert.equal(cardEl.dataset.moderationReportType, "nudity");
   assert.equal(cardEl.dataset.moderationReportCount, "3");
+});
+
+test("the channel's menu follows who is looking, from the first opening on", async (t) => {
+  const { document } = setupDom(t);
+  const button = document.body.appendChild(document.createElement("button"));
+  button.id = "channelMoreBtn";
+  const ME = "1".repeat(64);
+  const THEM = "2".repeat(64);
+  let mayBlock = false;
+  setApplication({
+    canCurrentUserManageBlacklist: () => mayBlock,
+    handleMoreMenuAction: async () => {},
+  });
+  t.mock.method(accessControl, "ensureReady", async () => {});
+  t.mock.method(moderationService, "ensureViewerMuteListLoaded", async () => {});
+  const viewer = moderationService.viewerPubkey;
+  moderationService.viewerPubkey = ME;
+  t.after(() => {
+    moderationService.replaceTrustedMuteList(ME, new Map());
+    moderationService.viewerPubkey = viewer;
+    __setChannelProfileTestState({});
+    setApplication(null);
+  });
+  __setChannelProfileTestState({ pubkey: THEM, npub: "npub1them" });
+  __setupChannelMoreMenuForTests();
+
+  const menu = () => document.getElementById("channelProfileMoreMenu");
+  const rows = () =>
+    menu() && !menu().hidden
+      ? [...menu().querySelectorAll("button, [data-site-rows]")]
+          .filter((part) => !part.hidden && part.textContent)
+          .map((part) => part.textContent)
+      : [];
+  const press = async () => {
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return rows();
+  };
+  const always = ["Copy npub", "Mute this creator", "Hide this creator"];
+  assert.deepEqual(await press(), [...always, "Report"]);
+  assert.equal(button.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(await press(), [], "a second press closes it");
+
+  mayBlock = true;
+  assert.deepEqual(await press(), [
+    ...always,
+    "For everyone on BitVid",
+    "Block this creator (site owner only)",
+    "Report",
+  ]);
+
+  menu().querySelector('[data-action="mute-author"]').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(rows(), [], "it closes as soon as a row is pressed");
+  mayBlock = false;
+  moderationService.replaceTrustedMuteList(ME, new Map([[THEM, ""]]));
+  assert.deepEqual(await press(), [
+    "Copy npub",
+    "Unmute this creator",
+    "Hide this creator",
+    "Report",
+  ]);
 });

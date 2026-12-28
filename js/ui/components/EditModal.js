@@ -698,7 +698,16 @@ export class EditModal {
     }
   }
 
+  /** Is a replaced file on its way? Closing the window stops it. */
+  isUploading() {
+    return Boolean(this.runningUploads?.size);
+  }
+
   close({ emitCancel = false } = {}) {
+    // A file still on its way isn't for whatever is edited next.
+    this.runningUploads?.clear();
+    this.stopVideoUpload?.();
+    this.clearPictureStatus?.();
     if (this.root) {
       this.root.classList.add("hidden");
       this.root.setAttribute("aria-hidden", "true");

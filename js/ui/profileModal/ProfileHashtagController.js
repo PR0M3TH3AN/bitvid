@@ -459,8 +459,9 @@ export class ProfileHashtagController {
       : snapshot.interests.includes(normalized);
 
     let result = false;
+    this.setHashtagStatus("Saving hashtag preferences…", "info");
     try {
-      result = addMethod.call(service, normalized);
+      result = await addMethod.call(service, normalized);
     } catch (error) {
       const message = this.describeHashtagPreferencesError(error, {
         fallbackMessage: "Failed to update hashtag preferences. Please try again.",
@@ -543,8 +544,9 @@ export class ProfileHashtagController {
     }
 
     let removed = false;
+    this.setHashtagStatus("Saving hashtag preferences…", "info");
     try {
-      removed = removeMethod.call(service, normalized);
+      removed = await removeMethod.call(service, normalized);
     } catch (error) {
       const message = this.describeHashtagPreferencesError(error, {
         fallbackMessage: `Failed to remove ${this.formatHashtagTag(normalized)}.`,

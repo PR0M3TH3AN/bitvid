@@ -9,7 +9,7 @@ import { buildRelayListEvent } from "./nostrEventSchemas.js";
 import { devLogger, userLogger } from "./utils/logger.js";
 import {
   publishEventToRelays,
-  assertAnyRelayAcceptedOrUnconfirmed,
+  assertAnyRelayAccepted,
 } from "./nostrPublish.js";
 import { profileCache } from "./state/profileCache.js";
 
@@ -574,6 +574,10 @@ class RelayPreferencesManager {
     const filter = { kinds: [10002], authors: [normalizedPubkey], limit: 1 };
     const targetRelays = this.getPublishTargets();
     const applyEvents = (events, { skipIfEmpty = false } = {}) => {
+      if (this.loadedPubkey !== normalizedPubkey) {
+        // Somebody else is here by now, or nobody.
+        return { ok: false, reason: "account-changed" };
+      }
       if (!Array.isArray(events) || !events.length) {
         if (skipIfEmpty) {
           return null;
@@ -751,7 +755,8 @@ class RelayPreferencesManager {
       throw error;
     }
 
-    const signer = getActiveSigner();
+    const signer = getActiveSigner() ||
+      (await nostrClient.ensureActiveSignerForPubkey?.(normalizedPubkey, { toSign: true }));
     if (!signer || typeof signer.signEvent !== "function") {
       const error = new Error(
         "An active signer with signEvent support is required to publish relay preferences."
@@ -812,18 +817,11 @@ class RelayPreferencesManager {
       signedEvent
     );
 
-    // An all-timeout (unconfirmed) publish of the replaceable relay list is a soft
-    // success — sent + almost always persisted; don't error/revert. Explicit
-    // rejections still throw.
-    const publishSummary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, {
+    // Saved only once a relay says so; silence isn't enough.
+    const publishSummary = assertAnyRelayAccepted(publishResults, {
       context: "relay preferences update",
       message: "No relays accepted the update.",
     });
-    if (publishSummary.unconfirmed) {
-      userLogger.warn(
-        "[RelayPreferencesManager] Relay list not acknowledged by any relay within the timeout; treating as optimistic success (reconciles on next load).",
-      );
-    }
 
     if (publishSummary.failed.length) {
       publishSummary.failed.forEach(({ url, error: relayError }) => {

@@ -1,3 +1,4 @@
+import { describeListChange, describeListProblem } from "../../adminListWords.js";
 import { devLogger, userLogger } from "../../utils/logger.js";
 import { isDevMode } from "../../config.js";
 import { ProfileAdminRenderer } from "./ProfileAdminRenderer.js";
@@ -7,6 +8,7 @@ import {
   renderBlockedVideosList,
 } from "./blockedVideosSection.js";
 import { showConfirm } from "../confirmDialog.js";
+import { sayLoadingWhenSlow } from "../loadingLine.js";
 import { FEATURE_SUBMISSIONS } from "../../constants.js";
 import {
   populateSubmissions,
@@ -371,7 +373,7 @@ export class ProfileAdminController {
         confirmMessage: "Remove {npub} from the whitelist?",
         removable: true,
         overlapSet: blacklistCompare,
-        overlapLabel: "Also blacklisted",
+        overlapLabel: "Also blocked",
       },
     );
 
@@ -383,7 +385,7 @@ export class ProfileAdminController {
         onRemove: (npub, button) =>
           this.handleAdminListMutation("blacklist", "remove", npub, button),
         removeLabel: "Unblock",
-        confirmMessage: "Remove {npub} from the blacklist?",
+        confirmMessage: "Unblock {npub}?",
         removable: true,
         overlapSet: whitelistCompare,
         overlapLabel: "Also whitelisted",
@@ -528,7 +530,9 @@ export class ProfileAdminController {
 
     let loadError = null;
     this.renderer.setAdminLoading(this, true);
-    this.mainController.showStatus("Fetching moderation filters…");
+    const loaded = this.mainController.services.accessControl.isHydrated?.()
+      ? noop
+      : sayLoadingWhenSlow((message) => this.mainController.showStatus(message));
     try {
       const ensureResult = await this.runAdminMutation({
         action: "ensure-ready",
@@ -539,6 +543,7 @@ export class ProfileAdminController {
     } catch (error) {
       loadError = error;
     }
+    loaded();
 
     const actorNpub = this.mainController.services.getCurrentUserNpub();
     const canEdit =
@@ -571,7 +576,6 @@ export class ProfileAdminController {
       }
 
       userLogger.error("Failed to load admin lists:", loadError);
-      this.mainController.showStatus(null);
       this.mainController.showError("Unable to load moderation lists. Please try again.");
       this.renderer.clearAdminLists(this);
       this.renderer.setAdminLoading(this, false);
@@ -580,7 +584,6 @@ export class ProfileAdminController {
 
     if (!canEdit) {
       this.renderer.clearAdminLists(this);
-      this.mainController.showStatus(null);
       this.renderer.setAdminLoading(this, false);
       if (
         adminNav instanceof HTMLElement &&
@@ -618,7 +621,6 @@ export class ProfileAdminController {
     // Re-apply the current sub-tab so exactly one section is visible (and so a
     // now-hidden Moderators tab falls back to the default).
     this.selectAdminSubtab(this.activeSubtab);
-    this.mainController.showStatus(null);
     this.renderer.setAdminLoading(this, false);
   }
 
@@ -933,13 +935,10 @@ export class ProfileAdminController {
       input.value = "";
     }
 
-    const successMessage = isWhitelist
-      ? isAdd
-        ? "Added to the whitelist."
-        : "Removed from the whitelist."
-      : isAdd
-      ? "Added to the blacklist."
-      : "Removed from the blacklist.";
+    const successMessage = describeListChange(listType, action, {
+      ...context.result,
+      whitelistMode: this.mainController.services.accessControl.whitelistMode?.(),
+    });
     this.mainController.showSuccess(successMessage);
     await this.mainController.services.onAccessControlUpdated();
 
@@ -1087,7 +1086,7 @@ export class ProfileAdminController {
       case "immutable":
         return "That account cannot be modified.";
       case "self":
-        return "You cannot blacklist yourself.";
+        return "You cannot block yourself.";
       case "forbidden":
         return "You do not have permission to perform that action.";
       case "nostr-unavailable":
@@ -1101,7 +1100,7 @@ export class ProfileAdminController {
       case "storage-error":
         return "Unable to update moderation settings. Please try again.";
       default:
-        return "Unable to update moderation settings. Please try again.";
+        return describeListProblem(code) || "Unable to update moderation settings. Please try again.";
     }
   }
 

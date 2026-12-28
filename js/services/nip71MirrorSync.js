@@ -129,7 +129,10 @@ export function initNip71MirrorSync(nostrService) {
   } = {}) => {
     void syncNip71MirrorAfterEdit({ updatedData, originalEvent, result, pubkey });
   });
-  const offDelete = nostrService.on("videos:deleted", ({ videoRootId, video, pubkey } = {}) => {
+  const offDelete = nostrService.on("videos:deleted", ({ videoRootId, video, pubkey, result } = {}) => {
+    if (result?.confirmed === false) {
+      return; // The video is still up. Its copies go with the delete that counts.
+    }
     void syncNip71MirrorAfterDelete({ videoRootId, video, pubkey });
   });
   const offPublish = nostrService.on("videos:published", (detail) => {

@@ -1,3 +1,4 @@
+import { describeRefusal } from "../accessWords.js";
 import { devLogger, userLogger } from "../utils/logger.js";
 import { renderQrCode } from "../utils/qrcode.js";
 
@@ -1721,9 +1722,11 @@ export default class LoginModalController {
       if (loginBtn) loginBtn.disabled = true; // Still requires checkbox confirmation
     });
 
+    // How to ask for an invite stays, under the new key.
+    const invite = this.modalBody.querySelector(":scope > [data-login-invite]");
     const elementsToHide = [];
     for (const child of Array.from(this.modalBody.children)) {
-      if (child instanceof HTMLElement && child !== view) {
+      if (child instanceof HTMLElement && child !== view && child !== invite) {
         if (child.tagName === "TEMPLATE") {
           continue;
         }
@@ -1735,7 +1738,7 @@ export default class LoginModalController {
       }
     }
 
-    this.modalBody.appendChild(view);
+    this.modalBody.insertBefore(view, invite);
     this.activeGenerateView = view;
 
     const cleanup = () => {
@@ -1803,7 +1806,7 @@ export default class LoginModalController {
               if (isWhitelistMode) {
                 // Surface the access error via the login error callback/notification.
                 const accessError = new Error(
-                  "Access restricted to admins and moderators users only.",
+                  describeRefusal(accessControl, npub),
                 );
                 safeInvoke(this.callbacks.onLoginError, {
                   message: accessError.message,

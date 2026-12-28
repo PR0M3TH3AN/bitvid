@@ -114,11 +114,19 @@ can be injected at build time.
     hide it.
 
 - **`TIP_JAR_URL`**
-  - **What it does:** Destination for the sidebar “Tip Jar” link.
+  - **What it does:** Destination for the sidebar “Tip bitvid” link.
   - **Why change it:** Surface a Lightning tipping page, or set to `null`/empty
     to remove the link.
 
 ### Moderation + admin messaging
+
+- **Accounts and file hosts that are never shown** (`js/neverShown.js`)
+  - **What it does:** Notes by these accounts, and videos whose file or picture
+    lies on one of these hosts, are dropped as they arrive from a relay. The site's
+    lists and a visitor's settings don't change that.
+  - **How to add one:** The SHA-256 hash, in hex, of the account's lower-case hex
+    key or of the lower-case host name. A host covers its subdomains.
+
 
 - **`ADMIN_DM_IMAGE_URL`**
   - **What it does:** Image URL embedded in automated moderation DMs.
@@ -186,11 +194,11 @@ can be injected at build time.
     platform operations.
 
 - **`PLATFORM_LUD16_OVERRIDE`**
-  - **What it does:** Lightning address used when creators omit their `lud16`,
-    and the destination for the platform split when a fee is enabled.
+  - **What it does:** Lightning address that receives the platform's own share
+    of a tip when a fee is enabled. It never stands in for a creator's address:
+    a tip to a creator without one is refused and nothing is paid.
   - **Why change it:** Provide the Lightning address that should receive
-    platform fees or default tips. Leave `null` to rely on the Super Admin’s
-    profile `lud16`.
+    platform fees. Leave `null` to rely on the Super Admin’s profile `lud16`.
 
 ### Theme overrides
 

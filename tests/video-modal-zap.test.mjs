@@ -244,6 +244,9 @@ function createVideoModalStub() {
     setZapRetryPending(pending, { summary } = {}) {
       this.retryState = { pending, summary };
     },
+    showOpenZap(open) {
+      this.openZap = open;
+    },
     resetZapForm({ amount, comment }) {
       this.resetForms.push({ amount, comment });
       this.currentAmount = amount;
@@ -289,6 +292,7 @@ function createServices({ splitAndZap }) {
       splitAndZap,
       ensureWallet: async ({ settings }) => settings,
       sendPayment: async () => ({}),
+      readCreatorAddress: async () => "creator@example.com",
     },
   };
 }
@@ -720,20 +724,16 @@ await (async () => {
     "controller should queue failing receipt for retry",
   );
   assert.equal(
-    modalStub.retryState?.pending,
-    true,
-    "modal should display retry pending state for failed share",
+    modalStub.openZap,
+    100,
+    "modal should show the sats that are still open",
   );
 
   const lastStatus = modalStub.statusMessages[modalStub.statusMessages.length - 1];
   assert.equal(lastStatus.tone, "warning", "warning tone should be emitted for receipt failure");
-  assert.ok(
-    /increase your wallet zap limit or reduce the platform fee/i.test(lastStatus.message),
-    "status message should translate budget exceeded guidance",
-  );
-  assert.ok(
-    /Remaining share\(s\): Platform 100 sats\./.test(lastStatus.message),
-    "status message should summarize remaining platform share",
+  assert.equal(
+    lastStatus.message,
+    "The creator was paid. Your wallet's limit is reached. Raise it, then press Send again.",
   );
 
   assert.equal(
@@ -900,6 +900,7 @@ await (async () => {
   modalStub.retryState = undefined;
 
   app.zapController.handleZapError({
+    key: app.zapController.getTipKey(),
     error: walletError,
     amount: 1000,
     comment: "",
@@ -914,30 +915,14 @@ await (async () => {
     "warning",
     "partial allowance exhaustion should produce a warning tone",
   );
-  assert.ok(
-    /zap allowance/i.test(lastStatus.message),
-    "status message should mention zap allowance exhaustion",
-  );
-  assert.ok(
-    /increase your wallet zap limit or reduce the platform split/i.test(
-      lastStatus.message,
-    ),
-    "status message should advise adjusting allowance or platform split",
-  );
   assert.equal(
-    lastStatus.message.includes("Press Send again"),
-    false,
-    "allowance exhaustion should not prompt a retry",
+    lastStatus.message,
+    "The creator was paid. Your wallet's limit is reached. Raise it, then press Send again.",
   );
-  assert.equal(
-    app.zapController.modalZapRetryState,
-    null,
-    "controller should clear retry state when allowance exhausted",
-  );
-  assert.equal(
-    modalStub.retryState?.pending,
-    false,
-    "modal should not mark retry pending when allowance exhausted",
+  assert.deepEqual(
+    app.zapController.modalZapRetryState?.shares.map((share) => [share.type, share.amount]),
+    [["platform", tracker.at(-1).amount]],
+    "what is open stays open",
   );
 
   app.destroy();

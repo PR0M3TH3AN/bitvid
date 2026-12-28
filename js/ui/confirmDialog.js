@@ -4,6 +4,8 @@
 // Importable anywhere (components AND services) — it builds its own
 // `bv-modal modal-always-on-top` overlay, so it stacks above any open modal and is
 // keyboard/click dismissible. Returns a Promise<boolean>: true = confirmed.
+// Where "no" is an answer of its own, pass `dismissValue` to tell it apart from
+// closing the dialog with Escape or a press beside it.
 
 function makeButton(label, { ghost = false, danger = false } = {}) {
   const btn = document.createElement("button");
@@ -22,6 +24,7 @@ export function showConfirm(message, options = {}) {
     confirmLabel = "Confirm",
     cancelLabel = "Cancel",
     danger = false,
+    dismissValue = false,
   } = options || {};
 
   // No DOM (tests without jsdom / SSR): fall back to window.confirm, else decline.
@@ -29,13 +32,13 @@ export function showConfirm(message, options = {}) {
     if (typeof window !== "undefined" && typeof window.confirm === "function") {
       return Promise.resolve(window.confirm(String(message || "")));
     }
-    return Promise.resolve(false);
+    return Promise.resolve(dismissValue);
   }
 
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
     overlay.className =
-      "bv-modal modal-always-on-top items-start justify-center md:items-center";
+      "bv-modal modal-always-on-top modal-question";
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
 
@@ -44,7 +47,7 @@ export function showConfirm(message, options = {}) {
     overlay.appendChild(backdrop);
 
     const sheet = document.createElement("div");
-    sheet.className = "modal-sheet w-full max-w-md flex flex-col";
+    sheet.className = "modal-sheet flex flex-col";
     sheet.tabIndex = -1;
     overlay.appendChild(sheet);
 
@@ -61,14 +64,15 @@ export function showConfirm(message, options = {}) {
     const body = document.createElement("div");
     body.className = "p-5";
     const text = document.createElement("p");
-    text.className = "text-sm text-muted-strong whitespace-pre-line";
+    // A file's path has no spaces, so it may break anywhere.
+    text.className = "text-min-16 text-text whitespace-pre-line break-words";
     text.textContent = String(message || "");
     body.appendChild(text);
     sheet.appendChild(body);
 
     const footer = document.createElement("div");
     footer.className =
-      "flex items-center justify-end gap-3 border-t border-border/60 p-4";
+      "flex flex-wrap items-center justify-end gap-3 border-t border-border/60 p-4";
     const cancelBtn = makeButton(cancelLabel, { ghost: true });
     const confirmBtn = makeButton(confirmLabel, { danger });
     footer.appendChild(cancelBtn);
@@ -88,14 +92,14 @@ export function showConfirm(message, options = {}) {
     function onKeydown(event) {
       if (event.key === "Escape") {
         event.preventDefault();
-        cleanup(false);
+        cleanup(dismissValue);
       } else if (event.key === "Enter" && document.activeElement === confirmBtn) {
         cleanup(true);
       }
     }
 
     cancelBtn.addEventListener("click", () => cleanup(false));
-    backdrop.addEventListener("click", () => cleanup(false));
+    backdrop.addEventListener("click", () => cleanup(dismissValue));
     confirmBtn.addEventListener("click", () => cleanup(true));
     document.addEventListener("keydown", onKeydown, true);
 

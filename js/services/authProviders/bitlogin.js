@@ -1,4 +1,5 @@
 import { accessControl } from "../../accessControl.js";
+import { describeRefusal } from "../../accessWords.js";
 
 const PROVIDER_ID = "bitlogin";
 const PROVIDER_LABEL = "BitLogin";
@@ -50,11 +51,24 @@ export default {
   button: PROVIDER_BUTTON,
   messages: PROVIDER_MESSAGES,
   errorMessage: PROVIDER_MESSAGES.error,
-  async login({ nostrClient } = {}) {
+  async login({ nostrClient, options } = {}) {
     const result = pendingResult;
-    pendingResult = null;
+    // Chosen in the profile: only the account that was asked for will do.
+    const wanted =
+      typeof options?.expectPubkey === "string"
+        ? options.expectPubkey.trim().toLowerCase()
+        : "";
+    const isAnother = Boolean(result && wanted && result.pubkey !== wanted);
+    if (!isAnother) {
+      pendingResult = null;
+    }
 
-    if (!result || typeof result.pubkey !== "string" || !result.pubkey.trim()) {
+    if (
+      isAnother ||
+      !result ||
+      typeof result.pubkey !== "string" ||
+      !result.pubkey.trim()
+    ) {
       const error = new Error("BitLogin sign-in hasn't completed yet.");
       error.code = "provider-unavailable";
       throw error;
@@ -63,10 +77,7 @@ export default {
     const pubkey = result.pubkey.trim();
 
     if (!accessControl.canAccess(pubkey)) {
-      if (accessControl.isBlacklisted(pubkey)) {
-        throw new Error("Your account has been blocked on this platform.");
-      }
-      throw new Error("Access restricted to admins and moderators users only.");
+      throw new Error(describeRefusal(accessControl, pubkey));
     }
 
     if (

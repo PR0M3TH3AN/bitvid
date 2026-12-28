@@ -183,3 +183,26 @@ test("initNip71MirrorSync subscribes to edit+delete events, idempotently", () =>
 
   off(); // resets the guard for other tests
 });
+
+test("the copies stay shared until a relay has taken the delete", async () => {
+  localStorage.clear();
+  setMirrorEnabled(PK, "root-wait", true);
+  const removeSpy = mock.method(nip71MirrorService, "remove", async () => ({ ok: true }));
+  const handlers = {};
+  const off = initNip71MirrorSync({ on: (name, handler) => { handlers[name] = handler; } });
+  const say = async (confirmed) => {
+    handlers["videos:deleted"]({ videoRootId: "root-wait", video: {}, pubkey: PK, result: { confirmed } });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  try {
+    await say(false);
+    assert.equal(removeSpy.mock.callCount(), 0);
+    assert.equal(isMirrorEnabled(PK, "root-wait"), true);
+    await say(true);
+    assert.equal(removeSpy.mock.callCount(), 1);
+    assert.equal(isMirrorEnabled(PK, "root-wait"), false);
+  } finally {
+    off();
+    removeSpy.mock.restore();
+  }
+});

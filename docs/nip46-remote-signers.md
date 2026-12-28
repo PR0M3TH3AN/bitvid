@@ -80,9 +80,14 @@ The RPC client issues the following methods:
 
 Each request is encrypted to the signer and published to the resolved relay set.
 bitvid waits up to **8&nbsp;seconds** for a relay to accept the event and up to
-**15&nbsp;seconds** for a response. `sign_event` calls allow up to
-**20&nbsp;seconds** before timing out. On transient failures the client retries
-once (except when the signer returns an authentication URL).
+**15&nbsp;seconds** for a response. What the signer's owner may have to confirm
+(`sign_event`, `nip44_encrypt` and `nip04_encrypt`) gets **60&nbsp;seconds** after a
+press, and 20 seconds when nobody pressed anything. After three seconds the page
+says that it's waiting for the signer.
+
+If no relay takes a request, the client tries once more. A question that got no
+answer in time is asked again only for the other methods, and not when the signer
+returned an authentication URL.
 
 If the signer responds with `error: auth_url`, the UI surfaces the provided URL
 so the user can complete any additional verification the signer requires.

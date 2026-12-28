@@ -23,7 +23,7 @@ globalThis[transportKey] = {
 };
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("https://esm.sh/@aws-sdk/client-s3@")) {
+    if (specifier.endsWith("/vendor/client-s3.bundle.min.js")) {
       return { url: "offline:storage-delete-sdk", shortCircuit: true };
     }
     if (/^https?:/.test(specifier)) throw new Error("Network forbidden in storage delete fixture");

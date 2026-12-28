@@ -348,7 +348,7 @@
                 class="btn-ghost focus-ring w-full justify-start gap-2 px-3 py-2 text-xs font-medium"
                 aria-controls="profilePaneBlocked"
                 aria-selected="false"
-                data-mobile-description="Manage blocked users"
+                data-mobile-description="Creators you hid"
               >
                 <svg
                   class="h-4 w-4"
@@ -363,7 +363,7 @@
                     d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"
                   />
                 </svg>
-                Blocked
+                Hidden
               </button>
               <button
                 id="profileNavMessages"
@@ -651,6 +651,10 @@
                   </svg>
                 </button>
                 <h3 class="text-lg font-bold text-text">Edit Profile</h3>
+              </div>
+              <div class="flex flex-wrap items-center gap-3">
+                <p id="editLoadStatus" class="text-sm text-muted" role="status" aria-live="polite"></p>
+                <button id="editRetryBtn" type="button" class="btn-ghost focus-ring hidden">Try again</button>
               </div>
 
               <div class="space-y-5">
@@ -1181,7 +1185,7 @@ https://another.blossom.example"></textarea>
             >
               <p class="text-sm text-muted">
                 Every video you’ve published, with health checks so you can spot
-                broken or orphaned items and keep your library and storage tidy.
+                broken items and keep your library and storage tidy.
               </p>
               <div class="flex items-center justify-between gap-3">
                 <h3 class="text-base font-semibold text-text">My Videos</h3>
@@ -1227,7 +1231,7 @@ https://another.blossom.example"></textarea>
               <div id="profileMyVideosOrphans" class="space-y-2 hidden">
                 <div class="flex items-center justify-between gap-3">
                   <h4 class="text-sm font-semibold text-text">
-                    Orphaned storage objects
+                    Files without a video
                   </h4>
                   <button
                     id="profileMyVideosOrphanDeleteAll"
@@ -1237,9 +1241,9 @@ https://another.blossom.example"></textarea>
                     Delete all
                   </button>
                 </div>
-                <p class="text-2xs text-muted">
-                  Files in your bucket that no current video references — safe to
-                  remove to reclaim space.
+                <p id="profileMyVideosOrphanNote" class="text-min-14 text-text">
+                  Files in your storage that nothing on bitvid uses. You can
+                  delete them to make room.
                 </p>
                 <ul
                   id="profileMyVideosOrphanList"
@@ -1780,18 +1784,18 @@ https://another.blossom.example"></textarea>
               aria-labelledby="profileNavBlocked"
             >
               <p class="text-sm text-muted">
-                Creators you block are hidden from your bitvid experience. This
-                list is private to your account.
+                You don't see these creators in lists, search or comments. Whom
+                you hid is private to you; whom you muted can be seen by anyone.
               </p>
               <div class="flex items-center justify-between gap-3">
-                <h3 class="text-base font-semibold text-text">Blocked creators</h3>
+                <h3 class="text-base font-semibold text-text">Hidden creators</h3>
                 <button
                   id="blockedRefreshBtn"
                   data-testid="blocked-refresh-button"
                   type="button"
                   class="btn-ghost btn-icon"
                   data-size="sm"
-                  aria-label="Refresh blocked creators"
+                  aria-label="Refresh hidden creators"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 21h5v-5"></path></svg>
                 </button>
@@ -1813,7 +1817,7 @@ https://another.blossom.example"></textarea>
                   type="button"
                   class="btn focus-ring"
                 >
-                  Block creator
+                  Hide creator
                 </button>
               </div>
               <div
@@ -1821,7 +1825,7 @@ https://another.blossom.example"></textarea>
                 data-testid="blocked-empty-state"
                 class="card border border-dashed border-border/60 p-6 text-center text-sm text-muted"
               >
-                You haven’t blocked any creators yet.
+                You haven’t hidden any creators yet.
               </div>
               <ul
                 id="blockedList"
@@ -1996,7 +2000,7 @@ https://another.blossom.example"></textarea>
                   aria-selected="false"
                   class="btn-ghost focus-ring px-3 py-1.5 text-sm font-medium"
                 >
-                  Blacklist
+                  Blocked creators
                 </button>
                 <button
                   id="adminSubtabBlockedVideos"
@@ -2117,7 +2121,7 @@ https://another.blossom.example"></textarea>
                   </p>
                 </div>
                 <p class="text-sm text-muted">
-                  Moderators can edit the whitelist and blacklist but cannot manage other moderators or whitelist mode.
+                  Moderators see these lists and the submissions. Changes count only when the site's owner makes them.
                 </p>
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <label class="flex-1 text-sm text-muted-strong" for="adminModeratorInput">
@@ -2164,7 +2168,7 @@ https://another.blossom.example"></textarea>
                   </div>
                 </div>
                 <p class="text-sm text-muted">
-                  Creators listed here remain visible when whitelist mode is enabled. Accounts can appear in both lists, and the blacklist always takes precedence.
+                  Creators listed here remain visible when whitelist mode is enabled. Blocking one takes it off this list.
                 </p>
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <label class="flex-1 text-sm text-muted-strong" for="adminWhitelistInput">
@@ -2198,20 +2202,20 @@ https://another.blossom.example"></textarea>
               <div id="adminBlacklistSection" class="space-y-4 hidden" aria-hidden="true">
                 <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div class="flex items-center gap-2">
-                    <h4 class="text-base font-semibold text-text">Blacklist</h4>
+                    <h4 class="text-base font-semibold text-text">Blocked creators</h4>
                     <button
                       id="adminBlacklistRefreshBtn"
                       type="button"
                       class="btn-ghost btn-icon"
                       data-size="sm"
-                      aria-label="Refresh blacklist"
+                      aria-label="Refresh blocked creators"
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 21h5v-5"></path></svg>
                     </button>
                   </div>
                 </div>
                 <p class="text-sm text-muted">
-                  Creators on the blacklist are hidden from bitvid everywhere. Accounts can appear in both lists, and the blacklist always takes precedence.
+                  Nobody sees these creators on BitVid, whatever other list they are on. Unblocking one doesn't put it back on the whitelist.
                 </p>
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <label class="flex-1 text-sm text-muted-strong" for="adminBlacklistInput">
@@ -2230,14 +2234,14 @@ https://another.blossom.example"></textarea>
                     type="button"
                     class="btn focus-ring"
                   >
-                    Add to blacklist
+                    Block this creator
                   </button>
                 </div>
                 <div
                   id="adminBlacklistEmpty"
                   class="card border border-dashed border-border/60 p-4 text-center text-sm text-muted"
                 >
-                  No blacklisted creators yet.
+                  No blocked creators yet.
                 </div>
                 <ul id="adminBlacklistList" class="grid-stack" data-orientation="vertical"></ul>
               </div>

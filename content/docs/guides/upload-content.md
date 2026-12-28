@@ -17,7 +17,8 @@ Before you start, ensure your content meets the following requirements:
 ### Accepted File Types
 
 - **Video:** All standard video formats (`video/*`). The browser file picker explicitly accepts: `.mp4`, `.webm`, `.mov`, `.mkv`, `.ts`, `.m3u8`, `.mpg`, `.mpeg`.
-- **Thumbnail:** Any standard image format (`image/*`) supported by your browser.
+- **Place:** Phones can write where a video was filmed into MP4 and MOV files. bitvid leaves that out and says so under the file; press **Keep it in** if you want it to stay. The video itself isn't converted and the file keeps its length. If you also share the original with a torrent program, keep the place in, so both are the same file. Some action cameras and drones write the places moment by moment. bitvid can't take those out yet and asks before it uploads such a file. If bitvid can't check a file, it says so and uploads it as it is, with **Choose another video** beside it. Not looked at yet: subtitles in which some drones write their position, the description some Sony cameras add, and other formats such as MKV, WebM, MPG and TS. If you filmed with a drone or a Sony camera and the place matters to you, export the video anew from a video editor before you upload it.
+- **Thumbnail:** Any standard image format (`image/*`) supported by your browser. bitvid draws the picture anew before it uploads it: the right way up, at most 1,600 pixels on the longest side, as a JPEG (see-through pictures as WebP or PNG). Moving pictures keep moving. A picture your browser can't open isn't uploaded, and bitvid tells you. Profile pictures work the same way, and banners may be 2,000 pixels long.
 
 > **Note:** Ensure your container format is supported by modern browsers (e.g., MP4/H.264, WebM) for optimal playback compatibility, although the backend and file picker accept any `video/*` type.
 
@@ -41,7 +42,7 @@ When publishing a video, you can configure the following:
 
 - **Enable Comments:** Toggle to allow or disable comments on your video.
 - **NSFW:** Mark content as "Not Safe For Work" (e.g., artistic nudity, sensitive topics).
-- **For Kids:** Mark content as specifically made for children.
+- **For Kids:** Mark content as specifically made for children. The For Kids page shows only creators bitvid has approved; everywhere else your video appears as usual.
 
 ### Advanced Options (NIP-71)
 
@@ -154,11 +155,18 @@ bitvid will verify your credentials by attempting to list or upload a test file.
 3. **Client-Side Hashing:** Your browser calculates a cryptographic hash (info hash) of the file locally to enable WebTorrent support. This happens in memory, so large files require sufficient RAM.
 4. **Publication:** The video metadata (title, URL, hash, tags) is signed by your Nostr key and published to relays.
 
+### Replacing and Deleting Files
+
+When you delete a video, each of your relays has to take the deletion. If one doesn't answer, bitvid names it and tries again by itself while the page is open, and at your next visit. A link to a deleted video says that its author deleted it.
+
+When you replace a video file or thumbnail, or delete a video, bitvid removes the old file from your R2 or S3 storage once a relay has taken the change. The file stays if another of your videos uses it, or if bitvid can't tell, for example because one of your relays doesn't answer. After a delete, bitvid says when the file is still there: because another video uses it, because your storage is locked, or because it couldn't be removed. **My Videos** in your profile lists files in your storage that no video uses, once it's unlocked, and you can remove them there. Files from the last 24 hours aren't listed, because their video may not be published yet. If one of your relays doesn't answer, bitvid says that some of the files may still be in use. Files on a Blossom server always stay, because other apps may show them too.
+
 ### Moderation & Visibility
 
 While publication is decentralized and permissionless, individual bitvid instances (clients) may enforce moderation policies:
 
-- **Whitelists ("Invite-only"):** If the instance is in "whitelist mode", your videos will only appear in public feeds if your account has been approved by an admin. You can still share direct links, but discovery is restricted for users on strict instances.
+- **Whitelists ("Invite-only"):** If the instance is in "whitelist mode", only accounts approved by an admin can sign in, and only their videos appear in public feeds. Links to other accounts' videos don't open on such a site.
+- **Built-in list:** A few accounts and file hosts are never shown on bitvid.
 - **Blacklists:** Violating community guidelines may result in your account being hidden from this instance.
 - **User Blocks:** Viewers can mute or block your content individually.
 

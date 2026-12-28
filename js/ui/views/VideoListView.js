@@ -7,8 +7,14 @@ import {
 import { createZapTotalBinder } from "./videoCardZapTotals.js";
 import { normalizeDesignSystemContext } from "../../designSystem.js";
 import { userLogger } from "../../utils/logger.js";
+import { videoKey } from "../../utils/videoKey.js";
 
-const EMPTY_VIDEO_LIST_SIGNATURE = "__EMPTY__";
+const LATE_RELAYS_MS = 30000;
+const NO_VIDEOS = "No public videos available yet. Be the first to upload one!";
+const NO_APPROVED_VIDEOS = "There are no videos here yet.";
+const NO_APPROVED_LIST = "BitVid can't show its videos right now. Reload the page.";
+const NO_RELAY =
+  "bitvid can't connect right now, so it has no videos to show. Check your internet connection, then reload the page.";
 
 export class VideoListView {
   constructor(options = {}) {
@@ -267,6 +273,7 @@ export class VideoListView {
     if (typeof markup === "string") {
       this.teardownHealthBadgeObservers();
       this.container.innerHTML = markup;
+      this.lastRenderedVideoSignature = null;
     }
   }
 
@@ -350,6 +357,29 @@ export class VideoListView {
     }
   }
 
+  /**
+   * In the first half minute slower relays still add their videos. What is on the
+   * screen by then, or was scrolled past, stays where it is; the others follow it.
+   */
+  keepPlacesOnScreen(videos, reason) {
+    if (!this.videoCardInstances?.length || !this.container.querySelector('[data-component="video-card"]')) {
+      this.firstCardsAt = Date.now();
+      return;
+    }
+    if (reason !== "subscription" || Date.now() - this.firstCardsAt > LATE_RELAYS_MS) {
+      return;
+    }
+    const screenEnd = this.window?.innerHeight || 0;
+    const places = new Map();
+    for (const { root, video } of this.videoCardInstances) {
+      if (root?.isConnected && root.getBoundingClientRect().top < screenEnd) {
+        places.set(videoKey(video), places.size);
+      }
+    }
+    const placeOf = (video) => places.get(videoKey(video)) ?? places.size;
+    videos.sort((a, b) => placeOf(a) - placeOf(b));
+  }
+
   render(videos, metadata = null) {
     if (!this.container) {
       return [];
@@ -384,14 +414,20 @@ export class VideoListView {
     if (!displayVideos.length) {
       this.renderedVideoIds.clear();
       this.videoCardInstances = [];
-      if (this.lastRenderedVideoSignature === EMPTY_VIDEO_LIST_SIGNATURE) {
+      let words = normalizedMetadata?.inviteOnly ? NO_APPROVED_VIDEOS : NO_VIDEOS;
+      if (normalizedMetadata?.noRelayConnected) {
+        words = NO_RELAY;
+      } else if (normalizedMetadata?.approvedList === "missing") {
+        words = NO_APPROVED_LIST;
+      }
+      if (this.lastRenderedVideoSignature === words) {
         return displayVideos;
       }
-      this.lastRenderedVideoSignature = EMPTY_VIDEO_LIST_SIGNATURE;
+      this.lastRenderedVideoSignature = words;
       this.teardownHealthBadgeObservers();
       this.container.innerHTML = `
         <p class="flex justify-center items-center h-full w-full text-center text-subtle">
-          No public videos available yet. Be the first to upload one!
+          ${words}
         </p>`;
       return displayVideos;
     }
@@ -406,6 +442,7 @@ export class VideoListView {
           this.getVideoPostedAtForSort(b) - this.getVideoPostedAtForSort(a),
       );
     }
+    this.keepPlacesOnScreen(displayVideos, normalizedMetadata?.reason);
     this.currentVideos = displayVideos.slice();
 
     const signaturePayload = displayVideos.map((video) => ({
@@ -439,7 +476,6 @@ export class VideoListView {
     const previouslyRenderedIds = new Set(this.renderedVideoIds);
     this.renderedVideoIds.clear();
 
-    const allEvents = this.utils.getAllEvents();
     const fragment = this.document?.createDocumentFragment?.();
     if (!fragment) {
       return displayVideos;
@@ -497,11 +533,6 @@ export class VideoListView {
           ? this.formatters.formatTimeAgo(fallbackTimestamp)
           : "";
 
-      let hasOlder = false;
-      if (canEdit && video.videoRootId) {
-        hasOlder = this.utils.hasOlderVersion(video, allEvents);
-      }
-
       const pointerInfo = this.utils.derivePointerInfo(video);
       if (pointerInfo) {
         this.utils.persistWatchHistoryMetadata(video, pointerInfo);
@@ -554,7 +585,8 @@ export class VideoListView {
         capabilities: {
           canEdit,
           canDelete,
-          canRevert: hasOlder,
+          // Away while it is rebuilt.
+          canRevert: false,
           canManageBlacklist,
         },
         helpers: {

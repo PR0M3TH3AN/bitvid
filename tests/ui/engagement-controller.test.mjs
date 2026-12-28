@@ -59,6 +59,20 @@ test("EngagementController", async (t) => {
     assert.deepEqual(mockShowSuccess.mock.calls[0].arguments, ["Reposted."]);
   });
 
+  await t.test("without an account it says that it can't be undone here", async () => {
+    const sent = async () => ({ ok: true, sessionActor: true, summary: { accepted: ["wss://one.example"] } });
+    mockNostrClient.repostEvent.mock.mockImplementation(sent);
+    mockNostrClient.mirrorVideoEvent.mock.mockImplementation(sent);
+
+    await controller.handleRepostAction({ eventId: "film" });
+    await controller.handleMirrorAction({ eventId: "film", url: "https://films.example/a.mp4" });
+
+    assert.deepEqual(mockShowSuccess.mock.calls.map((call) => call.arguments[0]), [
+      "Reposted without an account. You can't undo it here.",
+      "Mirrored without an account. You can't undo it here.",
+    ]);
+  });
+
   await t.test("handleRepostAction - should handle failure from repostEvent", async () => {
     const eventId = "test-event-id";
     mockNostrClient.repostEvent.mock.mockImplementation(async () => ({ ok: false, error: "signing-failed" }));

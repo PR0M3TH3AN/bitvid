@@ -1314,7 +1314,8 @@ export class ProfileModalController {
       return;
     }
     try {
-      this.selectPane(this.getActivePane());
+      // On a phone the menu may be showing: it must not jump to a page by itself.
+      this.selectPane(this.getActivePane(), { keepMenuView: this.mobileViewState === "menu" });
     } catch (error) {
       userLogger.warn(
         "[profileModal] Failed to refresh the active pane for the current identity:",
@@ -3603,7 +3604,7 @@ export class ProfileModalController {
         "warning",
       );
       this.setBlockListLoadingState("error", {
-        message: "Blocked creators loaded from cache; syncing latest in background.",
+        message: "Hidden creators loaded from cache; syncing latest in background.",
       });
     } else if (onlyPermissionFailures) {
       this.setSubscriptionsStatus(
@@ -3615,7 +3616,7 @@ export class ProfileModalController {
         "warning",
       );
       this.setBlockListLoadingState("error", {
-        message: "Waiting for extension decrypt permissions to sync your blocked creators.",
+        message: "Waiting for extension decrypt permissions to sync your hidden creators.",
       });
     } else if (hardFailTasks.length > 0) {
       this.setSubscriptionsStatus(
@@ -3627,7 +3628,7 @@ export class ProfileModalController {
         "warning",
       );
       this.setBlockListLoadingState("error", {
-        message: "Blocked creators failed to sync. Retry to fetch latest lists.",
+        message: "Hidden creators failed to sync. Retry to fetch latest lists.",
       });
     }
 
@@ -5167,7 +5168,7 @@ export class ProfileModalController {
                   error,
                 );
                 this.setBlockListLoadingState("error", {
-                  message: "Blocked creators may be out of date. Try again later.",
+                  message: "Hidden creators may be out of date. Try again later.",
                 });
               }
             })
@@ -5177,7 +5178,7 @@ export class ProfileModalController {
                 error,
               );
               this.setBlockListLoadingState("error", {
-                message: "Blocked creators may be out of date. Try again later.",
+                message: "Hidden creators may be out of date. Try again later.",
               });
               try {
                 this.populateBlockedList();
@@ -5516,11 +5517,11 @@ export class ProfileModalController {
     this.profileSwitcherSelectionPubkey = null;
     this.renderSavedProfiles();
 
-    try {
-      await this.refreshAdminPaneState();
-    } catch (error) {
-      userLogger.warn("Failed to refresh admin pane after logout:", error);
-    }
+    // No refresh here: it waits for the moderation lists from the relays, and
+    // everything below would stay on screen until they answer.
+    this.runIdentityResetStep("admin-pane", () =>
+      this.adminController.renderer.hideAdminPane(this.adminController),
+    );
 
     if (
       this.subscriptionsService &&
@@ -5570,10 +5571,10 @@ export class ProfileModalController {
       }
     }
 
+    // `detail.pubkey` only says whose profile this is. It never chooses the
+    // account: the answer may arrive after a sign-out or a switch.
     if (detail?.activeProfilePubkey !== undefined) {
       this.setActivePubkey(detail.activeProfilePubkey);
-    } else if (detail?.pubkey) {
-      this.setActivePubkey(detail.pubkey);
     }
 
     this.renderSavedProfiles();

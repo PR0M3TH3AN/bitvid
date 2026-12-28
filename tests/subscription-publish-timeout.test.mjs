@@ -1,17 +1,12 @@
-// Subscribe/unsubscribe intermittently showed "Failed to update your
-// subscriptions" but worked after a refresh — because the kind-30000 list event
-// was SENT and persisted, but no relay ACKed it within the 10s window, so
-// assertAnyRelayAccepted threw and the optimistic UI was reverted with a scary
-// error. Fix: an all-timeout (unconfirmed) publish of the idempotent replaceable
-// list is treated as a SOFT SUCCESS (reconciles on next load); only an explicit
-// relay rejection (or a pre-publish signer/encryption error) fails loudly. This
-// covers the classifier that makes that call.
+// Tells "sent, but no relay has answered yet" apart from a refusal. Upload, edit and
+// delete say so to the person. Lists (subscriptions, blocks, topics, relays) don't
+// use it: they count as saved only once a relay confirms them.
 //
 // test_integrity_note:
 //   change_type: ["new_tests"]
 //   scenarios:
 //     - id: SCN-subscription-publish-timeout
-//       given: "a RelayPublishError from publishing the subscription list"
+//       given: "a RelayPublishError from a publish"
 //       when: "its per-relay failures are classified"
 //       then: "all-timeout => soft success; any explicit rejection => hard failure"
 //   observable_outcomes:
@@ -29,7 +24,7 @@ import test from "node:test";
 import { strict as assert } from "node:assert";
 import {
   RelayPublishError,
-  relayPublishFailuresAreAllTimeouts as subscriptionPublishFailuresAreAllTimeouts,
+  relayPublishFailuresAreAllTimeouts as noRelayAnswered,
   assertAnyRelayAcceptedOrUnconfirmed,
 } from "../js/nostrPublish.js";
 
@@ -44,28 +39,28 @@ const rejected = (url, reason) => ({ url, success: false, error: new Error(reaso
 
 test("every relay timing out is classified as all-timeouts (soft success)", () => {
   const e = errFrom([timeout("wss://a"), timeout("wss://b"), timeout("wss://c")]);
-  assert.equal(subscriptionPublishFailuresAreAllTimeouts(e), true);
+  assert.equal(noRelayAnswered(e), true);
 });
 
 test("an explicit relay rejection is NOT all-timeouts (hard failure)", () => {
   const e = errFrom([timeout("wss://a"), rejected("wss://b", "blocked: spam")]);
-  assert.equal(subscriptionPublishFailuresAreAllTimeouts(e), false);
+  assert.equal(noRelayAnswered(e), false);
 });
 
 test("only-rejections are NOT all-timeouts", () => {
   const e = errFrom([rejected("wss://a", "auth-required"), rejected("wss://b", "restricted")]);
-  assert.equal(subscriptionPublishFailuresAreAllTimeouts(e), false);
+  assert.equal(noRelayAnswered(e), false);
 });
 
 test("no failures / empty does not soft-succeed", () => {
-  assert.equal(subscriptionPublishFailuresAreAllTimeouts(errFrom([])), false);
-  assert.equal(subscriptionPublishFailuresAreAllTimeouts(undefined), false);
-  assert.equal(subscriptionPublishFailuresAreAllTimeouts({}), false);
+  assert.equal(noRelayAnswered(errFrom([])), false);
+  assert.equal(noRelayAnswered(undefined), false);
+  assert.equal(noRelayAnswered({}), false);
 });
 
 test("case-insensitive: 'Publish Timeout' still counts as a timeout", () => {
   const e = errFrom([rejected("wss://a", "Publish Timeout")]);
-  assert.equal(subscriptionPublishFailuresAreAllTimeouts(e), true);
+  assert.equal(noRelayAnswered(e), true);
 });
 
 // assertAnyRelayAcceptedOrUnconfirmed is the shared helper every list-publish

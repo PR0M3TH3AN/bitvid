@@ -13,6 +13,7 @@
  * For a detailed architecture overview, see `docs/nip46-client-overview.md`.
  */
 
+import { askPerson, askToEncrypt } from "./signerWait.js";
 import { isDevMode } from "../config.js";
 import {
   encryptSessionPrivateKey,
@@ -56,7 +57,6 @@ const NIP46_SESSIONS_MAP_VERSION = 2;
 const NIP46_PUBLISH_TIMEOUT_MS = 8_000;
 const NIP46_PING_TIMEOUT_MS = SHORT_TIMEOUT_MS;
 const NIP46_RESPONSE_TIMEOUT_MS = 15_000;
-const NIP46_SIGN_EVENT_TIMEOUT_MS = 20_000;
 const NIP46_MAX_RETRIES = 1;
 export const NIP46_HANDSHAKE_TIMEOUT_MS = 60_000;
 export const NIP46_AUTH_CHALLENGE_MAX_ATTEMPTS = 5;
@@ -1977,6 +1977,10 @@ export class Nip46RpcClient {
           if (error?.code === "auth-challenge") {
             throw error;
           }
+          // Whoever was asked may still be reading. Nobody waits for a second answer.
+          if (options.asksOnce && error?.code === "nip46-timeout") {
+            throw error;
+          }
         }
       }
 
@@ -2114,17 +2118,11 @@ export class Nip46RpcClient {
           : this.userPubkey,
     };
 
-    const result = await this.sendRpc(
-      "sign_event",
-      [JSON.stringify(unsigned)],
-      {
-        timeoutMs: Number.isFinite(options.timeoutMs)
-          ? options.timeoutMs
-          : NIP46_SIGN_EVENT_TIMEOUT_MS,
-        retries: Number.isFinite(options.retries) ? options.retries : NIP46_MAX_RETRIES,
-        priority: NIP46_PRIORITY.HIGH,
-      },
-    );
+    const result = await askPerson(this, "sign_event", [JSON.stringify(unsigned)], {
+      timeoutMs: options.timeoutMs,
+      retries: Number.isFinite(options.retries) ? options.retries : NIP46_MAX_RETRIES,
+      priority: NIP46_PRIORITY.HIGH,
+    });
 
     if (!result) {
       const error = new Error("Remote signer returned an empty response.");
@@ -2167,8 +2165,9 @@ export class Nip46RpcClient {
       Number.isFinite(options?.priority)
         ? options.priority
         : NIP46_PRIORITY.LOW;
-    const result = await this.sendRpc("nip04_encrypt", [pubkey, plaintext], {
+    const result = await askToEncrypt(this, "nip04_encrypt", [pubkey, plaintext], {
       priority,
+      timeoutMs: options?.timeoutMs,
     });
     if (typeof result !== "string") {
       throw new Error("Remote signer returned invalid NIP-04 ciphertext.");
@@ -2201,8 +2200,9 @@ export class Nip46RpcClient {
       Number.isFinite(options?.priority)
         ? options.priority
         : NIP46_PRIORITY.LOW;
-    const result = await this.sendRpc("nip44_encrypt", [pubkey, plaintext], {
+    const result = await askToEncrypt(this, "nip44_encrypt", [pubkey, plaintext], {
       priority,
+      timeoutMs: options?.timeoutMs,
     });
     if (typeof result !== "string") {
       throw new Error("Remote signer returned invalid NIP-44 ciphertext.");

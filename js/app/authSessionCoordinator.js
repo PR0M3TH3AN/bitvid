@@ -19,6 +19,7 @@ import {
   createListCacheProbe,
   waitForListCaches,
 } from "./feedListCacheGate.js";
+import { clearAccountSentences, clearSignedOutPage } from "./clearSignedOutPage.js";
 
 /**
  * Kick a background watch-history refresh after login, once the feed-driving
@@ -192,6 +193,10 @@ export function createAuthSessionCoordinator(deps) {
         });
         return inFlightLogin.promise;
       }
+      // What is still on its way for this sign-in is dropped once somebody has
+      // signed out, or another account in.
+      const round = (this._authRound = (this._authRound || 0) + 1);
+      const isOver = () => this._authRound !== round;
       const authLoginStart = now();
       userLogger.info("[auth-login-start]", {
         pubkey: detail?.pubkey || this.pubkey || null,
@@ -219,6 +224,7 @@ export function createAuthSessionCoordinator(deps) {
       }
 
       if (detail?.identityChanged) {
+        clearAccountSentences(this);
         this.resetViewLoggingState();
 
         // Account switch: clear the PREVIOUS account's app-wide DM store + stop
@@ -344,21 +350,20 @@ export function createAuthSessionCoordinator(deps) {
         this.renderSavedProfiles();
       }
 
-      const accessControlReadyPromise =
-        accessControl && typeof accessControl.ensureReady === "function"
-          ? Promise.resolve()
-              .then(() => accessControl.ensureReady())
-              .catch((error) => {
-                userLogger.error(
-                  "[Application] Failed to refresh admin lists after login:",
-                  error,
-                );
-                throw error;
-              })
-          : null;
+      if (typeof accessControl?.ensureReady === "function") {
+        Promise.resolve()
+          .then(() => accessControl.ensureReady())
+          .catch((error) => {
+            userLogger.error(
+              "[Application] Failed to refresh admin lists after login:",
+              error,
+            );
+          });
+      }
 
       const profileStatePromise = Promise.resolve(postLoginPromise)
         .then(async (postLogin) => {
+          if (isOver()) return postLogin;
           // 1. Relays and Profile are now loaded (sequentially or efficiently by authService)
           const nextProfile = postLogin?.profile || cachedProfile;
           if (activePubkey && nextProfile) {
@@ -372,6 +377,7 @@ export function createAuthSessionCoordinator(deps) {
         })
         .catch((error) => {
           devLogger.error("Post-login hydration failed:", error);
+          if (isOver()) return null;
           this.updateAuthLoadingState({ profile: "error" });
           return null;
         });
@@ -458,6 +464,7 @@ export function createAuthSessionCoordinator(deps) {
         relaysReadyPromise,
         signerReadinessPromise,
       ]).then(async ([, signerGateOutcome]) => {
+        if (isOver()) return null;
         const listSyncStart = now();
         const allowPermissionPrompt = !signerGateOutcome?.ready;
         userLogger.info("[lists-sync-start]", {
@@ -583,6 +590,7 @@ export function createAuthSessionCoordinator(deps) {
         }
 
         const taskOutcomes = await Promise.all(parallelListTasks);
+        if (isOver()) return null;
 
         const requiredTaskOutcomes = taskOutcomes.filter((outcome) =>
           ["blocks", "subscriptions", "hashtags"].includes(outcome.name),
@@ -629,6 +637,7 @@ export function createAuthSessionCoordinator(deps) {
               ]),
             )
             .then(() => {
+              if (isOver()) return;
               this.updateCachedHashtagPreferences();
               const retryTasks = [
                 {
@@ -763,12 +772,14 @@ export function createAuthSessionCoordinator(deps) {
       // unread indicator (refreshUnreadDmIndicator, above) still runs so the
       // badge is accurate without decrypting the full conversation history.
       const dmStatePromise = profileStatePromise.then(() => {
+        if (isOver()) return;
         this.updateAuthLoadingState({ dms: "deferred" });
         return Promise.resolve();
       });
 
       const nwcPromise = profileStatePromise.then(() => {
         if (
+          !isOver() &&
           activePubkey &&
           this.nwcSettingsService &&
           typeof this.nwcSettingsService.hydrateNwcSettingsForPubkey === "function"
@@ -788,39 +799,6 @@ export function createAuthSessionCoordinator(deps) {
       // Ensure DMs are tracked for cleanup.
       void dmStatePromise;
       void nwcPromise;
-
-      if (activePubkey) {
-        const seedBlacklist = () => {
-          const aggregatedBlacklist = accessControl.getBlacklist();
-          return userBlocks.seedWithNpubs(
-            activePubkey,
-            Array.isArray(aggregatedBlacklist) ? aggregatedBlacklist : [],
-          );
-        };
-
-        // Background the seeding process because it involves publishing events,
-        // which can block the login flow significantly.
-        Promise.resolve(accessControlReadyPromise)
-          .catch(() => null)
-          .then(() => seedBlacklist())
-          .catch((error) => {
-            if (
-              error?.code === "extension-permission-denied" ||
-              error?.code === "nip04-missing" ||
-              error?.name === "RelayPublishError"
-            ) {
-              userLogger.error(
-                "[Application] Failed to seed shared block list after login:",
-                error,
-              );
-            } else {
-              devLogger.error(
-                "[Application] Unexpected error while seeding shared block list:",
-                error,
-              );
-            }
-          });
-      }
 
       // Show loading state immediately while lists are syncing.
       try {
@@ -858,10 +836,12 @@ export function createAuthSessionCoordinator(deps) {
       // Chain the grid refresh after the feed data is available.
       this.lastIdentityRefreshPromise = feedSyncPromise
         .then(() =>
-          this.refreshAllVideoGrids({
-            reason: "auth-login",
-            forceMainReload: true,
-          }),
+          isOver()
+            ? null
+            : this.refreshAllVideoGrids({
+                reason: "auth-login",
+                forceMainReload: true,
+              }),
         );
       this.lastIdentityRefreshPromise
         .catch((error) => {
@@ -985,7 +965,13 @@ export function createAuthSessionCoordinator(deps) {
       }
     },
 
-    async requestLogout() {
+    /**
+     * @param {{ feed?: "wait"|"later"|"skip" }} [options] - whether to wait for
+     *   the signed-out list of videos, load it in the background, or leave it to
+     *   the account that signs in next.
+     */
+    async requestLogout({ feed = "wait" } = {}) {
+      this._feedAfterLogout = feed;
       const detail = await this.authService.logout();
 
       if (detail && typeof detail === "object") {
@@ -1014,17 +1000,26 @@ export function createAuthSessionCoordinator(deps) {
       // Deduplicate concurrent calls — the auth:logout event listener may
       // fire-and-forget this method while requestLogout() also awaits it.
       // Return the in-flight promise so both callers resolve together.
-      if (this._pendingLogoutPromise) {
-        return this._pendingLogoutPromise;
+      // Someone who signed in meanwhile and signs out again (another detail,
+      // with their pubkey) needs a cleanup of their own.
+      const pending = this._pendingLogout;
+      if (pending && (pending.detail === detail || !detail?.previousPubkey)) {
+        return pending.promise;
       }
 
       // Coordinator methods are bound to the Application instance, so
       // private coordinator helpers must be reached through the coordinator object.
-      this._pendingLogoutPromise = this._auth._executeAuthLogout(detail);
+      const current = {
+        detail,
+        promise: this._auth._executeAuthLogout(detail),
+      };
+      this._pendingLogout = current;
       try {
-        return await this._pendingLogoutPromise;
+        return await current.promise;
       } finally {
-        this._pendingLogoutPromise = null;
+        if (this._pendingLogout === current) {
+          this._pendingLogout = null;
+        }
       }
     },
 
@@ -1037,6 +1032,11 @@ export function createAuthSessionCoordinator(deps) {
         }
       }
 
+      const feed = this._feedAfterLogout || "wait";
+      this._feedAfterLogout = "wait";
+      this._authRound = (this._authRound || 0) + 1;
+      this._authLoginSync = null;
+      const { hadAccountView } = clearSignedOutPage(this);
       this.resetViewLoggingState();
       this.pendingModalZapOpen = false;
 
@@ -1083,7 +1083,6 @@ export function createAuthSessionCoordinator(deps) {
         this.renderSavedProfiles();
       }
 
-      this.applyLoggedOutUiState();
       this.updateShareNostrAuthState({ reason: "auth-logout" });
       if (typeof this.refreshUnreadDmIndicator === "function") {
         void this.refreshUnreadDmIndicator({ reason: "auth-logout" });
@@ -1099,13 +1098,16 @@ export function createAuthSessionCoordinator(deps) {
 
       const logoutView = getHashViewName();
       if (
-        typeof logoutView === "string" &&
-        logoutView.trim().toLowerCase() === FEED_TYPES.FOR_YOU
+        hadAccountView ||
+        (typeof logoutView === "string" &&
+          logoutView.trim().toLowerCase() === FEED_TYPES.FOR_YOU)
       ) {
-        // For You is logged-in only; send logged-out users to the same landing
-        // as the default homepage — Trending (or Recent if Trending is off).
+        // For You, Subscriptions and History belong to the account; send
+        // logged-out users to the same landing as the default homepage —
+        // Trending (or Recent if Trending is off).
         setHashView(
-          FEATURE_TRENDING_FEED ? FEED_TYPES.TRENDING : FEED_TYPES.RECENT
+          FEATURE_TRENDING_FEED ? FEED_TYPES.TRENDING : FEED_TYPES.RECENT,
+          { preserveVideoParam: true },
         );
       }
 
@@ -1150,22 +1152,6 @@ export function createAuthSessionCoordinator(deps) {
         }
       }
 
-      if (typeof this.nostrService?.stopDirectMessageSubscription === "function") {
-        try {
-          this.nostrService.stopDirectMessageSubscription();
-        } catch (error) {
-          devLogger.warn("Failed to stop DM subscription during logout:", error);
-        }
-      }
-
-      if (typeof this.nostrService?.clearDirectMessages === "function") {
-        try {
-          this.nostrService.clearDirectMessages({ emit: true });
-        } catch (error) {
-          devLogger.warn("Failed to clear cached DMs during logout:", error);
-        }
-      }
-
       if (typeof this.nostrService?.clearVideoSubscription === "function") {
         try {
           this.nostrService.clearVideoSubscription();
@@ -1198,10 +1184,15 @@ export function createAuthSessionCoordinator(deps) {
         previousPubkey: detail?.previousPubkey || null,
       });
 
-      try {
-        await this.loadVideos(true);
-      } catch (error) {
-        devLogger.error("Failed to refresh videos after logout:", error);
+      if (feed !== "skip") {
+        const loading = Promise.resolve()
+          .then(() => this.loadVideos(true))
+          .catch((error) => {
+            devLogger.error("Failed to refresh videos after logout:", error);
+          });
+        if (feed === "wait") {
+          await loading;
+        }
       }
       this.forceRefreshAllProfiles();
       if (this.uploadModal?.refreshCloudflareBucketPreview) {
@@ -1907,7 +1898,7 @@ export function createAuthSessionCoordinator(deps) {
           pubkey: actorHex,
           need: "encrypt",
           promptMessage:
-            "Re-enter your PIN / passphrase to unlock your key and update your mute/block list.",
+            "Re-enter your PIN / passphrase to unlock your key and change your hidden creators.",
         });
         if (
           ensured &&

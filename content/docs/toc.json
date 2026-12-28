@@ -47,6 +47,12 @@
           "path": "content/docs/community/community-guidelines.md"
         },
         {
+          "title": "How Tips Work",
+          "id": "how-tips-work",
+          "slug": "how-tips-work",
+          "path": "content/docs/community/how-tips-work.md"
+        },
+        {
           "title": "Links",
           "id": "links",
           "slug": "links",

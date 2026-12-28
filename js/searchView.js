@@ -1,5 +1,6 @@
 // js/searchView.js
 
+import { askAboutDeletions } from "./nostr/deletions.js";
 import { nostrClient } from "./nostrClientFacade.js";
 import { getApplication } from "./applicationContext.js";
 import { renderChannelVideosFromList } from "./channelProfile.js";
@@ -9,6 +10,7 @@ import { sanitizeProfileMediaUrl } from "./utils/profileMedia.js";
 import { devLogger } from "./utils/logger.js";
 import { attachFeedInfoPopover } from "./ui/components/FeedInfoPopover.js";
 import { setHashView } from "./hashView.js";
+import { isHiddenBySite } from "./hiddenBySite.js";
 import {
   buildSearchHashFromState,
   getSearchFilterState,
@@ -626,7 +628,7 @@ async function performProfileSearch(query, token) {
     if (currentSearchToken !== token) return [];
 
     // Convert map to array and sort by something relevant (maybe creation time or exact match?)
-    return Array.from(uniqueProfiles.values());
+    return Array.from(uniqueProfiles.values()).filter(({ pubkey }) => !isHiddenBySite(pubkey));
 }
 
 async function performVideoSearch(query, token, filters = {}) {
@@ -714,6 +716,7 @@ async function performVideoSearch(query, token, filters = {}) {
                     }
                     return vid;
                 }).filter(Boolean);
+                askAboutDeletions(nostrClient, relayVideos);
             }
         } catch (e) {
             devLogger.warn("Video search error", e);

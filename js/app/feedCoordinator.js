@@ -18,6 +18,13 @@ import {
   registerMostZappedFeed as registerMostZappedFeedPipeline,
   buildMostZappedFeedRuntime,
 } from "../feedEngine/mostZappedFeed.js";
+import { videoKey } from "../utils/videoKey.js";
+
+/** True only when the library says so; before the first connection there's no answer. */
+const noRelayConnected = (pool) => {
+  const states = pool?.listConnectionStatus?.();
+  return states ? ![...states.values()].some(Boolean) : false;
+};
 
 /**
  * @param {object} deps - Injected dependencies.
@@ -28,6 +35,7 @@ export function createFeedCoordinator(deps) {
     devLogger,
     userLogger,
     nostrClient,
+    accessControl = null,
     watchHistoryService,
     subscriptions,
     getSidebarLoadingMarkup,
@@ -850,7 +858,11 @@ export function createFeedCoordinator(deps) {
         this.feedTelemetryState?.activeFeed === activeFeed &&
         ownsView(this, view, container);
       const normalizedReason = typeof reason === "string" ? reason : undefined;
-      const fallback = Array.isArray(fallbackVideos) ? fallbackVideos : [];
+      // The fallback has not been through the kids filters, so For Kids never uses it.
+      const fallback =
+        feedType !== FEED_TYPES.KIDS && Array.isArray(fallbackVideos)
+          ? fallbackVideos
+          : [];
       let runtime = {};
       let metadataModifier = (m) => m;
 
@@ -1154,6 +1166,11 @@ export function createFeedCoordinator(deps) {
             initialRefreshPromise = promise;
           }
         },
+        onAnswered: () => {
+          if (isCurrentLoad() && this.latestListIsEmpty) {
+            void refreshMethod({ reason: "answered", fallbackVideos: [] });
+          }
+        },
       });
 
       if (!isCurrentLoad()) return;
@@ -1259,17 +1276,17 @@ export function createFeedCoordinator(deps) {
 
     /**
      * Returns true if there's at least one strictly older version
-     * (same videoRootId, created_at < current) which is NOT deleted.
+     * (same author and videoRootId, created_at < current) which is NOT deleted.
      */
     hasOlderVersion(video, allEvents) {
       if (!video || !video.videoRootId) return false;
 
-      const rootId = video.videoRootId;
+      const key = videoKey(video);
       const currentTs = video.created_at;
 
       // among ALL known events (including overshadowed), find older, not deleted
       const olderMatches = allEvents.filter(
-        (v) => v.videoRootId === rootId && v.created_at < currentTs && !v.deleted
+        (v) => videoKey(v) === key && v.created_at < currentTs && !v.deleted
       );
       return olderMatches.length > 0;
     },
@@ -1901,6 +1918,13 @@ export function createFeedCoordinator(deps) {
       feedState.activePlayback = null;
     },
 
+    /** The words for an empty list have changed. Somebody who is elsewhere by now keeps that page. */
+    drawEmptyListAgain() {
+      if (this.latestListIsEmpty && this.videoListView?.container?.isConnected) {
+        return this.renderVideoList({ videos: [], metadata: this.videoListView.state?.feedMetadata });
+      }
+    },
+
     async renderVideoList(payload) {
       if (!this.videoListView) {
         return;
@@ -1923,6 +1947,23 @@ export function createFeedCoordinator(deps) {
         if (payload.metadata && typeof payload.metadata === "object") {
           metadata = { ...payload.metadata };
         }
+      }
+
+      // A list with a sentence of its own, such as an empty playlist, isn't waiting.
+      this.latestListIsEmpty = !videos.length && !metadata?.emptyStateMessage;
+      if (this.latestListIsEmpty && this.nostrService?.isWaitingForRelays?.()) {
+        this.videoListView.showLoading("Fetching videos\u2026");
+        return;
+      }
+      if (!videos.length && noRelayConnected(nostrClient?.pool)) {
+        metadata = { ...metadata, noRelayConnected: true };
+      } else if (this.latestListIsEmpty && accessControl) {
+        const approvedList = accessControl.approvedList();
+        if (approvedList === "asking") {
+          this.videoListView.showLoading("Fetching videos\u2026");
+          return;
+        }
+        metadata = { ...metadata, approvedList, inviteOnly: accessControl.whitelistMode() };
       }
 
       this.latestFeedMetadata = metadata;

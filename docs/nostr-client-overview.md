@@ -20,15 +20,24 @@ The client maintains three primary state maps to ensure data consistency:
 
 *   **`activeMap`** (`Map<string, VideoObject>`):
     *   The "materialized view" used by the UI.
-    *   Keys are `videoRootId` (prefixed with `ROOT:`) for versioned edits, or `pubkey:dTag` for addressable events.
+    *   Keys are the author and `videoRootId` (`ROOT:<pubkey>:<videoRootId>`) for versioned edits, or `pubkey:dTag` for addressable events.
     *   Values are the *latest* valid version of the video.
     *   **Invariant**: Only one entry exists per "video entity", ensuring the UI displays the most recent edit.
 
 *   **`tombstones`** (`Map<string, timestamp>`):
-    *   Tracks deletions (Kind 5).
-    *   Keys are the `activeKey` of the deleted item.
+    *   Tracks deletions ("deleted" entries and Kind 5).
+    *   Keys name the author and the video's number, its address, or one version.
     *   Values are the timestamp of the deletion.
     *   **Invariant**: Events older than the tombstone are strictly ignored, preventing "zombie" events from reappearing.
+
+## Lists Are Checked Before They Count
+
+A list decides what is shown and where things are sent, and a person's own ones are saved again. So `js/nostr/listCheck.js` checks the signature of every list as it comes in from a relay: the admins' and community lists, subscriptions, blocks, topics, follows, relay lists and file servers. One that doesn't pass counts as not there, and the next relay's copy is used.
+
+*   **The admins' lists** are kept in the browser with their dates. An older copy from a relay doesn't replace a newer one.
+*   **Profiles** (kind 0) are checked in the same place.
+*   **Mute lists** (kind 10000) are checked for accounts whose list is fetched with `fetchListIncrementally`.
+*   **In tests**, sign lists with a real key. `tests/test-helpers/made-up-admin.mjs` makes an account of the tests' own the site's admin.
 
 ## Data Ingestion Flow
 
@@ -81,8 +90,21 @@ The `revertVideo` method publishes a new version of the video where the content 
 The `deleteAllVersions` method attempts to physically remove data from relays (NIP-09):
 1.  **Hydration**: Fetches the full history to identify every Event ID (`e` tags) and Address (`a` tags).
 2.  **Tombstone**: Publishes a "Soft Delete" event to ensure immediate hiding.
-3.  **Pruning**: Publishes a Kind 5 (Deletion) event listing *all* historical IDs. Relays respecting NIP-09 will delete the data.
-4.  **Local Guard**: A local tombstone is recorded to prevent the client from re-displaying cached versions.
+3.  **Pruning**: Publishes a Kind 5 (Deletion) event listing all historical IDs and addresses, but not the "deleted" entries: they stay, so that they beat an old copy from a relay that missed the deletion. The request's time is just before theirs.
+4.  **Every relay's own answer**: `js/nostr/sendDeletion.js` returns `places`: one `{ url, state, isTaken }` for each relay. `state` is what stands there now: `gone`, `refused` (it still gives a version out) or `waiting` (no answer). `isTaken` is true once the relay has taken the deletion, and only that lets a file go. The page's words come from `js/app/deletionWords.js`. A silent relay is kept in `bitvid:deletionsWaiting:v1` (signed events only, 30 days at most) and tried again after 15 s, 1, 5 and then every 15 minutes while the page is open, when the connection is back, and at the next visit.
+
+### Reading deletions
+`js/nostr/deletions.js` and `js/nostr/tombstones.js`:
+
+*   A "deleted" entry counts without a title or an address too. A Kind 5 counts for its author's own videos. Both are checked in `js/nostr/listCheck.js`, where every relay's events pass, whatever was asked for.
+*   What is deleted is remembered by the video's number, its address or a version's ID, always with the author, and covers what was there up to that time. A later version counts again.
+*   bitvid's own videos in a list are asked about once a visit, with small questions that nothing waits for. `videos:gone` then takes them out of every open list, and closes the player.
+*   A link waits at most 1.5 s for the question and says "This video was deleted by its author."
+*   Videos from other apps aren't asked about.
+5.  **Local Guard**: Once at least one relay has taken the marker or the Kind 5 event, a local tombstone is recorded to prevent the client from re-displaying cached versions. When no relay has confirmed either, nothing is marked: the video stays in sight, its file stays in storage, and the page says so.
+
+### What the page shows
+`js/app/listAfterChange.js` listens for `videos:deleted` and `videos:edited`. It takes a deleted card away, or shows the edited version, from the page's own copy at once. Then it draws the open lists again, and once more after a load that was still running. It doesn't wait for a relay to send the change back, but a delete that no relay has confirmed changes nothing.
 
 ## Direct Messages
 
@@ -104,11 +126,21 @@ The `sendDirectMessage` method automatically selects the appropriate protocol ba
 
 ## Caching Strategy (`EventsCacheStore`)
 
-To provide an "app-like" experience, the client persists its state to IndexedDB (`bitvid-events-cache`).
+To provide an "app-like" experience, the client persists its state to IndexedDB (`bitvid-events-cache-3`). `js/nostr/forgetOlderVideos.js` removes what earlier versions kept under other names.
 
 *   **Fingerprinting**: To minimize I/O, the store tracks JSON fingerprints (hashes) of all persisted events.
 *   **Incremental Persistence**: Only changed events (where fingerprint differs) are written to IDB during a snapshot.
 *   **Stale-While-Revalidate**: On startup (`init()`), the client immediately loads data from IDB to render the UI, then connects to relays to fetch updates.
+
+## What the Start Waits For
+
+*   **The view** (heading and "Loading…") stands as soon as the page's own files are there. No relay is needed.
+*   **The lists of videos** of a signed-out visitor begin once the admins' lists are read (`js/app/openListsEarly.js`): from this browser on a later visit, on a first visit from a relay that has them, after every relay connected by then has answered. "Read" means that a relay had the block list itself, also an empty one. A relay without it says nothing, and "nothing" isn't kept in the browser.
+*   **Five seconds at most.** If nobody has answered with the lists by then, the videos come without them. bitvid goes on asking, at growing intervals, and what turns out to be blocked goes. The built-in list (`js/neverShown.js`) holds from the first card on.
+*   **Somebody who is signed in** waits for the whole start, because their own lists come with it. So do pages that aren't lists of videos, and links to a video.
+*   **Every other relay goes on connecting.** `poolReady` resolves before the relays are connected, `init()` when each has connected or given up. A question gives up on a relay after 4.4 seconds; if that relay opens later, the live questions are asked again.
+*   **Reports** about the videos are asked for before their cards are drawn. The list waits for the relays that are connected, or while none is, for the first that answers, one second at most; what another one answers later reaches the cards that stand there (`ModerationService._backfillReports`).
+*   **Late videos** join behind the cards that are on the screen during the first 30 seconds (`VideoListView.keepPlacesOnScreen`).
 
 ## Signer Integration
 
@@ -128,8 +160,26 @@ Maintaining these invariants is critical for the stability of the application:
     *   *Violation*: If two versions of the same video exist in `activeMap`, the UI will duplicate the card or flicker.
 2.  **Tombstone Authority**: Any event, regardless of its source (relay or cache), MUST be discarded if its `created_at` is older than the timestamp in `tombstones.get(activeKey)`.
     *   *Violation*: Deleted videos will reappear ("zombie events").
-3.  **History Integrity**: All versions in a history chain must share the same `videoRootId` (V3) or `d` tag (V2).
+3.  **History Integrity**: All versions in a history chain must share the same author and the same `videoRootId` (V3) or `d` tag (V2). Two authors may both call a video "video1", so compare videos with `videoKey` (`js/utils/videoKey.js`), never by `videoRootId` alone.
     *   *Violation*: The history log will be fragmented or incomplete.
+
+## Saving a Profile
+
+A profile (kind 0) is replaced as a whole, so everything that isn't sent again is gone. `js/ownProfile.js` is the only place that writes one:
+
+*   `readOwnProfile` asks every relay and takes the newest event that its owner signed. The browser's profile cache holds only what bitvid shows, so it never fills the form.
+*   `withChanges` writes the changed fields anew and keeps every other field exactly as it was. Tags stay too.
+*   It is read once more right before signing. Where the same field changed elsewhere, the form says so and nothing is saved.
+
+## The Address of a Tip
+
+`js/payments/creatorAddress.js` reads it right before a tip: the newest profile that the creator signed counts, and none that is older than one this browser has checked before. The tip form asks when it opens, and "Send" uses that answer for a minute. Without a checked address nothing is sent. In tests, hand `ZapController` a `payments.readCreatorAddress`.
+
+### When a Payment Gets No Answer
+
+`js/payments/paymentOutcome.js` decides what is known. After a refusal from its list (`isRefusal`) nothing was paid. After anything else, silence included, the wallet is asked about that very invoice with `lookup_invoice`. If that brings no clear answer, the error carries `paymentUnclear`.
+
+Both tip forms hand what is open to `js/payments/openTip.js`. It keeps it for that account and that video or channel, for this visit, and forgets it only when nothing was paid (`mayForgetTip`). `payOpenTip` sends a part that may have been paid with the same invoice (`sendPayment(…, { again: true })`): the wallet is asked first, and a refusal because it is already paid counts as paid. When the invoice is over, a new one is made only after the person presses "Send it again" (`js/ui/openTipForm.js`).
 
 ## Common Pitfalls
 

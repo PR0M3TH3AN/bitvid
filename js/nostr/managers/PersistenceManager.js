@@ -1,11 +1,13 @@
 import { EventsCacheStore } from "./EventsCacheStore.js";
+import { forgetOlderVideos } from "../forgetOlderVideos.js";
 import { isAudioOnlyVideoObject } from "../nip71.js";
+import { isNeverShownVideo } from "../../neverShown.js";
 import { devLogger, userLogger } from "../../utils/logger.js";
 import { isDevMode } from "../../config.js";
 import { NOTE_TYPES } from "../../nostrEventSchemas.js";
 import { CACHE_POLICIES } from "../cachePolicies.js";
 
-const EVENTS_CACHE_STORAGE_KEY = "bitvid:eventsCache:v1";
+const EVENTS_CACHE_STORAGE_KEY = "bitvid:eventsCache:v3";
 const EVENTS_CACHE_TTL_MS = CACHE_POLICIES[NOTE_TYPES.VIDEO_POST]?.ttl ?? (10 * 60 * 1000);
 const EVENTS_CACHE_PERSIST_DELAY_MS = 450;
 const EVENTS_CACHE_IDLE_TIMEOUT_MS = 1500;
@@ -46,6 +48,7 @@ export class PersistenceManager {
     }
 
     this.hasRestoredLocalData = true;
+    forgetOlderVideos();
 
     const restoredFromIndexedDb = await this.restoreFromIndexedDb();
     if (restoredFromIndexedDb) {
@@ -157,7 +160,7 @@ export class PersistenceManager {
 
       // Drop audio-only notes (podcasts/music) cached before the audio guard
       // existed so they don't get rehydrated into the feed. See TODO #60.
-      if (isAudioOnlyVideoObject(video)) {
+      if (isNeverShownVideo(video) || isAudioOnlyVideoObject(video)) {
         continue;
       }
 

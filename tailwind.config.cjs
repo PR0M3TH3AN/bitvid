@@ -361,6 +361,14 @@ module.exports = {
           "var(--font-size-base)",
           { lineHeight: "var(--line-height-base)" }
         ],
+        "min-14": [
+          "var(--font-size-min-14)",
+          { lineHeight: "var(--line-height-base)" }
+        ],
+        "min-16": [
+          "var(--font-size-min-16)",
+          { lineHeight: "var(--line-height-base)" }
+        ],
         lg: ["var(--font-size-lg)", { lineHeight: "var(--line-height-base)" }],
         xl: [
           "var(--font-size-xl)",

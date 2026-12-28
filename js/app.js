@@ -14,6 +14,8 @@ import {
   ENABLE_NIP17_RELAY_WARNING,
 } from "./config.js";
 import { accessControl } from "./accessControl.js";
+import { isHiddenBySite } from "./hiddenBySite.js";
+import { describeListProblem } from "./adminListWords.js";
 import { extractBtihFromMagnet, safeDecodeMagnet } from "./magnetUtils.js";
 import { deriveTorrentPlaybackConfig } from "./playbackUtils.js";
 import {
@@ -57,7 +59,12 @@ import {
   registerWatchHistoryFeed,
 } from "./feedEngine/index.js";
 import watchHistoryService from "./watchHistoryService.js";
-import r2Service from "./services/r2Service.js";
+import { FILE_NOTES } from "./app/fileNotes.js";
+import { describeDeletion, describeLateAnswer } from "./app/deletionWords.js";
+import { DELETED_MESSAGE } from "./nostr/deletions.js";
+import { keepSendingDeletions } from "./nostr/sendDeletion.js";
+import { openListsEarly } from "./app/openListsEarly.js";
+import { removeUnusedFiles } from "./services/sharedFiles.js";
 import storageService from "./services/storageService.js";
 import { storageSyncService } from "./services/storageSyncService.js";
 import { createWalletSyncService } from "./services/walletSyncService.js";
@@ -82,6 +89,7 @@ import {
   refreshActiveChannelVideoGrid,
   clearChannelVideoCardRegistry,
 } from "./channelProfile.js";
+import { showVideoChange } from "./app/listAfterChange.js";
 import { isWatchHistoryDebugEnabled } from "./watchHistoryDebug.js";
 import { devLogger, userLogger } from "./utils/logger.js";
 import createPopover from "./ui/overlay/popoverEngine.js";
@@ -91,10 +99,8 @@ import { buildDmRelayListEvent, buildShareEvent } from "./nostrEventSchemas.js";
 import {
   publishEventToRelays,
   assertAnyRelayAccepted,
-  assertAnyRelayAcceptedOrUnconfirmed,
   describePublishOutcome,
   readRelayPublishSummary,
-  anyRelayAcceptedInSummaries,
 } from "./nostrPublish.js";
 import {
   getActiveSigner,
@@ -112,6 +118,9 @@ import {
 } from "./nostr/ensureSignerDecision.js";
 import { showPasswordPrompt } from "./ui/promptDialog.js";
 import { queueSignEvent } from "./nostr/signRequestQueue.js";
+import { whyNotPublished, whyNotSigned } from "./nostr/whyNotSigned.js";
+import { forgetRefusalOnPress, justRefused, onOtherAccount } from "./nostr/ownAccount.js";
+import { onSignerWait } from "./nostr/signerWait.js";
 import {
   DEFAULT_NIP07_CORE_METHODS,
   DEFAULT_NIP07_PERMISSION_METHODS,
@@ -323,6 +332,9 @@ class Application {
 
     const { modalManager } = this.bootstrapper.initialize();
     this.modalManager = modalManager;
+    onOtherAccount((message) => this.showError(message));
+    forgetRefusalOnPress(globalThis.document);
+    onSignerWait((isWaiting) => this.showSignerWait(isWaiting));
 
     this.creatorProfileController = new CreatorProfileController({
       services: { nostrClient },
@@ -541,7 +553,6 @@ class Application {
       state: {
         getPubkey: () => this.pubkey,
         getBlacklistedEventIds: () => this.blacklistedEventIds,
-        getVideosMap: () => this.videosMap,
       },
       ui: {
         getEditModal: () => this.editModal,
@@ -549,7 +560,6 @@ class Application {
         showSuccess: (msg) => this.showSuccess(msg),
       },
       callbacks: {
-        loadVideos: () => this.loadVideos(),
         forceRefreshAllProfiles: () => this.forceRefreshAllProfiles(),
         isAuthorBlocked: (pubkey) => this.isAuthorBlocked(pubkey),
       },
@@ -561,28 +571,7 @@ class Application {
 
     this.revertModalController = new RevertModalController({
       revertModal: this.modalManager?.revertModal,
-      services: {
-        nostrService: this.nostrService,
-        nostrClient: nostrClient,
-      },
-      state: {
-        getPubkey: () => this.pubkey,
-        getBlacklistedEventIds: () => this.blacklistedEventIds,
-      },
-      ui: {
-        showError: (msg) => this.showError(msg),
-        showSuccess: (msg) => this.showSuccess(msg),
-      },
-      callbacks: {
-        loadVideos: () => this.loadVideos(),
-        forceRefreshAllProfiles: () => this.forceRefreshAllProfiles(),
-        isAuthorBlocked: (pubkey) => this.isAuthorBlocked(pubkey),
-      },
-      helpers: {
-        normalizeActionTarget: (t) => this.normalizeActionTarget(t),
-        resolveVideoActionTarget: (opts) => this.resolveVideoActionTarget(opts),
-        formatAbsoluteTimestamp: (ts) => this.formatAbsoluteTimestamp(ts),
-      },
+      ui: { showError: (msg) => this.showError(msg) },
     });
 
     this.handleShareNostrSignerChange = () => {
@@ -608,6 +597,7 @@ class Application {
         devLogger,
         userLogger,
         nostrClient,
+        accessControl,
         watchHistoryService,
         subscriptions,
         getSidebarLoadingMarkup,
@@ -844,6 +834,7 @@ class Application {
   isAuthorBlocked(pubkey) {
     try {
       const normalized = this.normalizeHexPubkey(pubkey);
+      if (isHiddenBySite(normalized)) return true;
       if (userBlocks && typeof userBlocks.isBlocked === "function") {
         if (normalized && userBlocks.isBlocked(normalized)) {
           return true;
@@ -992,9 +983,9 @@ class Application {
     ]);
   }
 
-  async _initTrustedSeeds() {
+  async _initTrustedSeeds(options) {
     try {
-      await bootstrapTrustedSeeds();
+      await bootstrapTrustedSeeds(options);
     } catch (error) {
       devLogger.warn("[app.init()] Trusted seed bootstrap failed:", error);
     }
@@ -1014,6 +1005,14 @@ class Application {
   }
 
   async _initAccessControl() {
+    // Goes on until a relay has the lists. An empty page says after a while that it can't show any.
+    const longEnough = new Promise((resolve) => setTimeout(() => resolve(false), 15000));
+    void Promise.race([accessControl.readFromHolder(), longEnough]).then((read) => {
+      if (!read) {
+        accessControl.gaveUpWaiting = true;
+        this.drawEmptyListAgain();
+      }
+    });
     const aclRefreshPromise = accessControl
       .refresh()
       .then(() => {
@@ -1054,9 +1053,8 @@ class Application {
     // localStorage cache (every visit after the first), canAccess() is already
     // accurate, so DON'T serialize boot behind the relay refresh — it continues
     // in the background and the whitelist/blacklist change listeners re-filter
-    // the grids + re-apply trusted seeds when it lands. This was the
-    // "Fetching moderation filters…" cold-start stall (up to 15s before the
-    // feed could even start).
+    // the grids + re-apply trusted seeds when it lands. Waiting here was the
+    // cold-start stall (up to 15s before the feed could even start).
     if (accessControl.isHydrated?.()) {
       void aclRefreshPromise.then(refreshAdminPane);
       return;
@@ -1075,68 +1073,6 @@ class Application {
 
     await Promise.race([aclRefreshPromise, timeoutPromise]);
     refreshAdminPane();
-  }
-
-  async _syncSessionActorBlacklist(trigger) {
-    if (this.pubkey) {
-      return;
-    }
-
-    const sessionActorPubkey = nostrClient.sessionActor?.pubkey;
-    if (!sessionActorPubkey) {
-      return;
-    }
-
-    const blacklist = accessControl.getBlacklist();
-    try {
-      await userBlocks.seedBaselineDelta(
-        sessionActorPubkey,
-        Array.from(blacklist || []),
-      );
-    } catch (error) {
-      devLogger.warn(
-        `[app.init()] Failed to sync session actor blacklist${
-          trigger ? ` (${trigger})` : ""
-        }:`,
-        error,
-      );
-    }
-  }
-
-  async _handleSessionActorReady({ pubkey, reason } = {}) {
-    if (this.pubkey) {
-      return;
-    }
-
-    const normalizedPubkey = this.normalizeHexPubkey(pubkey);
-    if (!normalizedPubkey) {
-      return;
-    }
-
-    const triggerLabel = reason ? `session-actor-${reason}` : "session-actor";
-    await this._syncSessionActorBlacklist(triggerLabel);
-
-    const refreshReason = "session-actor-ready";
-    if (typeof this.refreshVisibleModerationUi === "function") {
-      try {
-        this.refreshVisibleModerationUi({ reason: refreshReason });
-      } catch (error) {
-        devLogger.warn(
-          "[app.init()] Failed to refresh moderation UI after session actor:",
-          error,
-        );
-      }
-    } else {
-      this.refreshAllVideoGrids({
-        reason: refreshReason,
-        forceMainReload: true,
-      }).catch((error) => {
-        devLogger.warn(
-          "[app.init()] Failed to refresh video grids after session actor:",
-          error,
-        );
-      });
-    }
   }
 
   async _initNostr() {
@@ -1172,6 +1108,8 @@ class Application {
   }
 
   _initAccessControlListeners() {
+    // On a first visit the list was read before anybody listened for it.
+    this._rebuildBlacklistedEventIds();
     if (typeof accessControl.onEventBlacklistChange === "function") {
       accessControl.onEventBlacklistChange(() => {
         this._rebuildBlacklistedEventIds();
@@ -1200,11 +1138,6 @@ class Application {
 
     if (typeof accessControl.onBlacklistChange === "function") {
       accessControl.onBlacklistChange(() => {
-        this._syncSessionActorBlacklist("blacklist-change");
-        if (this.isUserLoggedIn()) {
-          return;
-        }
-
         const refreshReason = "admin-blacklist-change";
         this.refreshAllVideoGrids({
           reason: refreshReason,
@@ -1348,13 +1281,26 @@ class Application {
     await this._initNostr();
   }
 
-  async initializeDataAndSession() {
-    await this._initTrustedSeeds();
+  async prepareLists() {
+    await this._initTrustedSeeds({ waitForLists: false });
     this._initViewCounter();
+    this._initAccessControlListeners();
+    // What is deleted, edited or muted from here on changes the cards too.
+    this.setupEventListeners();
+  }
+
+  async initializeDataAndSession() {
+    this.listsPrepared = await this.listsOpened;
+    if (!this.listsPrepared) {
+      await this._initTrustedSeeds();
+      this._initViewCounter();
+    }
     await this._initAccessControl();
 
     await this._initSessionActor();
-    this._initAccessControlListeners();
+    if (!this.listsPrepared) {
+      this._initAccessControlListeners();
+    }
   }
 
   initializeUserInterface() {
@@ -1366,12 +1312,22 @@ class Application {
   }
 
   async finalizeInitialization() {
-    this.setupEventListeners();
+    if (!this.listsPrepared) {
+      this.setupEventListeners();
+    }
     await this._initWatchHistory();
-    this.checkUrlParams();
+    // Somebody who opened a video from the list meanwhile keeps that one.
+    if (!this.currentVideo) {
+      this.checkUrlParams();
+    }
   }
 
-  async init() {
+  /**
+   * @param {object} [when]
+   * @param {() => void} [when.pageReady]  a view may be shown, without its videos
+   * @param {() => void} [when.listsReady] the lists of videos may begin
+   */
+  async init({ pageReady, listsReady } = {}) {
     try {
       await this.initializeServices();
 
@@ -1379,8 +1335,24 @@ class Application {
 
       // Initialize UI listeners early so buttons are responsive while network connects
       this.initializeUserInterface();
+      pageReady?.();
 
-      await this.initializeNetwork();
+      const network = this.initializeNetwork();
+      this.listsOpened = openListsEarly(this, {
+        poolReady: Promise.race([nostrClient.poolReady, network]),
+        accessControl,
+        dialogs: modalPromise,
+      }).then(
+        (open) => {
+          if (open) listsReady?.();
+          return open;
+        },
+        (error) => {
+          devLogger.warn("[app.init()] The lists begin with the rest:", error);
+          return false;
+        },
+      );
+      await network;
       await modalPromise;
 
       await this.initializeDataAndSession();
@@ -1635,7 +1607,7 @@ class Application {
       return false;
     }
 
-    if (userBlocks?.isBlocked?.(normalized)) {
+    if (isHiddenBySite(normalized) || userBlocks?.isBlocked?.(normalized)) {
       return true;
     }
 
@@ -2164,7 +2136,7 @@ class Application {
       case "storage-error":
         return "Unable to update moderation settings. Please try again.";
       default:
-        return "Unable to update moderation settings. Please try again.";
+        return describeListProblem(code) || "Unable to update moderation settings. Please try again.";
     }
   }
 
@@ -2199,20 +2171,20 @@ class Application {
 
     switch (code) {
       case "nip04-missing":
-        return "Your Nostr extension must support NIP-04 to manage private block lists.";
+        return "Your Nostr extension must support NIP-04 to hide creators.";
       case "extension-permission-denied":
-        return "Your Nostr extension denied the encryption permissions needed to update your block list.";
+        return "Your Nostr extension denied the encryption permissions needed to change your hidden creators.";
       case "extension-encryption-permission-denied":
-        return "Your Nostr extension denied the encryption permissions needed to update your block list.";
+        return "Your Nostr extension denied the encryption permissions needed to change your hidden creators.";
       case "sign-event-missing":
       case "signer-missing":
-        return "Connect a Nostr signer that can encrypt and sign updates before managing block lists.";
+        return "Connect a Nostr signer that can encrypt and sign updates before hiding creators.";
       case "nostr-extension-missing":
-        return "Connect a Nostr extension before updating your block list.";
+        return "Connect a Nostr extension before hiding creators.";
       case "invalid":
-        return "Unable to block that account. Please try again.";
+        return "Couldn't hide this creator. Try again.";
       case "self":
-        return "You cannot block yourself.";
+        return "You cannot hide yourself.";
       default:
         return "";
     }
@@ -2229,6 +2201,8 @@ class Application {
     }
 
     switch (code) {
+      case "list-not-saved":
+        return error.message;
       case "hashtag-preferences-missing-pubkey":
         return "Select a profile before managing hashtag preferences.";
       case "hashtag-preferences-missing-signer":
@@ -2542,7 +2516,7 @@ class Application {
       return "Enable permissions to load your subscriptions and hashtag preferences.";
     }
     if (needsBlocks) {
-      return "Unlock private lists to load your block list.";
+      return "Unlock private lists to load your hidden creators.";
     }
     if (needsSubscriptions) {
       return "Enable permissions to load your subscriptions.";
@@ -2937,6 +2911,10 @@ class Application {
         await this.loadKidsVideos(forceMainReload);
       } else if (this.isFeedActive("explore")) {
         await this.loadExploreVideos(forceMainReload);
+      } else if (this.isFeedActive("trending")) {
+        await this.loadTrendingVideos(forceMainReload);
+      } else if (this.isFeedActive("most-zapped")) {
+        await this.loadMostZappedVideos(forceMainReload);
       } else {
         await this.loadVideos(forceMainReload);
       }
@@ -3055,6 +3033,38 @@ class Application {
    * Setup general event listeners for logout, modals, etc.
    */
   setupEventListeners() {
+    for (const changed of ["videos:deleted", "videos:edited"]) {
+      this.nostrService?.on?.(changed, (detail) => {
+        showVideoChange(this, detail, {
+          subscriptions,
+          refreshChannelGrid: refreshActiveChannelVideoGrid,
+        }).catch((error) => devLogger.error("Failed to show a changed video:", error));
+      });
+    }
+
+    // A relay has said that videos are deleted: they leave every open list.
+    this.nostrService?.on?.("videos:gone", ({ videos = [] } = {}) => {
+      const reverts = videos.map(({ id }) => ({ targetId: id }));
+      showVideoChange(this, { result: { reverts } }, {
+        subscriptions,
+        refreshChannelGrid: refreshActiveChannelVideoGrid,
+      }).catch((error) => devLogger.error("Failed to show a deletion:", error));
+      const isOpen = ({ id, pubkey }) => id && id === this.currentVideo?.id && pubkey !== this.pubkey;
+      if (videos.some(isOpen)) {
+        void this.hideModal();
+        this.showError(DELETED_MESSAGE, { stays: true });
+      }
+    });
+    this.waitingDeletions = keepSendingDeletions(
+      () => nostrClient.ensurePool(),
+      (answer) => {
+        // Only for the person whose video it was.
+        if (answer.pubkey === this.pubkey) {
+          this.showStatus(describeLateAnswer(answer), { autoHideMs: 8000, showSpinner: false });
+        }
+      },
+    );
+
     if (moderationService && typeof moderationService.on === "function") {
       moderationService.on("trusted-mutes", () => {
         if (!this.isUserLoggedIn()) {
@@ -3253,7 +3263,7 @@ class Application {
       throw error;
     }
 
-    const signer = await nostrClient.ensureActiveSignerForPubkey(normalized);
+    const signer = await nostrClient.ensureActiveSignerForPubkey(normalized, { toSign: true });
     if (!signer || typeof signer.signEvent !== "function") {
       const error = new Error(
         "An active signer with signEvent support is required to publish DM relays.",
@@ -3308,18 +3318,11 @@ class Application {
       signedEvent,
     );
 
-    // An all-timeout (unconfirmed) publish of the replaceable DM relay list is a
-    // soft success — sent + almost always persisted; don't error/revert. Explicit
-    // rejections still throw.
-    const publishSummary = assertAnyRelayAcceptedOrUnconfirmed(publishResults, {
+    // Saved only once a relay says so; silence isn't enough.
+    const publishSummary = assertAnyRelayAccepted(publishResults, {
       context: "dm relay hints update",
       message: "No relays accepted the DM relay list.",
     });
-    if (publishSummary.unconfirmed) {
-      userLogger.warn(
-        "[Application] DM relay list not acknowledged by any relay within the timeout; treating as optimistic success (reconciles on next load).",
-      );
-    }
 
     if (publishSummary.failed.length) {
       publishSummary.failed.forEach(({ url, error: relayError }) => {
@@ -3604,7 +3607,9 @@ class Application {
       relaySummary = readRelayPublishSummary(publishResult?.legacy) || null;
     } catch (err) {
       devLogger.error("Failed to publish video:", err);
-      this.showError("Failed to share video. Please try again later.");
+      this.showError(
+        whyNotPublished(err, "Failed to share video. Please try again later."),
+      );
       return false;
     }
 
@@ -4712,6 +4717,10 @@ class Application {
     return this._feed.handleFeedViewTelemetry(...args);
   }
 
+  drawEmptyListAgain() {
+    return this._feed.drawEmptyListAgain();
+  }
+
   async renderVideoList(...args) {
     this._initCoordinators();
     return this._feed.renderVideoList(...args);
@@ -4839,7 +4848,6 @@ class Application {
       context: detail.context || "card",
       canManageBlacklist: canManage,
       designSystem: detail.designSystem || this.designSystemContext,
-      onAction: detail.onAction || null,
       onClose: detail.onClose || null,
       restoreFocusOnClose: detail.restoreFocus !== false,
     });
@@ -5167,77 +5175,60 @@ class Application {
     }
 
     this.deleteModal.setBusy(true, "Deleting…");
+    // The delete empties the page's own copy, so keep the file's address.
+    const { url, thumbnail } = targetVideo;
+    const { pubkey } = this;
+    let deleteDetail = null;
+    let missing = "";
     this.showStatus("Deleting. Please wait.", { showSpinner: true });
 
     try {
-      const deleteDetail = await this.nostrService.handleFullDeleteVideo({
+      deleteDetail = await this.nostrService.handleFullDeleteVideo({
         videoRootId: rootId,
         video: targetVideo,
-        pubkey: this.pubkey,
+        pubkey,
         confirm: false,
       });
-
-      // Best-effort: remove the underlying R2/S3 object(s) now that the note(s)
-      // are gone, so the file isn't left publicly downloadable. This never
-      // blocks the delete — failures are logged only.
-      let storageLockedRemnant = false;
-      try {
-        const cleanup = await r2Service.deleteVideoStorage({
-          videos: [targetVideo],
-          pubkey: this.pubkey,
-        });
-        if (cleanup?.deleted?.length) {
-          devLogger.log(
-            `[delete] Removed ${cleanup.deleted.length} storage object(s) for the deleted video.`
-          );
-        } else if (cleanup?.skipped) {
-          devLogger.log(`[delete] Storage cleanup skipped: ${cleanup.reason}.`);
-          // The note is gone but the hosted file is still publicly downloadable
-          // because storage is locked. Warn the user so they can unlock and
-          // delete again (or remove it from their bucket manually).
-          if (cleanup.reason === "storage-locked") {
-            storageLockedRemnant = true;
-          }
-        }
-      } catch (cleanupErr) {
-        devLogger.warn(
-          "[delete] Storage cleanup failed (note deletion still succeeded):",
-          cleanupErr
-        );
+      this.waitingDeletions?.soon();
+      if (this.pubkey !== pubkey) {
+        return; // Another person's page by now.
       }
 
-      await this.loadVideos();
-      // #49 conservative delete semantics: only claim "deleted" when at least
-      // one relay ACKed something. An all-timeout run (tombstones + kind-5 sent
-      // but unconfirmed) must not read as a confirmed delete — the video may
-      // linger on relays until they catch up.
-      const deleteSummaries = [
-        ...(deleteDetail?.result?.reverts || []),
-        ...(deleteDetail?.result?.deletes || []),
-      ].map((entry) => entry?.summary);
-      if (anyRelayAcceptedInSummaries(deleteSummaries)) {
-        this.showSuccess("All versions deleted successfully!");
+      // Only what each place really answered (#49).
+      const places = deleteDetail?.result?.places || [];
+      if (places.length && places.every(({ state }) => state === "gone")) {
+        this.showSuccess(describeDeletion(places));
       } else {
-        this.showSuccess(
-          "Delete request sent, but no relay has confirmed it yet — the video may reappear until relays catch up. Check again in a bit.",
-        );
-      }
-      if (storageLockedRemnant) {
-        this.showStatus(
-          "Heads up: the hosted file is still in your storage bucket because storage is locked. Unlock storage and delete again, or remove it from your bucket manually.",
-          { autoHideMs: 12000, showSpinner: false }
-        );
+        missing = describeDeletion(places);
       }
       this.deleteModal.close();
       this.forceRefreshAllProfiles();
     } catch (err) {
       devLogger.error("Failed to delete all versions:", err);
-      this.showError("Failed to delete all versions. Please try again.");
+      if (this.pubkey === pubkey) {
+        // A version before it may be gone already.
+        const why = whyNotSigned(err);
+        this.showError(`${why} Failed to delete all versions. Please try again.`.trim());
+      }
+      return;
     } finally {
       if (this.deleteModal) {
         this.deleteModal.setBusy(false);
       }
-      this.showStatus("");
+      this.showStatus(missing, { autoHideMs: 20000, showSpinner: false });
+    }
+
+    const stays = await removeUnusedFiles({
+      isTaken: deleteDetail?.result?.confirmed === true,
+      client: this.nostrService.nostrClient,
+      pubkey,
+      files: { url, thumbnail },
+      deleted: deleteDetail,
+    });
+    const fileNote = FILE_NOTES[stays];
+    if (fileNote && this.pubkey === pubkey) {
+      const text = [missing, fileNote].filter(Boolean).join(" ");
+      this.showStatus(text, { autoHideMs: missing ? 20000 : 12000, showSpinner: false });
     }
   }
 
@@ -5452,9 +5443,10 @@ class Application {
     }
   }
 
-  showError(msg) {
+  showError(msg, options) {
     if (this.notificationController) {
-      this.notificationController.showError(msg);
+      // "Try again" alone doesn't help while the signer is on another account.
+      this.notificationController.showError(msg && (justRefused() || msg), options);
     } else if (msg) {
       userLogger.error(msg);
     }
@@ -5463,6 +5455,14 @@ class Application {
   showStatus(msg, options = {}) {
     if (this.notificationController) {
       this.notificationController.showStatus(msg, options);
+    }
+  }
+
+  showSignerWait(isWaiting) {
+    const text = "Waiting for your signer. Confirm it there.";
+    // What came after it stays.
+    if (isWaiting || this.notificationController?.statusMessage?.textContent === text) {
+      this.showStatus(isWaiting ? text : "");
     }
   }
 

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { HIDDEN_FOR_YOU, MUTED_FOR_YOU } from '../js/adminListWords.js';
 import MoreMenuController from '../js/ui/moreMenuController.js';
 
 test('copy-link action writes to clipboard and shows success', async () => {
@@ -75,7 +77,7 @@ test('blacklist-author requires moderator access and refreshes subscriptions', a
     'ensureReady',
     ['canEdit', 'npub1actor'],
     ['add', 'npub1actor', 'npub:authorhex'],
-    ['success', 'Creator added to the blacklist.'],
+    ['success', 'Blocked. Nothing of this account is shown here anymore.'],
   ]);
   assert.deepEqual(refreshedWith, {
     reason: 'admin-blacklist-update',
@@ -98,7 +100,7 @@ test('blacklist-author shows error when no moderator session is available', asyn
   });
 
   assert.deepEqual(errors, [
-    'Please login as a moderator to manage the blacklist.',
+    'Please login as a moderator to block a creator.',
   ]);
 });
 
@@ -153,7 +155,7 @@ test('block-author updates user blocks, reloads videos, and refreshes feeds', as
     ['ensureLoaded', 'actorhex'],
     ['isBlocked', 'targethex'],
     ['addBlock', 'targethex', 'actorhex'],
-    ['success', "Creator blocked. You won't see their videos anymore."],
+    ['success', HIDDEN_FOR_YOU],
     ['refreshBlockedList'],
     ['awaitUserBlockRefresh'],
     [
@@ -200,7 +202,7 @@ test('mute-author updates viewer mute list and refreshes feeds', async () => {
 
   assert.deepEqual(events, [
     ['addMute', targetHex, 'viewerhex'],
-    ['success', 'Creator muted. Their videos will be downranked in your feeds.'],
+    ['success', MUTED_FOR_YOU],
     [
       'refreshAllVideoGrids',
       { reason: 'viewer-mute-update', forceMainReload: true },
@@ -245,7 +247,7 @@ test('unmute-author removes creators from viewer mute list', async () => {
 
   assert.deepEqual(events, [
     ['removeMute', targetHex, 'viewerhex'],
-    ['success', 'Creator removed from your mute list.'],
+    ['success', 'No longer muted.'],
     [
       'refreshAllVideoGrids',
       { reason: 'viewer-mute-update', forceMainReload: true },
@@ -358,4 +360,20 @@ test('modal ⋯ trigger resolves its video via data-more-dropdown + activeVideo 
 
   assert.equal(toggled?.context, 'modal');
   assert.equal(toggled?.video, activeVideo);
+});
+
+test("a choice in a card's menu runs once", async () => {
+  const { document } = new JSDOM('').window;
+  const controller = new MoreMenuController({ callbacks: {} });
+  const ran = [];
+  controller.handleMoreMenuAction = async (action) => ran.push(action);
+
+  const video = { id: 'one', pubkey: 'authorhex' };
+  const again = ({ action }) => controller.handleMoreMenuAction(action);
+  const entry = { context: { video, canManageBlacklist: true, onAction: again } };
+  const panel = controller.createPopoverRender(entry)({ document, close() {} });
+  panel.querySelector('[data-action="blacklist-author"]').click();
+  await new Promise((resolve) => setTimeout(resolve));
+
+  assert.deepEqual(ran, ['blacklist-author']);
 });

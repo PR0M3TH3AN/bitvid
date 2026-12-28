@@ -31,6 +31,7 @@ function makeUploader() {
     storageService: null,
     getCurrentPubkey: () => "f".repeat(64),
     safeEncodeNpub: () => "npub1abc",
+    preparePicture: async (picture) => picture,
   });
   return { uploader, used };
 }

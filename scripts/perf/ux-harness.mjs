@@ -93,7 +93,7 @@ async function main() {
     localStorage.setItem("hasSeenDisclaimer", "true");
     localStorage.setItem("__bitvidTestMode__", "1");
     localStorage.setItem("__bitvidTestRelays__", JSON.stringify([url]));
-    localStorage.setItem("bitvid_admin_whitelist_mode", "false");
+    localStorage.setItem("bitvid_admin_whitelist_mode_v3", "false");
     window.__bitvidTestRelays__ = [url];
     const w = (n) => (...a) => window[n](...a);
     window.nostr = {

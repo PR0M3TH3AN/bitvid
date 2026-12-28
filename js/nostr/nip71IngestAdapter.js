@@ -12,6 +12,7 @@
 
 import { extractNip71MetadataFromTags } from "./nip71.js";
 import { extractBtihFromMagnet, extractMagnetHints } from "../magnetShared.js";
+import { isNeverShownEvent } from "../neverShown.js";
 
 const NIP71_KINDS = new Set([21, 22, 34235, 34236]);
 
@@ -129,6 +130,9 @@ export function buildVideoFromNip71Event(event = {}) {
   }
   if (!NIP71_KINDS.has(Number(event.kind))) {
     return { id: event.id, invalid: true, reason: "not a NIP-71 video kind" };
+  }
+  if (isNeverShownEvent(event)) {
+    return { id: event.id, invalid: true, reason: "not available" };
   }
   if (isBitvidMirrorEvent(event)) {
     // Our own outbound mirror — the canonical 30078 is already in the feed.

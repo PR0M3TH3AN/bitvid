@@ -12,6 +12,7 @@ import {
   loadAdminState,
   persistAdminState,
   readCachedAdminState,
+  readHeldAdminState,
 } from "./adminListStore.js";
 import { ensureNostrTools } from "./nostr/toolkit.js";
 import {
@@ -117,6 +118,10 @@ class AccessControl {
     this.eventBlacklist = new Set();
     this.whitelistEnabled = getWhitelistMode();
     this.hasLoaded = false;
+    // A relay had the lists, now or on an earlier visit. "Loaded" may mean that none had.
+    this.isRead = false;
+    this.gaveUpWaiting = false; // Nobody had them in time; bitvid still goes on asking.
+    this._reading = null;
     this.lastError = null;
     this._isRefreshing = false;
     this._refreshPromise = Promise.resolve();
@@ -333,6 +338,7 @@ class AccessControl {
 
     this.whitelistEnabled = getWhitelistMode();
     this.lastError = null;
+    this.isRead ||= state?.read === true;
 
     if (markLoaded) {
       this.hasLoaded = true;
@@ -435,7 +441,11 @@ class AccessControl {
     const operation = (async () => {
       try {
         const state = await loadAdminState();
-        this._applyState(state);
+        if (state.read || !this.isRead) {
+          this._applyState(state);
+        } else {
+          this.hasLoaded = true; // Nobody had them this time; what was read stays.
+        }
       } catch (error) {
         this.lastError = error;
         if (!this.hasLoaded && !this._hydratedFromCache) {
@@ -508,6 +518,38 @@ class AccessControl {
     return this.hasLoaded === true || this._hydratedFromCache === true;
   }
 
+  /** On an invite-only site: do we know whom to show? "here", "asking" or "missing". */
+  approvedList() {
+    if (!this.whitelistMode() || this.isRead || this._hydratedFromCache) {
+      return "here";
+    }
+    return this.gaveUpWaiting ? "missing" : "asking";
+  }
+
+  // Asks until a relay that has the lists has answered, also after the first cards.
+  // False when every relay has answered and none has them.
+  readFromHolder() {
+    this._reading ||= this._askHolders().finally(() => (this._reading = null));
+    return this._reading;
+  }
+
+  async _askHolders() {
+    for (let pause = 2000; !this.isRead; pause *= 2) {
+      const state = await readHeldAdminState().catch(() => undefined);
+      if (this.isRead) {
+        break;
+      }
+      if (state?.read) {
+        this._applyState(state);
+      } else if (state === null) {
+        return false;
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, pause));
+      }
+    }
+    return true;
+  }
+
   isSuperAdmin(npub) {
     const normalized = normalizeNpub(npub);
     return normalized ? normalized === ADMIN_SUPER_NPUB : false;
@@ -534,8 +576,27 @@ class AccessControl {
 
   // Hex-encoded whitelist pubkeys (resolved from npubs). Used by NIP-71 ingest
   // to scope its relay subscription to authors this instance already allows.
+  // Whoever is blocked isn't among them, also when still on the whitelist.
   getWhitelistPubkeys() {
-    return Array.from(this.whitelistPubkeys);
+    return Array.from(this.whitelistPubkeys).filter((hex) => !this.isBlacklisted(hex));
+  }
+
+  // On the approved list, whatever the site's switch for showing creators says.
+  // canAccess() answers "may be shown at all"; this answers "somebody looked".
+  isApprovedCreator(pubkey) {
+    const hex = normalizeHexKey(pubkey);
+    if (!hex || this.isBlacklisted(hex)) {
+      return false;
+    }
+    if (this.whitelistPubkeys.has(hex)) {
+      return true;
+    }
+    try {
+      const encode = globalThis?.NostrTools?.nip19?.npubEncode;
+      return typeof encode === "function" && this.whitelist.has(normalizeNpub(encode(hex)));
+    } catch (error) {
+      return false;
+    }
   }
 
   getBlacklist() {
@@ -604,6 +665,9 @@ class AccessControl {
   }
 
   async _persistEventBlacklist(actorNpub, nextIds) {
+    if (!this.isSuperAdmin(actorNpub)) {
+      return { ok: false, error: "not-counted" };
+    }
     try {
       await persistAdminState(actorNpub, { eventBlacklist: nextIds });
       await this.refresh();
@@ -685,113 +749,135 @@ class AccessControl {
     }
   }
 
-  async addToWhitelist(actorNpub, targetNpub) {
-    if (!this.canEditAdminLists(actorNpub)) {
-      return { ok: false, error: "forbidden" };
+  /**
+   * One change to the whitelist or the blacklist, made from the newest copies. It
+   * is done when the lists, read again, show it.
+   *
+   * @param {string} actorNpub
+   * @param {() => object} plan The new lists in the order they are sent, or `{ error }`.
+   * @param {() => boolean} isDone
+   * @param {(accepted: string[], code: string) => string} [nameProblem] What to
+   *   call it when only some of the lists got through.
+   */
+  async _changeLists(actorNpub, plan, isDone, nameProblem = (_accepted, code) => code) {
+    if (!this.isSuperAdmin(actorNpub)) {
+      return { ok: false, error: "not-counted" }; // Only the owner's lists are read.
     }
-    if (!isValidNpub(targetNpub)) {
-      return { ok: false, error: "invalid npub" };
-    }
-
-    const normalized = normalizeNpub(targetNpub);
-    if (!normalized) {
-      return { ok: false, error: "invalid npub" };
-    }
-
-    const nextWhitelist = dedupeNpubs([...this.getWhitelist(), normalized]);
-    const nextBlacklist = this.getBlacklist();
-
     try {
-      await persistAdminState(actorNpub, {
-        whitelist: nextWhitelist,
-        blacklist: nextBlacklist,
-      });
       await this.refresh();
-      return { ok: true };
+      if (!this.isRead && (await readHeldAdminState()) === undefined) {
+        return { ok: false, error: "lists-unread" };
+      }
+      const updates = plan();
+      if (updates.error) {
+        return { ok: false, error: updates.error };
+      }
+      try {
+        await persistAdminState(actorNpub, updates);
+      } catch (error) {
+        await this.refresh().catch(() => {});
+        const code = error?.code || "storage-error";
+        return { ok: false, error: nameProblem(error?.accepted || [], code) };
+      }
+      await this.refresh();
+      return isDone() ? { ok: true } : { ok: false, error: "not-counted" };
     } catch (error) {
       return { ok: false, error: error?.code || "storage-error" };
     }
+  }
+
+  _checkListChange(actorNpub, targetNpub) {
+    if (!this.canEditAdminLists(actorNpub)) {
+      return "forbidden";
+    }
+    return isValidNpub(targetNpub) ? "" : "invalid npub";
+  }
+
+  async addToWhitelist(actorNpub, targetNpub) {
+    const problem = this._checkListChange(actorNpub, targetNpub);
+    if (problem) {
+      return { ok: false, error: problem };
+    }
+    const target = normalizeNpub(targetNpub);
+    return this._changeLists(
+      actorNpub,
+      () =>
+        this.blacklist.has(target)
+          ? { error: "blocked" }
+          : { whitelist: dedupeNpubs([...this.getWhitelist(), target]) },
+      () => this.whitelist.has(target),
+    );
   }
 
   async removeFromWhitelist(actorNpub, targetNpub) {
     if (!this.canEditAdminLists(actorNpub)) {
       return { ok: false, error: "forbidden" };
     }
-
-    const normalized = normalizeNpub(targetNpub);
-    if (!normalized) {
+    const target = normalizeNpub(targetNpub);
+    if (!target) {
       return { ok: false, error: "invalid npub" };
     }
-    const nextWhitelist = this.getWhitelist().filter(
-      (value) => value !== normalized
+    return this._changeLists(
+      actorNpub,
+      () => ({ whitelist: this.getWhitelist().filter((value) => value !== target) }),
+      () => !this.whitelist.has(target),
     );
-
-    try {
-      await persistAdminState(actorNpub, { whitelist: nextWhitelist });
-      await this.refresh();
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: error?.code || "storage-error" };
-    }
   }
 
+  /**
+   * Blocks an account and takes it off the whitelist, so that undoing the block
+   * doesn't approve it again. The block goes first: it holds by itself.
+   *
+   * @returns {Promise<{ok: boolean, error?: string, wasApproved?: boolean}>}
+   */
   async addToBlacklist(actorNpub, targetNpub) {
-    if (!this.canEditAdminLists(actorNpub)) {
-      return { ok: false, error: "forbidden" };
+    const problem = this._checkListChange(actorNpub, targetNpub);
+    if (problem) {
+      return { ok: false, error: problem };
     }
-    if (!isValidNpub(targetNpub)) {
-      return { ok: false, error: "invalid npub" };
-    }
-
-    const normalized = normalizeNpub(targetNpub);
-    if (!normalized) {
-      return { ok: false, error: "invalid npub" };
-    }
-
-    const normalizedActor = normalizeNpub(actorNpub);
-    if (normalizedActor && normalized === normalizedActor) {
+    const target = normalizeNpub(targetNpub);
+    if (target === normalizeNpub(actorNpub)) {
       return { ok: false, error: "self" };
     }
-
-    if (this.isSuperAdmin(normalized) || this.isAdminEditor(normalized)) {
-      return { ok: false, error: "immutable" };
-    }
-
-    const nextBlacklist = dedupeNpubs([...this.getBlacklist(), normalized]);
-    const nextWhitelist = this.getWhitelist();
-
-    try {
-      await persistAdminState(actorNpub, {
-        blacklist: nextBlacklist,
-        whitelist: nextWhitelist,
-      });
-      await this.refresh();
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: error?.code || "storage-error" };
-    }
+    let wasApproved = false;
+    const result = await this._changeLists(
+      actorNpub,
+      () => {
+        if (this.isAdminEditor(target)) {
+          return { error: "immutable" };
+        }
+        wasApproved = this.whitelist.has(target);
+        const blacklist = dedupeNpubs([...this.getBlacklist(), target]);
+        return wasApproved
+          ? { blacklist, whitelist: this.getWhitelist().filter((value) => value !== target) }
+          : { blacklist };
+      },
+      () => this.blacklist.has(target) && !this.whitelist.has(target),
+      (accepted, code) => (accepted.includes("blacklist") ? "still-approved" : code),
+    );
+    return { ...result, wasApproved };
   }
 
+  /** Undoes a block. The account isn't approved afterwards, even if both lists had it. */
   async removeFromBlacklist(actorNpub, targetNpub) {
     if (!this.canEditAdminLists(actorNpub)) {
       return { ok: false, error: "forbidden" };
     }
-
-    const normalized = normalizeNpub(targetNpub);
-    if (!normalized) {
+    const target = normalizeNpub(targetNpub);
+    if (!target) {
       return { ok: false, error: "invalid npub" };
     }
-    const nextBlacklist = this.getBlacklist().filter(
-      (value) => value !== normalized
+    return this._changeLists(
+      actorNpub,
+      () => {
+        const blacklist = this.getBlacklist().filter((value) => value !== target);
+        return this.whitelist.has(target)
+          ? { whitelist: this.getWhitelist().filter((value) => value !== target), blacklist }
+          : { blacklist };
+      },
+      () => !this.blacklist.has(target) && !this.whitelist.has(target),
+      (accepted, code) => (accepted.includes("whitelist") ? "still-blocked" : code),
     );
-
-    try {
-      await persistAdminState(actorNpub, { blacklist: nextBlacklist });
-      await this.refresh();
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: error?.code || "storage-error" };
-    }
   }
 
   setWhitelistMode(actorNpub, enabled) {
@@ -811,7 +897,20 @@ class AccessControl {
 
     const normalizedHexCandidate = normalizeHexKey(normalized);
     if (normalizedHexCandidate) {
-      return this.blacklistPubkeys.has(normalizedHexCandidate);
+      if (this.blacklistPubkeys.has(normalizedHexCandidate)) {
+        return true;
+      }
+      // A list kept from an earlier visit is read before nip19 is there, so its
+      // hex form can still be missing.
+      const encode = globalThis.window?.NostrTools?.nip19?.npubEncode;
+      if (this.blacklist.size === 0 || typeof encode !== "function") {
+        return false;
+      }
+      try {
+        return this.blacklist.has(encode(normalizedHexCandidate));
+      } catch {
+        return false;
+      }
     }
 
     return this.blacklist.has(normalized);

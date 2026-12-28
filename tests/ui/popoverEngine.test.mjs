@@ -169,7 +169,7 @@ test("opens a popover in the overlay root and positions the panel", async () => 
 
   const overlayRoot = documentRef.getElementById("uiOverlay");
   assert.ok(overlayRoot, "overlay root should be created");
-  assert.equal(overlayRoot.getAttribute("aria-hidden"), "true");
+  assert.equal(overlayRoot.closest("[aria-hidden='true']"), null, "a screen reader finds it");
   assert.equal(overlayRoot.dataset.component, "overlay-root");
 
   const panel = documentRef.getElementById("popover-panel");
@@ -825,6 +825,8 @@ test("relocates a pre-existing in-host panel into the overlay portal on open and
   );
 
   popover.close({ restoreFocus: false });
+  assert.ok(preExistingPanel.hidden, "a closed panel is hidden by itself");
+  assert.equal(preExistingPanel.getAttribute("aria-hidden"), "true");
 
   assert.equal(
     preExistingPanel.parentNode,

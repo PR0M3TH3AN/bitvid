@@ -181,7 +181,7 @@ export class BlossomService {
    * Upload a single blob to one or more Blossom servers (mirrored). Returns the
    * primary blob descriptor's `url` (`<server>/<sha256>`) and `key` (sha256).
    */
-  async uploadFile({ file, servers, signer, type = "upload", onProgress } = {}) {
+  async uploadFile({ file, servers, signer, type = "upload", onProgress, signal } = {}) {
     if (!file) {
       throw new Error("Blossom upload requires a file.");
     }
@@ -226,6 +226,7 @@ export class BlossomService {
         uploadBlob(server, typedFile, {
           onAuth,
           onProgress: typeof onProgress === "function" ? onProgress : undefined,
+          signal,
         }),
       ),
     );
@@ -292,6 +293,7 @@ export class BlossomService {
     generateTorrent,
     onProgress,
     publishTorrentMetadata,
+    signal,
   } = {}) {
     const serverList = resolveBlossomServers({ servers });
     if (serverList.length === 0) {
@@ -304,6 +306,7 @@ export class BlossomService {
       signer,
       type: "upload",
       onProgress,
+      signal,
     });
     const videoPublicUrl = uploaded.url; // <server>/<sha256>
 
@@ -325,6 +328,7 @@ export class BlossomService {
     if (typeof generateTorrent === "function") {
       torrent = await generateTorrent({ file, videoPublicUrl });
     }
+    signal?.throwIfAborted();
 
     if (torrent?.hasValidInfoHash && torrent.torrentFile) {
       const name = typeof file?.name === "string" ? file.name : "video";

@@ -188,8 +188,9 @@ export async function deleteObject({ s3, bucket, key } = {}) {
 }
 
 /**
- * List object keys under a prefix, following pagination. Returns plain key
- * strings. `maxKeys` is a safety cap so an enormous bucket can't run unbounded.
+ * List objects under a prefix, following pagination. Returns `{ key, putAt }`;
+ * `putAt` is when the file was put there (ms), or null when the storage doesn't
+ * say. `maxKeys` is a safety cap so an enormous bucket can't run unbounded.
  */
 export async function listObjects({ s3, bucket, prefix = "", maxKeys = 5000 } = {}) {
   if (!s3 || !bucket) {
@@ -197,7 +198,7 @@ export async function listObjects({ s3, bucket, prefix = "", maxKeys = 5000 } = 
   }
 
   const { ListObjectsV2Command } = requireAwsSdk();
-  const keys = [];
+  const files = [];
   let continuationToken;
 
   do {
@@ -211,15 +212,16 @@ export async function listObjects({ s3, bucket, prefix = "", maxKeys = 5000 } = 
     const contents = Array.isArray(response?.Contents) ? response.Contents : [];
     for (const item of contents) {
       if (item && typeof item.Key === "string" && item.Key) {
-        keys.push(item.Key);
+        const putAt = new Date(item.LastModified ?? NaN).getTime();
+        files.push({ key: item.Key, putAt: Number.isFinite(putAt) ? putAt : null });
       }
     }
     continuationToken = response?.IsTruncated
       ? response.NextContinuationToken
       : undefined;
-  } while (continuationToken && keys.length < maxKeys);
+  } while (continuationToken && files.length < maxKeys);
 
-  return keys;
+  return files;
 }
 
 export async function multipartUpload({
@@ -231,6 +233,8 @@ export async function multipartUpload({
   onProgress,
   createBucketIfMissing = false,
   region,
+  signal,
+  sdk = null, // for tests
 } = {}) {
   if (!s3) {
     throw new Error("S3 client is required");
@@ -255,7 +259,7 @@ export async function multipartUpload({
     UploadPartCommand,
     CompleteMultipartUploadCommand,
     AbortMultipartUploadCommand,
-  } = requireAwsSdk();
+  } = sdk || requireAwsSdk();
 
   if (createBucketIfMissing) {
     try {
@@ -302,6 +306,7 @@ export async function multipartUpload({
       const end = Math.min(start + partSize, total);
       const chunk = file.slice(start, end);
 
+      signal?.throwIfAborted();
       const { ETag } = await s3.send(
         new UploadPartCommand({
           Bucket: bucket,
@@ -309,7 +314,8 @@ export async function multipartUpload({
           UploadId,
           PartNumber: partNumber,
           Body: chunk,
-        })
+        }),
+        ...(signal ? [{ abortSignal: signal }] : [])
       );
 
       parts.push({ ETag, PartNumber: partNumber });
@@ -321,6 +327,7 @@ export async function multipartUpload({
       }
     }
 
+    signal?.throwIfAborted();
     await s3.send(
       new CompleteMultipartUploadCommand({
         Bucket: bucket,

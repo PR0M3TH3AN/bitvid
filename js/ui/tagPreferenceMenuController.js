@@ -233,6 +233,23 @@ export default class TagPreferenceMenuController {
       return;
     }
 
+    // Show the press at once; the relays can take a while to answer.
+    const pressed = detail?.actionDetail?.button || null;
+    const pressedText = pressed?.textContent || "";
+    if (pressed) {
+      const buttons = this.popovers.get(detail.trigger)?.buttons || {};
+      [pressed, ...Object.values(buttons)].forEach((button) => {
+        if (button) button.disabled = true;
+      });
+      pressed.textContent = "Saving…";
+    }
+    const showResult = () => {
+      if (pressed) {
+        pressed.textContent = pressedText;
+        this.refreshActiveMenus();
+      }
+    };
+
     let result = false;
     try {
       switch (action) {
@@ -266,6 +283,8 @@ export default class TagPreferenceMenuController {
         this.callbacks.showError(message);
       }
       return;
+    } finally {
+      showResult();
     }
 
     if (!result) {

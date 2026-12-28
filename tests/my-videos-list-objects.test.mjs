@@ -19,7 +19,10 @@ function makeCtx(overrides = {}) {
     makeS3Client: () => ({}),
     listObjects: async (args) => {
       calls.listObjects.push(args);
-      return ["u/npub1example/a/v.mp4", "u/npub1example/b/v.mp4"];
+      return [
+        { key: "u/npub1example/a/v.mp4", putAt: 5 },
+        { key: "u/npub1example/b/v.mp4", putAt: null },
+      ];
     },
     ...overrides,
   };
@@ -80,4 +83,5 @@ test("unlocked storage lists under the user's own u/<npub>/ prefix", async () =>
     "u/npub1example/a/v.mp4",
     "u/npub1example/b/v.mp4",
   ]);
+  assert.deepEqual(result.files.map(({ putAt }) => putAt), [5, null]);
 });

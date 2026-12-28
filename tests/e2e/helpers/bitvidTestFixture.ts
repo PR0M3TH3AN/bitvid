@@ -20,6 +20,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 import { startRelay } from "../../../scripts/agent/simple-relay.mjs";
 import { finalizeEvent, getPublicKey } from "nostr-tools";
 import { WebSocket } from "ws";
+import { openPage } from "./openPage";
 import { attachCoverageAndConsoleCapture } from "./playwrightCoverageInstrumentation";
 
 // Polyfill WebSocket for node environment
@@ -33,8 +34,6 @@ const TEST_PRIVATE_KEY_HEX =
   "7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b";
 const TEST_SK = Uint8Array.from(Buffer.from(TEST_PRIVATE_KEY_HEX, "hex"));
 const TEST_PK = getPublicKey(TEST_SK);
-
-const BASE_RELAY_PORT = 8877;
 
 export interface TestVideoEvent {
   title: string;
@@ -123,7 +122,7 @@ async function gotoWithTestMode(page: Page, relayUrl: string, path = "/") {
     // Also set on window for robustness against storage clearing
     (window as any).__bitvidTestRelays__ = [url];
     // Disable whitelist mode so seeded test users work correctly
-    localStorage.setItem("bitvid_admin_whitelist_mode", "false");
+    localStorage.setItem("bitvid_admin_whitelist_mode_v3", "false");
   }, relayUrl);
 
   await page.goto(testUrl);
@@ -191,6 +190,8 @@ type BitvidFixtures = {
 // ------------------------------------------------------------------
 
 export const test = base.extend<BitvidFixtures>({
+  page: async ({ context }, use) => use(await openPage(context)),
+
   _coverageAndConsoleCapture: [
     async ({ page, browserName }, use, testInfo) => {
       const stopCapture = await attachCoverageAndConsoleCapture(page, testInfo, browserName);
@@ -201,12 +202,10 @@ export const test = base.extend<BitvidFixtures>({
   ],
 
   relay: [
-    async ({}, use, testInfo) => {
-      // Avoid port collisions when running in parallel workers
-      const port = BASE_RELAY_PORT + (testInfo.workerIndex * 2);
-      const httpPort = port + 1;
-
-      const relayInstance = startRelay(port, { httpPort });
+    async ({}, use) => {
+      // Free ports, so that neither workers nor two runs on one machine meet.
+      const relayInstance = startRelay(0);
+      const { port, httpPort } = await relayInstance.ready;
       // Attach the dynamic URLs to the relay instance for downstream fixtures
       (relayInstance as any).wsUrl = `ws://127.0.0.1:${port}`;
       (relayInstance as any).httpUrl = `http://127.0.0.1:${httpPort}`;
@@ -285,6 +284,9 @@ export const test = base.extend<BitvidFixtures>({
         if (!harness || typeof harness.setTestRelays !== "function") {
           throw new Error("setTestRelays is not available in test harness");
         }
+        // Signing in loads the relays from here again. Without this line only the
+        // relay that gotoApp named would be left after it.
+        (window as any).__bitvidTestRelays__ = urls;
         return harness.setTestRelays(urls);
       }, relays);
     });

@@ -1,6 +1,7 @@
 import { devLogger, userLogger } from "../../utils/logger.js";
 import { extractAttachmentsFromMessage, formatAttachmentSize, describeAttachment } from "../../attachments/attachmentUtils.js";
 import { formatTimeAgo } from "../../utils/formatters.js";
+import { isHiddenBySite } from "../../hiddenBySite.js";
 
 const FALLBACK_PROFILE_AVATAR = "assets/svg/default-profile.svg";
 
@@ -567,8 +568,8 @@ export class ProfileDirectMessageHelper {
     const blocksService = this.mainController.services.userBlocks;
     const isRemoteBlocked =
       blocksService && typeof blocksService.isBlocked === "function"
-        ? (pubkey) => blocksService.isBlocked(pubkey)
-        : () => false;
+        ? (pubkey) => isHiddenBySite(pubkey) || blocksService.isBlocked(pubkey)
+        : isHiddenBySite;
     const threads = allThreads.filter(
       (thread) => !thread.remoteHex || !isRemoteBlocked(thread.remoteHex),
     );

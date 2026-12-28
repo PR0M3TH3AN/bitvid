@@ -1,3 +1,4 @@
+import { whyNotPublished } from "../nostr/whyNotSigned.js";
 import { devLogger } from "../utils/logger.js";
 import { SHORT_TIMEOUT_MS } from "../constants.js";
 
@@ -131,7 +132,9 @@ export default class EngagementController {
             this.ui.showError("No relay accepted the repost attempt.");
             break;
           case "signing-failed":
-            this.ui.showError("Failed to sign the repost. Please try again.");
+            this.ui.showError(
+              whyNotPublished(result.details, "Failed to sign the repost. Please try again."),
+            );
             break;
           default:
             this.ui.showError(
@@ -161,11 +164,11 @@ export default class EngagementController {
         fragments.push("Reposted.");
       }
 
-      if (result.sessionActor) {
-        fragments.push("Boost as session user.");
-      }
-
-      this.ui.showSuccess(fragments.join(" ").trim());
+      this.ui.showSuccess(
+        result.sessionActor
+          ? "Reposted without an account. You can't undo it here."
+          : fragments.join(" "),
+      );
     } catch (error) {
       devLogger.warn("[EngagementController] Repost action failed:", error);
       this.ui.showError("Failed to repost the video. Please try again later.");
@@ -286,7 +289,9 @@ export default class EngagementController {
             this.ui.showError("No relay accepted the mirror attempt.");
             break;
           case "signing-failed":
-            this.ui.showError("Failed to sign the mirror. Please try again.");
+            this.ui.showError(
+              whyNotPublished(result.details, "Failed to sign the mirror. Please try again."),
+            );
             break;
           default:
             this.ui.showError(
@@ -316,11 +321,11 @@ export default class EngagementController {
         fragments.push("Mirrored.");
       }
 
-      if (result.sessionActor) {
-        fragments.push("Boost as session user.");
-      }
-
-      this.ui.showSuccess(fragments.join(" ").trim());
+      this.ui.showSuccess(
+        result.sessionActor
+          ? "Mirrored without an account. You can't undo it here."
+          : fragments.join(" "),
+      );
     } catch (error) {
       devLogger.warn("[EngagementController] Mirror action failed:", error);
       this.ui.showError("Failed to mirror the video. Please try again later.");

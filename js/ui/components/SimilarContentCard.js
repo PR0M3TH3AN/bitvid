@@ -520,7 +520,7 @@ export class SimilarContentCard {
     );
     button.type = "button";
     button.dataset.moderationAction = "block";
-    button.textContent = "Block";
+    button.textContent = "Hide creator";
     button.addEventListener("click", this.boundModerationBlockHandler);
     button.classList.add("pointer-events-auto");
     return button;

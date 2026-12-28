@@ -16,10 +16,13 @@
 import { deriveTitleFromEvent } from "../videoEventUtils.js";
 import { extractBtihFromMagnet, extractMagnetHints } from "../magnetShared.js";
 import { devLogger } from "../utils/logger.js";
+import { videoKey } from "../utils/videoKey.js";
+import { isNeverShownEvent } from "../neverShown.js";
 import {
   getStoragePointerFromTags,
   resolveInfoJsonUrl,
 } from "../utils/storagePointer.js";
+import { isDeletedEntry } from "./deletions.js";
 import { getCachedNostrTools } from "./toolkit.js";
 import {
   validateEventAgainstSchema,
@@ -1061,6 +1064,7 @@ export function collectNip71PointerRequests(videos = []) {
     let info = pointerMap.get(pointerValue);
     if (!info) {
       info = {
+        pubkey,
         videoRootId: rootId,
         pointerValue,
         videoEventIds: new Set(),
@@ -1082,16 +1086,16 @@ export function collectNip71PointerRequests(videos = []) {
   return pointerMap;
 }
 
-function ensureNip71CacheEntry(nip71Cache, videoRootId) {
+function ensureNip71CacheEntry(nip71Cache, video) {
   if (!(nip71Cache instanceof Map)) {
     return null;
   }
-  const rootId = typeof videoRootId === "string" ? videoRootId : "";
-  if (!rootId) {
+  const key = video?.videoRootId ? videoKey(video) : "";
+  if (!key) {
     return null;
   }
 
-  let entry = nip71Cache.get(rootId);
+  let entry = nip71Cache.get(key);
   if (!entry) {
     entry = {
       byVideoEventId: new Map(),
@@ -1099,13 +1103,13 @@ function ensureNip71CacheEntry(nip71Cache, videoRootId) {
       fallback: null,
       fetchedPointers: new Set(),
     };
-    nip71Cache.set(rootId, entry);
+    nip71Cache.set(key, entry);
   }
   return entry;
 }
 
-function storeNip71RecordForRoot(nip71Cache, videoRootId, parsedRecord) {
-  const entry = ensureNip71CacheEntry(nip71Cache, videoRootId);
+function storeNip71RecordForRoot(nip71Cache, video, parsedRecord) {
+  const entry = ensureNip71CacheEntry(nip71Cache, video);
   if (!entry || !parsedRecord || !parsedRecord.metadata) {
     return;
   }
@@ -1190,8 +1194,9 @@ export function processNip71Events(events, { nip71Cache, pointerMap = null } = {
       return;
     }
 
-    rootIds.forEach((rootId) => {
-      storeNip71RecordForRoot(nip71Cache, rootId, parsed);
+    // The details of a video come from its own author.
+    rootIds.forEach((videoRootId) => {
+      storeNip71RecordForRoot(nip71Cache, { pubkey: event.pubkey, videoRootId }, parsed);
     });
   });
 }
@@ -1217,7 +1222,7 @@ export function mergeNip71MetadataIntoVideo(video, { nip71Cache } = {}) {
     return video;
   }
 
-  const cacheEntry = nip71Cache instanceof Map ? nip71Cache.get(rootId) : null;
+  const cacheEntry = nip71Cache instanceof Map ? nip71Cache.get(videoKey(video)) : null;
 
   let appliedMetadata = null;
   let sourceEventId = "";
@@ -1354,7 +1359,7 @@ export async function populateNip71MetadataForVideos(videos = [], {
   const pointersToFetch = [];
 
   effectivePointerMap.forEach((info, pointerValue) => {
-    const entry = ensureNip71CacheEntry(nip71Cache, info.videoRootId);
+    const entry = ensureNip71CacheEntry(nip71Cache, info);
     if (!entry) {
       return;
     }
@@ -1391,7 +1396,7 @@ export async function populateNip71MetadataForVideos(videos = [], {
   }
 
   effectivePointerMap.forEach((info, pointerValue) => {
-    const entry = ensureNip71CacheEntry(nip71Cache, info.videoRootId);
+    const entry = ensureNip71CacheEntry(nip71Cache, info);
     if (entry) {
       entry.fetchedPointers.add(pointerValue);
     }
@@ -1542,6 +1547,10 @@ export function isAudioOnlyVideoObject(video) {
 export function convertEventToVideo(event = {}) {
   const safeTrim = (value) => (typeof value === "string" ? value.trim() : "");
 
+  if (isNeverShownEvent({ ...event, kind: event.kind ?? 30078 })) {
+    return { id: event.id, invalid: true, reason: "not available" };
+  }
+
   const rawContent = typeof event.content === "string" ? event.content : "";
   const tags = Array.isArray(event.tags) ? event.tags : [];
 
@@ -1557,6 +1566,31 @@ export function convertEventToVideo(event = {}) {
       parseError = err;
       parsedContent = {};
     }
+  }
+
+  // A deletion counts also without a title or an address: it has nothing to play.
+  if (isDeletedEntry(event)) {
+    return {
+      id: event.id,
+      kind: event.kind,
+      pubkey: event.pubkey,
+      created_at: event.created_at,
+      tags,
+      videoRootId: safeTrim(parsedContent.videoRootId),
+      title: safeTrim(parsedContent.title),
+      isPrivate: parsedContent.isPrivate === true,
+      url: "",
+      magnet: "",
+      thumbnail: "",
+      description: "",
+      deleted: true,
+      isDeletionEntry: true,
+    };
+  }
+
+  // Another kind of event can't delete a video.
+  if (parsedContent.deleted === true) {
+    return { id: event.id, invalid: true, reason: "not a video" };
   }
 
   const directUrl = safeTrim(parsedContent.url);
@@ -1596,7 +1630,6 @@ export function convertEventToVideo(event = {}) {
   const description = safeTrim(parsedContent.description);
   const rawMode = safeTrim(parsedContent.mode);
   const mode = rawMode || "live";
-  const deleted = parsedContent.deleted === true;
   const isPrivate = parsedContent.isPrivate === true;
   const isNsfw = parsedContent.isNsfw === true;
   const isForKids = parsedContent.isForKids === true && !isNsfw;
@@ -1716,7 +1749,7 @@ export function convertEventToVideo(event = {}) {
     thumbnail,
     description,
     mode,
-    deleted,
+    deleted: false,
     hashtags,
     width,
     height,

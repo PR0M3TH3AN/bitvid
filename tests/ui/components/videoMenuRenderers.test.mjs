@@ -285,6 +285,6 @@ test('createVideoSettingsMenuPanel - capabilities', () => {
     video,
     capabilities: { canEdit: true, canRevert: true, canDelete: true },
   });
-  assert.ok(panel2.querySelector('[data-action="revert"]'), 'Revert button exists');
+  assert.ok(!panel2.querySelector('[data-action="revert"]'), 'Revert is away while it is rebuilt');
   assert.ok(panel2.querySelector('[data-action="delete"]'), 'Delete button exists');
 });

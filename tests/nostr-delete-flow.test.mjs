@@ -65,7 +65,7 @@ test("delete flow publishes the deletion flag and surfaces relay failures", asyn
 
   client.pool = {
     publish([url], event) {
-      const shouldFail = event.kind === 5 && url.includes("fail");
+      const shouldFail = url.includes("fail");
       return {
         on(type, handler) {
           if (type === "ok") {
@@ -124,15 +124,13 @@ test("delete flow publishes the deletion flag and surfaces relay failures", asyn
   assert.equal(revertCalls.length, 1, "deleteAllVersions should call revertVideo once");
 
   const deleteSummary = result.deletes[0];
-  assert.equal(
-    deleteSummary.summary.failed.length,
-    1,
-    "deleteAllVersions should surface relay failures for delete events",
-  );
-  assert.equal(
-    deleteSummary.summary.failed[0].url,
-    "wss://relay.fail",
-    "delete summary should identify the failing relay",
+  assert.deepEqual(
+    result.places,
+    [
+      { url: "wss://relay.ok", state: "gone", isTaken: true },
+      { url: "wss://relay.fail", state: "waiting", isTaken: false },
+    ],
+    "deleteAllVersions should say what each relay answered",
   );
   assert.equal(
     deleteSummary.identifiers.events.includes(baseVideo.id),
@@ -141,8 +139,8 @@ test("delete flow publishes the deletion flag and surfaces relay failures", asyn
   );
   assert.equal(
     deleteSummary.identifiers.events.includes(revertEvents[0].id),
-    true,
-    "delete summary should include the revert event id",
+    false,
+    "the deleted entry stays, so that it beats an older copy",
   );
   assert.equal(
     deleteSummary.identifiers.addresses.includes(
@@ -164,8 +162,13 @@ test("delete flow publishes the deletion flag and surfaces relay failures", asyn
   );
   assert.equal(
     eTags.includes(revertEvents[0].id),
+    false,
+    "delete event should not ask for the deleted entry itself",
+  );
+  assert.equal(
+    deleteRequest.created_at < revertEvents[0].created_at,
     true,
-    "delete event should include revert event id as an e-tag",
+    "a request covers an address up to its own time, so it is older than the entry",
   );
   const aTags = deleteRequest.tags
     .filter((tag) => Array.isArray(tag) && tag[0] === "a")
@@ -183,7 +186,7 @@ test("delete flow publishes the deletion flag and surfaces relay failures", asyn
   const cached = client.allEvents.get(baseVideo.id);
   assert.equal(cached.deleted, true, "cached original video should be marked deleted");
 
-  const activeKey = `ROOT:${videoRootId}`;
+  const activeKey = `ROOT:${pubkey}:${videoRootId}`;
   const tombstoneValue = client.tombstones.get(activeKey);
   assert.equal(
     tombstoneValue,
@@ -253,7 +256,7 @@ test("tombstone persists across save/restore", async () => {
   const client = new NostrClient();
   client.videoEventVerifier = async (events) => new Set(events.map((e) => e.id));
   const videoRootId = "root-persist";
-  const activeKey = `ROOT:${videoRootId}`;
+  const activeKey = `ROOT:pubkey456:${videoRootId}`;
 
   const legacyVideo = {
     id: "persist-video",
@@ -348,7 +351,7 @@ test("buffered feed guards events older than a tombstone (no resurrection)", asy
   buffer.push(deleteEvent);
   await buffer.scheduleFlush(true);
 
-  const activeKey = `ROOT:${videoRootId}`;
+  const activeKey = `ROOT:pubkey789:${videoRootId}`;
   assert.equal(
     client.tombstones.get(activeKey),
     deleteEvent.created_at,

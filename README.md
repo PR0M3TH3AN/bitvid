@@ -26,12 +26,16 @@
 
 ## Usage totals
 
-On bitvid.network, bitvid-beta.vercel.app and unstable.bitvid.network the
+On bitvid.network, beta.bitvid.network, bitvid-beta.vercel.app and
+unstable.bitvid.network a line above the public lists, or under the playing
+video, says once that bitvid counts, with **Turn off** and **OK**. Nothing is
+counted until it was in view for five seconds or was answered. It is remembered
+in this browser as `bitvid:usage-notice:shown`. Later the
 **Share anonymous usage totals** checkbox lives in **Profile → Safety**
 and **More → Docs**. Uncheck it to turn off BitPulse counts for this site
 in this browser. Preferences are separate on each site. BitPulse distinguishes
-release channels by the request origin. Global Privacy Control and Do Not
-Track also disable counting.
+release channels by the request origin. Under Global Privacy Control or Do Not
+Track nothing is counted, unless the visitor turns the checkbox on for that site.
 
 The public feeds and public player count 10 and 30 visible seconds at most once
 per surface per page load. The player must be playing. The request to BitPulse
@@ -50,6 +54,7 @@ and encrypted watch history. Operators can disable the integration by setting
 2. **Login with Nostr**:
    - Use a compatible NIP-07 browser extension or manually input your public key.
    - For the most reliable experience we recommend a well-maintained signer such as [nos2x](https://github.com/fiatjaf/nos2x) or [Alby](https://getalby.com/). Encrypted features (DMs, hashtag preferences, watch history, block/subscription lists) require the extension to respond to decryption requests.
+   - If you switch the account in your extension or remote signer, bitvid stays with the one you signed in with. It asks you to switch back before it saves anything. To use the other account, sign in with it.
    - **Troubleshooting:** if those encrypted lists never finish loading after login, bitvid will surface a notice — your extension's signer is likely locked or its background worker went to sleep. Unlock/reload the extension and refresh the page. (bitvid caps relay fan-out and fast-fails an unresponsive signer so the tab no longer pins the CPU while waiting.)
 
 ### Upload a video
@@ -109,6 +114,7 @@ Info JSON:               https://cdn.example.com/uploads/demo/video.info.json
 ### Embed player
 
 - **Embed URL format**: `/embed.html?pointer=<naddr-or-nevent>&playback=<url|torrent>`. The `pointer` can be a NIP-19 `naddr`/`nevent`, a `kind:pubkey:d` string, or a raw hex event id. The `playback` query param forces CDN (`url`) or WebTorrent (`torrent`) mode; omit it to let bitvid choose automatically.
+- **What plays**: the same as with a direct link on the site. The embed waits for the site's lists; for a creator who isn't let in it says "This video isn't available on BitVid." and shows no picture or title.
 - **Same-origin requirement**: To reuse session-actor storage for view counters, the embed must be served from the same origin as the parent page (so the iframe can access the same storage bucket).
 - **Framing headers**: If you intend to embed across sites, ensure your hosting headers allow framing (e.g., Netlify `_headers` with `Content-Security-Policy: frame-ancestors *` or a narrowed allowlist).
 - **X-Frame-Options**: Do not set `X-Frame-Options: DENY` or `SAMEORIGIN` if cross-site embedding is required.
@@ -126,15 +132,21 @@ Click a card to open the video modal and use the **Zap** button (lightning bolt 
 
 Operators can tune thresholds and lists from the Profile modal:
 
+- A built-in list of accounts and file hosts that are never shown (`js/neverShown.js`)
+  holds on every page and in embeds, whatever the site's lists or a visitor's settings say.
+- The site's list of blocked accounts hides them in lists, search, comments, messages and on their own
+  page, whatever other list they are on. It stays the site's: signing in doesn't change your own block list.
+- Blocking an approved account takes it off the whitelist too. Undoing the block doesn't approve it again.
+- Your subscriptions, blocks and topics are only saved once your relays have shown the list they hold.
+  If some can't be reached, bitvid asks first whether you had one, unless your account is new.
 - The **Moderation** tab manages blur and autoplay limits plus the relay-synced mute/ban lists.
 - Each video card’s **More** menu surfaces per-video actions powered by `videoMenuRenderers.js`, including:
   - **Repost** to boost the note as a kind 6 event.
   - **Mirror** to republish the hosted URL and magnet as a kind 1063 event.
   - **Rebroadcast** to push the existing event to additional relays (see cooldown note below).
   - **Remove from history** to clear the item from your encrypted watch log.
-  - **Mute/Unmute creator** to control local visibility without severing follows.
-  - **Blacklist creator** for operators who maintain shared deny lists.
-  - **Block creator** to drop their events entirely.
+  - For you: **Hide this creator** takes them out of your lists, search and comments; that list is private. **Mute this creator** does the same, but the mute list is public.
+  - For everyone on the site, for its owner: **Block this creator** and **Block this video**.
   - **Report** to issue a NIP-56 moderation report.
 - When a rebroadcast hits rate limits, the app surfaces cooldown guidance (e.g., “Rebroadcast is cooling down. Try again in 30s.”) so operators know when to retry without spamming relays.
 
@@ -384,25 +396,27 @@ should be configured to use `dist`.
 
 #### Netlify cache policy for safe fast rollouts
 
-bitvid uses path-class cache rules so deployments propagate quickly without
-breaking long-term static asset caching:
+bitvid uses path-class cache rules so that nobody runs an old script in a new
+page after a deployment:
 
 - `index.html`, `embed.html`, and other `*.html` shell pages are served with
   `Cache-Control: no-cache, must-revalidate` so clients always revalidate the
   app entry document before booting a new session.
-- Hashed bundles under `/css/*` and `/js/*` are served with
-  `Cache-Control: public, max-age=31536000, immutable` so browsers and CDNs can
-  keep them for a year with zero revalidation churn.
+- Everything under `/css/*` and `/js/*` is served with
+  `Cache-Control: public, max-age=0, must-revalidate`. The build gives only a few
+  entry files a name that changes with their content; every other script keeps its
+  name, so the browser has to ask whether it is still current. An unchanged file
+  isn't sent again.
 - Service-worker-related files (`/sw.min.js`, `/site.webmanifest`) use short,
   revalidation-friendly cache controls (`max-age=0, must-revalidate`) so rollout
   metadata and worker updates are picked up promptly.
 
-This split is required for safe fast rollouts: HTML needs rapid update pickup,
-while fingerprinted static assets should remain aggressively cacheable for
-performance and cost control.
+Only a file whose name changes with its content may be kept for longer. Don't add
+a second rule for those next to `/js/*`: some hosts join the values of all rules
+that match a file. `tests/headers-ask-again.test.mjs` checks this.
 
 > Migration note: runtime `ASSET_VERSION` query-parameter mutation has been
-> removed. Static asset freshness now comes from build-time hashed filenames
+> removed. The entry files get build-time hashed filenames
 > recorded in `dist/asset-manifest.json` and rewritten into `dist/index.html`
 > / `dist/embed.html` during `npm run build`.
 
