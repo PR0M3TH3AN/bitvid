@@ -1,12 +1,13 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-const LIMIT_MS = 15_000;
-const TRIES = 2;
+// It normally opens in well under a second.
+const LIMIT_MS = 5_000;
+const TRIES = 3;
 
 /**
  * Now and then Firefox never opens a new, still empty page, and a test would wait
  * for it until its own time is up. No file of the site is asked for by then. So it's
- * asked a second time, and after that the test fails soon and says why.
+ * asked again, up to three times in all; then the test fails and says why.
  */
 export async function openPage(context: BrowserContext): Promise<Page> {
   for (let i = 0; i < TRIES; i += 1) {
