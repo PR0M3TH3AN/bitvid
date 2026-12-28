@@ -3,6 +3,7 @@ import "./test-helpers/setup-localstorage.mjs";
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { readFile } from "node:fs/promises";
+import { JSDOM } from "jsdom";
 
 import AuthService from "../js/services/authService.js";
 import { accessControl } from "../js/accessControl.js";
@@ -84,6 +85,22 @@ describe("what an account reads that can't sign in", () => {
       "utf8",
     );
     assert.ok(html.indexOf("Need an invite?") > html.indexOf("data-login-providers"));
+  });
+
+  it("the form says that it is public before it asks for a contact address", async () => {
+    const html = await readFile(
+      new URL("../components/iframe_forms/iframe-application-form.html", import.meta.url),
+      "utf8",
+    );
+    const { document } = new JSDOM(html).window;
+    const note = document.getElementById("publicNote");
+    assert.equal(
+      note.textContent.replace(/\s+/g, " ").trim(),
+      "Everything you write here is public, your contact address too.",
+    );
+    const contact = document.getElementById("contactMethod");
+    assert.ok(note.compareDocumentPosition(contact) & 4, "the note comes first");
+    assert.equal(contact.getAttribute("aria-describedby"), "publicNote");
   });
 
   it("nothing left this machine", () => assert.deepEqual(refused, []));

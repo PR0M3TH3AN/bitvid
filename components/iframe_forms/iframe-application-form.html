@@ -24,6 +24,12 @@
         <form id="wl-form">
           <!-- 1. Applicant Information -->
           <h2>1. Applicant Information</h2>
+          <p id="publicNote">
+            <strong
+              >Everything you write here is public, your contact address
+              too.</strong
+            >
+          </p>
           <label for="applicantNpub">Nostr Public Key (npub):</label>
           <input
             class="form-control"
@@ -40,6 +46,7 @@
             class="form-control"
             type="text"
             id="contactMethod"
+            aria-describedby="publicNote"
             placeholder="Nostr DM, email, or other"
           />
 
