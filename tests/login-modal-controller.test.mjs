@@ -414,3 +414,42 @@ test('LoginModalController NIP-46 copy button selects text on failure', async (t
     assert.ok(!statusNode.classList.contains('hidden'), 'Status should be visible');
     assert.ok(statusNode.textContent.includes('fallback'), 'Status should mention fallback');
 });
+
+test('a new key that has no invite yet reads how to ask for one, with the form under it', async () => {
+    window.NostrTools = {
+        generateSecretKey: () => new Uint8Array(32).fill(1),
+        getPublicKey: () => 'ab'.repeat(32),
+        nip19: { npubEncode: () => 'npub1madeup', nsecEncode: () => 'nsec1madeup' },
+    };
+    const errors = [];
+    controller = createController({
+        providers: [{ id: 'generate', label: 'Create Account', login: async () => {} }],
+        services: {
+            authService: {
+                requestLogin: async () => {},
+                accessControl: { canAccess: () => false, whitelistMode: () => true },
+            },
+        },
+        callbacks: { onLoginError: ({ message }) => errors.push(message) },
+    });
+    controller.initialize();
+    container.querySelector('[data-provider-id="generate"]').click();
+    await waitForAnimationFrame(window, 5);
+
+    const view = container.querySelector('[data-generate-view]');
+    const button = (name) => view.querySelector(`[data-generate-${name}]`);
+    [...view.querySelectorAll('button')].find((b) => /Generate/.test(b.textContent)).click();
+    await waitForAnimationFrame(window, 5);
+    view.querySelector('input[type="checkbox"]').click();
+    button('login').click();
+
+    assert.deepEqual(errors, ['BitVid is invite-only for now. Ask for an invite below.']);
+    const invite = container.querySelector('[data-login-invite]');
+    assert.equal(view.nextElementSibling, invite, 'the invite stands right under the key');
+    assert.ok(!invite.classList.contains('hidden'));
+    assert.ok(invite.querySelector('#openApplicationModal'));
+    assert.ok(container.querySelector('#bitloginMount').classList.contains('hidden'));
+
+    button('cancel').click();
+    assert.ok(!container.querySelector('#bitloginMount').classList.contains('hidden'));
+});

@@ -1,3 +1,4 @@
+import { describeListChange, describeListProblem } from "../adminListWords.js";
 import { normalizeDesignSystemContext } from "../designSystem.js";
 import logger, { userLogger } from "../utils/logger.js";
 import moderationService from "../services/moderationService.js";
@@ -765,19 +766,6 @@ export default class MoreMenuController {
             userLogger.error("[MoreMenu] Failed to handle action:", error);
           }
 
-          if (typeof entry.context.onAction === "function") {
-            try {
-              entry.context.onAction({ action, dataset, event });
-            } catch (callbackError) {
-              if (this.isDevMode) {
-                userLogger.warn(
-                  "[MoreMenu] onAction callback failed",
-                  callbackError,
-                );
-              }
-            }
-          }
-
           if (typeof close === "function") {
             close();
           }
@@ -881,7 +869,6 @@ export default class MoreMenuController {
         canManageBlacklist: false,
         context: "card",
         designSystem: this.designSystem,
-        onAction: null,
         onClose: null,
         restoreFocusOnClose: true,
       },
@@ -913,7 +900,6 @@ export default class MoreMenuController {
       canManagePlaylists = FEATURE_PLAYLISTS &&
         !!this.callbacks.getCurrentUserPubkey?.(),
       designSystem = null,
-      onAction = null,
       onClose = null,
       restoreFocusOnClose = true,
     } = detail;
@@ -933,7 +919,6 @@ export default class MoreMenuController {
       canManagePlaylists,
       context,
       designSystem: designSystem || this.designSystem,
-      onAction,
       onClose,
       restoreFocusOnClose: restoreFocusOnClose !== false,
     };
@@ -1458,7 +1443,7 @@ export default class MoreMenuController {
           );
 
           if (result?.ok) {
-            this.callbacks.showSuccess("Creator added to the blacklist.");
+            this.callbacks.showSuccess(describeListChange("blacklist", "add", result));
             try {
               await this.callbacks.refreshAllVideoGrids({
                 reason: "admin-blacklist-update",
@@ -1491,7 +1476,7 @@ export default class MoreMenuController {
                 break;
               default:
                 this.callbacks.showError(
-                  "Failed to update the blacklist. Please try again.",
+                  describeListProblem(code) || "Failed to update the blacklist. Please try again.",
                 );
                 break;
             }

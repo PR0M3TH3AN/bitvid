@@ -14,7 +14,7 @@ Ready to jump in? Here's everything you need to know to start watching and shari
 
 ### Step 1: Set Up Your Account
 
-> ⚠️ **Note:** We are currently invite-only (Whitelist Mode). While you can upload content, it will only appear in public feeds if your account has been approved. [Submit an application](https://bitvid.network/?modal=application) to request approval.
+> ⚠️ **Note:** We are currently invite-only (Whitelist Mode). Anyone can watch, but only approved accounts can sign in and share videos. [Submit an application](https://bitvid.network/?modal=application) to request approval. The sign-in window has the same form under "Need an invite?".
 
 1. Install a [Nostr extension](https://nostrapps.com/#signers#all) (like Alby or Nos2x) in your browser.
 2. The extension creates your secure login key automatically.

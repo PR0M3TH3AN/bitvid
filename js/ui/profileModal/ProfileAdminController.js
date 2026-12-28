@@ -1,3 +1,4 @@
+import { describeListChange, describeListProblem } from "../../adminListWords.js";
 import { devLogger, userLogger } from "../../utils/logger.js";
 import { isDevMode } from "../../config.js";
 import { ProfileAdminRenderer } from "./ProfileAdminRenderer.js";
@@ -934,13 +935,10 @@ export class ProfileAdminController {
       input.value = "";
     }
 
-    const successMessage = isWhitelist
-      ? isAdd
-        ? "Added to the whitelist."
-        : "Removed from the whitelist."
-      : isAdd
-      ? "Added to the blacklist."
-      : "Removed from the blacklist.";
+    const successMessage = describeListChange(listType, action, {
+      ...context.result,
+      whitelistMode: this.mainController.services.accessControl.whitelistMode?.(),
+    });
     this.mainController.showSuccess(successMessage);
     await this.mainController.services.onAccessControlUpdated();
 
@@ -1102,7 +1100,7 @@ export class ProfileAdminController {
       case "storage-error":
         return "Unable to update moderation settings. Please try again.";
       default:
-        return "Unable to update moderation settings. Please try again.";
+        return describeListProblem(code) || "Unable to update moderation settings. Please try again.";
     }
   }
 

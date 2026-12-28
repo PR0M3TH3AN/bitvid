@@ -1,3 +1,4 @@
+import { describeListButton } from "../../adminListWords.js";
 import { normalizeDesignSystemContext } from "../../designSystem.js";
 
 function resolveDocument(documentRef) {
@@ -286,13 +287,13 @@ export function createVideoMoreMenuPanel({
 
   if (canManageBlacklist) {
     appendMenuAction(doc, list, {
-      text: "Blacklist creator",
+      text: describeListButton("Blacklist creator"),
       action: "blacklist-author",
       variant: "critical",
       dataset: { author: metadata.pubkey },
     });
     appendMenuAction(doc, list, {
-      text: "Block this video",
+      text: describeListButton("Block this video"),
       action: "blacklist-event",
       variant: "critical",
       dataset: { eventId: metadata.id },
@@ -504,7 +505,7 @@ export function createChannelProfileMenuPanel({
   });
 
   appendMenuAction(doc, list, {
-    text: "Blacklist channel",
+    text: describeListButton("Blacklist channel"),
     action: "blacklist-author",
     variant: "critical",
     dataset: { context: normalizedContext },

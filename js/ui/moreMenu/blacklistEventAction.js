@@ -3,6 +3,7 @@
 // Extracted from moreMenuController so that large file stays under its size cap.
 
 import { userLogger } from "../../utils/logger.js";
+import { describeListProblem } from "../../adminListWords.js";
 
 export async function handleBlacklistEventAction({
   accessControl,
@@ -46,7 +47,7 @@ export async function handleBlacklistEventAction({
       callbacks.showError?.(
         result?.error === "forbidden"
           ? "Only moderators can block a video."
-          : "Failed to block the video. Please try again.",
+          : describeListProblem(result?.error) || "Failed to block the video. Please try again.",
       );
     }
   } catch (error) {

@@ -78,7 +78,9 @@ You can manage moderation directly from the client using the existing menus rend
 
 ### **5.3 Moderator blacklist controls**
 
-- Moderators with admin permissions see **Blacklist creator** inside the **More** menu. This updates the shared admin list managed by `moreMenuController` and immediately removes the creator from default feeds.
+- Moderators with admin permissions see **Blacklist creator** inside the **More** menu. Pressed by the site's owner, it updates the shared admin list managed by `moreMenuController` and immediately removes the creator from default feeds.
+- A blocked creator stays hidden whatever other list they are on. Blocking takes them off the whitelist; **Unblock** doesn't put them back, so an invite-only site has to approve them again.
+- Only the site owner's changes count. For moderators the buttons say "site owner only", and nothing is changed.
 - Only accounts with edit rights can add or remove creators. Attempting to blacklist without sufficient permissions will surface an error toast.
 
 ### **5.4 Reporting workflow (NIP-56)**

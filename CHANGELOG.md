@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deleting a video goes on when one relay refuses at once and the others haven't answered yet: bitvid names them and tries again by itself. A link to a deleted video says so until you close the message or go on.
 - The forms for an appeal, a bug, a feature request and feedback say that everything written in them is public.
 - "Download backup", under the new keys, is a button like the ones beside it. It was dark red on a dark ground.
+- An embedded video follows the site's lists like a direct link. If it can't be shown, the frame says "This video isn't available on BitVid.", without a picture or title.
+- A blocked account stays hidden whatever other list it's on: in lists, search, comments, links and the player, on its own page and when signing in.
+- Blocking an account takes it off the whitelist. Undoing the block doesn't approve it again, and the messages say what holds after each press. If a change gets through only in part, or not at all, the button says so. For moderators the buttons say "site owner only", because only the owner's lists count.
+- An account that isn't approved yet reads "BitVid is invite-only for now. Ask for an invite below." when it tries to sign in. The form stands below, also while a new key is made. It says that everything written in it is public.
 - The lines about where a video was filmed say what each press does, and the question says that nothing is uploaded yet. "Title" has a red frame only after "Publish" was pressed without one.
 - Badges and small marks can be read in the light and the dark look.
 - Before something of yours is saved, bitvid asks your relays eight at a time, and each one has its own time to answer. Profiles are checked like lists.
@@ -37,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A choice in a card's menu runs once. A repost from there is sent once, and one press on a list button changes the list once.
 - A deleted video stays deleted, also when one relay has missed it and still gives an older version out. A link to it says "This video was deleted by its author." After "Delete", bitvid says which places haven't answered yet, and tries those again by itself.
 - A video's versions are its author's own. Two authors who both call a video "video1" both have it in the lists, each with its own edits, date and details.
 - In the edit window, a picture still uploading no longer gets lost when a new video is chosen, and the other way round.

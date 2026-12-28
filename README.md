@@ -113,6 +113,7 @@ Info JSON:               https://cdn.example.com/uploads/demo/video.info.json
 ### Embed player
 
 - **Embed URL format**: `/embed.html?pointer=<naddr-or-nevent>&playback=<url|torrent>`. The `pointer` can be a NIP-19 `naddr`/`nevent`, a `kind:pubkey:d` string, or a raw hex event id. The `playback` query param forces CDN (`url`) or WebTorrent (`torrent`) mode; omit it to let bitvid choose automatically.
+- **What plays**: the same as with a direct link on the site. The embed waits for the site's lists; for a creator who isn't let in it says "This video isn't available on BitVid." and shows no picture or title.
 - **Same-origin requirement**: To reuse session-actor storage for view counters, the embed must be served from the same origin as the parent page (so the iframe can access the same storage bucket).
 - **Framing headers**: If you intend to embed across sites, ensure your hosting headers allow framing (e.g., Netlify `_headers` with `Content-Security-Policy: frame-ancestors *` or a narrowed allowlist).
 - **X-Frame-Options**: Do not set `X-Frame-Options: DENY` or `SAMEORIGIN` if cross-site embedding is required.
@@ -132,8 +133,9 @@ Operators can tune thresholds and lists from the Profile modal:
 
 - A built-in list of accounts and file hosts that are never shown (`js/neverShown.js`)
   holds on every page and in embeds, whatever the site's lists or a visitor's settings say.
-- The site's list of blocked accounts hides them in lists, search, comments and messages. It stays
-  the site's: signing in doesn't change your own block list.
+- The site's list of blocked accounts hides them in lists, search, comments, messages and on their own
+  page, whatever other list they are on. It stays the site's: signing in doesn't change your own block list.
+- Blocking an approved account takes it off the whitelist too. Undoing the block doesn't approve it again.
 - Your subscriptions, blocks and topics are only saved once your relays have shown the list they hold.
   If some can't be reached, bitvid asks first whether you had one, unless your account is new.
 - The **Moderation** tab manages blur and autoplay limits plus the relay-synced mute/ban lists.

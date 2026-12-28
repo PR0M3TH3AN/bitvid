@@ -6,6 +6,7 @@ import {
   getPubkey,
   getCurrentUserNpub,
 } from "../state/appState.js";
+import { INVITE_ONLY_MESSAGE } from "../accessWords.js";
 import { userLogger } from "../utils/logger.js";
 import { requestDefaultExtensionPermissions } from "../nostr/defaultClient.js";
 import {
@@ -519,7 +520,7 @@ export default class AuthService {
         const accessError = new Error(
           isBlocked
             ? "Your account has been blocked on this platform."
-            : "Access restricted to admins and moderators users only.",
+            : INVITE_ONLY_MESSAGE,
         );
         throw accessError;
       }
