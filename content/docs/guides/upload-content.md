@@ -165,7 +165,7 @@ When you replace a video file or thumbnail, or delete a video, bitvid removes th
 
 While publication is decentralized and permissionless, individual bitvid instances (clients) may enforce moderation policies:
 
-- **Whitelists ("Invite-only"):** If the instance is in "whitelist mode", your videos will only appear in public feeds if your account has been approved by an admin. You can still share direct links, but discovery is restricted for users on strict instances.
+- **Whitelists ("Invite-only"):** If the instance is in "whitelist mode", only accounts approved by an admin can sign in, and only their videos appear in public feeds. Links to other accounts' videos don't open on such a site.
 - **Built-in list:** A few accounts and file hosts are never shown on bitvid.
 - **Blacklists:** Violating community guidelines may result in your account being hidden from this instance.
 - **User Blocks:** Viewers can mute or block your content individually.

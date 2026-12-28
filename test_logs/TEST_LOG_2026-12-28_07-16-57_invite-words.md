@@ -1,0 +1,8 @@
+# What an account reads that isn't approved yet
+
+All with exit code 0, with made-up keys and nothing sent from this machine:
+
+- `tests/invite-words.test.mjs` (new, 8), `tests/login-modal-controller.test.mjs` (7, one new), `tests/auth-providers-bitlogin.test.mjs` (7), `tests/authService.test.mjs` (12), `tests/nostr-login-permissions.test.mjs` (9), `tests/bitlogin-modal-integration.test.mjs` (6), `tests/nostr/integration-remote-flow.test.mjs` (1).
+- `npm run lint`, and the formatter over the files it covers.
+- Looked at in a browser with the network blocked: refused with an extension at 1280, with a new key at 375, and the form opened from there.
+- Not tried: a real extension, a real remote signer, a real BitLogin account. The other tests and the browser tests run on GitHub.
