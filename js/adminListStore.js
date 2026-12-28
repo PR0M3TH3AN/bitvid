@@ -911,7 +911,8 @@ async function persistNostrState(actorNpub, updates = {}) {
 
   ensureNostrReady();
   // Sign with the ACTIVE signer (extension / nsec / NIP-46), not window.nostr.
-  const signer = getActiveSigner();
+  const signer = getActiveSigner() ||
+    (await nostrClient.ensureActiveSignerForPubkey?.(nostrClient.pubkey, { toSign: true }));
   if (!signer || typeof signer.signEvent !== "function") {
     throw createError("nostr-signer-missing", "No active signer to update admin lists. Please log in.");
   }

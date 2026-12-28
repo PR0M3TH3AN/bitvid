@@ -145,7 +145,7 @@ export const changedElsewhere = (changes, before, now) =>
 /** Signs with the account's own signer and sends. */
 export async function saveOwnProfile(pubkey, profile, changes) {
   const signer =
-    getActiveSigner() || (await nostrClient.ensureActiveSignerForPubkey(pubkey));
+    getActiveSigner() || (await nostrClient.ensureActiveSignerForPubkey(pubkey, { toSign: true }));
   if (typeof signer?.signEvent !== "function") {
     throw new Error("Sign in again to save your profile.");
   }

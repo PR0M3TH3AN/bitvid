@@ -48,7 +48,7 @@ export async function createNip46Adapter(client) {
         ? { ...resolvedClient.metadata }
         : null,
     relays: async () => (Array.isArray(resolvedClient.relays) ? [...resolvedClient.relays] : null),
-    signEvent: async (event) => resolvedClient.signEvent(event),
+    signEvent: async (event, options) => resolvedClient.signEvent(event, options),
     requestPermissions: async () => ({ ok: true }),
     destroy: async () => {
       resolvedClient.destroy();

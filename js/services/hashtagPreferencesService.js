@@ -1406,7 +1406,7 @@ class HashtagPreferencesService {
 
     let signer = getActiveSigner();
     if (!signer) {
-      signer = await nostrClient.ensureActiveSignerForPubkey(targetPubkey);
+      signer = await nostrClient.ensureActiveSignerForPubkey(targetPubkey, { toSign: true });
     }
 
     const canSign = typeof signer?.canSign === "function"

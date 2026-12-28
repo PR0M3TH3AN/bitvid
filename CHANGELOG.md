@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- bitvid notices when your extension has switched to another account, and sends nothing in the wrong name. It tells you what to do, and saves again as soon as the extension is back. A list that can't be opened right now says so too, and stays as it is.
+- What you publish goes out under your name or not at all. If you decline in your signer, or it doesn't answer, bitvid says so, and the upload form keeps what you filled in.
 - Videos that creators publish with other Nostr apps open from a link and play in embeds, not only from the first page. If a video has nothing to play, the frame says so.
 - An embedded video follows the site's lists like a direct link. If it can't be shown, the frame says "This video isn't available on BitVid.", without a picture or title.
 - A blocked account stays hidden whatever other list it's on: in lists, search, comments, links and the player, on its own page and when signing in.
