@@ -964,7 +964,7 @@ export class ModerationService {
     const normalizedCreatedAt = ensureNumber(createdAt);
 
     if (owner === this.viewerPubkey) {
-      this.viewerMuteList = new Set(sanitizedAuthors);
+      this.viewerMuteList = new Set(sanitizedAuthors.keys());
       this.viewerMuteEventId = normalizedEventId || "";
       this.viewerMuteUpdatedAt = normalizedCreatedAt;
     }

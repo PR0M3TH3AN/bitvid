@@ -20,9 +20,9 @@ function applyRootAttributes(element) {
     return;
   }
 
-  if (element.getAttribute("aria-hidden") !== "true") {
-    element.setAttribute("aria-hidden", "true");
-  }
+  // Hidden here, everything in it would be hidden from a screen reader too.
+  // A closed panel is hidden by itself.
+  element.removeAttribute("aria-hidden");
   if (!element.hasAttribute("data-overlay-root")) {
     element.setAttribute("data-overlay-root", "");
   }

@@ -22,6 +22,7 @@ import {
   clearChannelCardViewCounts,
 } from "./channelViewCounts.js";
 import { createChannelProfileMenuPanel } from "./ui/components/videoMenuRenderers.js";
+import { describeListButton } from "./adminListWords.js";
 import { ALLOW_NSFW_CONTENT } from "./config.js";
 import { sanitizeProfileMediaUrl } from "./utils/profileMedia.js";
 import moderationService from "./services/moderationService.js";
@@ -3641,15 +3642,12 @@ function setupChannelMoreMenu() {
         }
 
         const action = dataset.action || "";
-        try {
-          await handleChannelMenuAction(action, dataset);
-        } finally {
-          channelMenuPopover?.close();
-        }
+        channelMenuPopover?.close();
+        await handleChannelMenuAction(action, dataset);
       });
     });
 
-    updateChannelMenuState();
+    void updateChannelMenuState(panel);
 
     return panel;
   };
@@ -3723,7 +3721,15 @@ function setupChannelMoreMenu() {
       if (!channelMenuPopover) {
         return;
       }
-      channelMenuPopover.toggle();
+      // Somebody may have signed in or muted since it was last open.
+      if (cachedChannelMenu) {
+        void updateChannelMenuState(cachedChannelMenu);
+      }
+      if (channelMenuPopover.isOpen()) {
+        channelMenuPopover.close();
+      } else {
+        void channelMenuPopover.open();
+      }
     });
     moreBtn.dataset.initialized = "true";
   }
@@ -3757,13 +3763,13 @@ async function handleChannelMenuAction(action, dataset = {}) {
   }
 }
 
-async function updateChannelMenuState() {
-  const menu = getChannelMenuElement();
+async function updateChannelMenuState(menu = getChannelMenuElement()) {
   if (!menu) {
     return;
   }
 
-  const app = getApp();
+  // What is known already stands at once; the lists may still be on their way.
+  showChannelMenuRows(menu);
 
   try {
     await accessControl.ensureReady();
@@ -3777,6 +3783,11 @@ async function updateChannelMenuState() {
     userLogger.warn("Failed to refresh viewer mute list for channel menu:", error);
   }
 
+  showChannelMenuRows(menu);
+}
+
+function showChannelMenuRows(menu) {
+  const app = getApp();
   const canBlacklist =
     typeof app?.canCurrentUserManageBlacklist === "function"
       ? app.canCurrentUserManageBlacklist()
@@ -3856,6 +3867,7 @@ async function updateChannelMenuState() {
     if (action === "blacklist-author") {
       if (canBlacklist && currentChannelHex) {
         button.dataset.author = currentChannelHex;
+        button.textContent = describeListButton("Block this creator");
         if (currentChannelNpub) {
           button.dataset.npub = currentChannelNpub;
         } else {
@@ -4049,6 +4061,10 @@ export function __setChannelProfileTestState({ pubkey, npub } = {}) {
       currentChannelNpub = null;
     }
   }
+}
+
+export function __setupChannelMoreMenuForTests() {
+  setupChannelMoreMenu();
 }
 
 export function __ensureChannelModerationEventsForTests() {

@@ -4,4 +4,4 @@ Each alone, exit code 0: `start-without-other-servers` (one new), `more-menu-con
 
 Pressed in a browser with a stand-in relay on the same machine, at 375 wide: the menu as visitor, moderator and owner, and in a low window; "Mute this creator", "Hide this creator" and "Show again". The empty list when no relay has the approved creators, and when they come after 20 seconds.
 
-Not run here: `tests/e2e/block-buttons.spec.ts` with its new words. The menu on a creator's own page wasn't opened in a browser.
+Not run here: `tests/e2e/block-buttons.spec.ts` with its new words. The menu on a creator's own page was opened later, see the log of the channel menu.

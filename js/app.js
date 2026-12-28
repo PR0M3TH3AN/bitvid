@@ -2176,9 +2176,9 @@ class Application {
       case "nostr-extension-missing":
         return "Connect a Nostr extension before hiding creators.";
       case "invalid":
-        return "Unable to block that account. Please try again.";
+        return "Couldn't hide this creator. Try again.";
       case "self":
-        return "You cannot block yourself.";
+        return "You cannot hide yourself.";
       default:
         return "";
     }
