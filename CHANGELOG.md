@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The list of videos fills reliably on a slow connection, and Trending and Most Zapped stay what they are when the page updates itself.
 - A choice in a card's menu runs once. A repost from there is sent once, and one press on a list button changes the list once.
 - A deleted video stays deleted, also when one relay has missed it and still gives an older version out. A link to it says "This video was deleted by its author." After "Delete", bitvid says which places haven't answered yet, and tries those again by itself.
 - A video's versions are its author's own. Two authors who both call a video "video1" both have it in the lists, each with its own edits, date and details.

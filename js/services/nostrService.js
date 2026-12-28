@@ -619,6 +619,7 @@ export class NostrService {
     });
     this.videosMap = null;
     this.videoFeedNotification = null;
+    this.latestVideoLoad = null;
     this.videosByAuthorIndex = null;
     this.authorIndexDirty = false;
     this.moderationService = moderationService || null;
@@ -1740,6 +1741,7 @@ export class NostrService {
     onAnswered,
   } = {}) {
     this.ensureInitialLoadDeferred();
+    const load = (this.latestVideoLoad = {});
 
     try {
       // Ensure access control is ready before we attempt the optimistic re-filter
@@ -1751,6 +1753,12 @@ export class NostrService {
           "[nostrService] Access control ready check failed (continuing):",
           error
         );
+      }
+
+      // A later load didn't have to wait and is already listening. Going on here
+      // would send its videos to a list that nobody shows any more.
+      if (this.latestVideoLoad !== load) {
+        return [];
       }
 
       if (forceFetch) {
