@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A video opened by its link starts sooner, and likes under a video, your history and videos that somebody deleted no longer take seven seconds to follow. bitvid went on waiting after every relay had answered.
 - The menu on a creator's own page shows only the rows that apply to you, and offers "Unmute this creator" once you have muted somebody. It closes as soon as you press a row, and opens again afterwards.
 - The list of videos fills reliably on a slow connection, and Trending and Most Zapped stay what they are when the page updates itself.
 - A choice in a card's menu runs once. A repost from there is sent once, and one press on a list button changes the list once.

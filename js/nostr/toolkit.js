@@ -253,6 +253,18 @@ function createLegacySubscriptionContext(relays, filters) {
   return { relayList, filterList, requests };
 }
 
+/**
+ * A question may have several parts, but each relay gives one answer to all of
+ * them. The library asks right and then waits for one answer per part. So it is
+ * told how many relays there are.
+ */
+function countByRelay(requests) {
+  return {
+    length: new Set(requests.map(({ url }) => url)).size,
+    [Symbol.iterator]: () => requests.values(),
+  };
+}
+
 const nostrToolsReadySource =
   globalScope &&
   globalScope.nostrToolsReady &&
@@ -653,7 +665,7 @@ export function shimLegacySimplePoolMethods(pool) {
 
       try {
         if (subscribeMap) {
-          closer = subscribeMap(requests, subscribeParams);
+          closer = subscribeMap(countByRelay(requests), subscribeParams);
         } else if (subscribeMany) {
           closer = subscribeMany(relayList, filterList, subscribeParams);
         } else if (subscribeSingle && filterList.length) {
