@@ -1740,6 +1740,7 @@ export class NostrService {
     onAnswered,
   } = {}) {
     this.ensureInitialLoadDeferred();
+    const load = (this.latestVideoLoad = {});
 
     try {
       // Ensure access control is ready before we attempt the optimistic re-filter
@@ -1752,6 +1753,9 @@ export class NostrService {
           error
         );
       }
+
+      // A later load is listening by now, and its list is the one that is shown.
+      if (this.latestVideoLoad !== load) return [];
 
       if (forceFetch) {
         this.clearVideoSubscription();
