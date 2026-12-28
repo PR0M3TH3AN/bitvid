@@ -11,3 +11,6 @@
 - After a "no" the person reads what happened: they declined, or the signer didn't answer. "Nothing was published" stands only where the first signature failed, so nothing was sent.
 - View counts and the outer envelope of a private message still use a fresh key each. Neither is meant to carry a name.
 - One press asks an extension for its account once, however many things it seals.
+- There is a minute to sign what somebody pressed, with a remote signer too, and 20 seconds for work in the background. After that the signer isn't asked again by itself: the first question may still be open.
+- An answer without an account's name, or without a part that was asked for, isn't used.
+- The sentence about the other account comes once per press, however often work in the background is refused.

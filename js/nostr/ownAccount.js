@@ -6,6 +6,7 @@ const guarded = new WeakMap();
 const listeners = new Set();
 let lastRefusal = null;
 let presses = 0;
+let toldAt = {};
 
 export const OTHER_ACCOUNT = "signer-other-account";
 export const OTHER_EVENT = "signer-other-event";
@@ -29,7 +30,11 @@ export function isOtherAccount(one, two) {
 
 const refusal = (message, code) => {
   lastRefusal = { message, at: Date.now() };
-  listeners.forEach((listener) => listener(message));
+  // Work in the background can be refused again and again: said once per press.
+  if (toldAt.press !== presses || toldAt.message !== message) {
+    toldAt = { press: presses, message };
+    listeners.forEach((listener) => listener(message));
+  }
   const error = new Error(message);
   error.code = code;
   return error;
@@ -48,8 +53,7 @@ const partsOf = (event) => ({
 /** Is what came back what was asked for? */
 const isSameEvent = (asked, signed) =>
   Object.keys(asked).every(
-    (part) => asked[part] === undefined || partsOf(signed)[part] === undefined ||
-      asked[part] === partsOf(signed)[part],
+    (part) => asked[part] === undefined || asked[part] === partsOf(signed)[part],
   );
 
 export function onOtherAccount(listener) {
@@ -98,7 +102,8 @@ export function keepToOwnAccount(signer, pubkey = signer?.pubkey) {
     if (isOtherAccount(signed?.pubkey, pubkey)) {
       throw otherAccountError(signer.type);
     }
-    if (!isSameEvent(asked, signed)) {
+    // An answer without a name isn't this account's either.
+    if (!HEX.test(clean(signed?.pubkey)) || !isSameEvent(asked, signed)) {
       throw refusal(MESSAGES.event, OTHER_EVENT);
     }
     return signed;

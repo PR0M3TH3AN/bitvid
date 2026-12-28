@@ -1,7 +1,11 @@
 // js/nostr/adapters/nip07Adapter.js
 
 import { normalizeActorKey } from "../watchHistory.js";
-import { runNip07WithRetry, NIP07_PRIORITY } from "../nip07Permissions.js";
+import {
+  runNip07WithRetry,
+  NIP07_LOGIN_TIMEOUT_ERROR_MESSAGE,
+  NIP07_PRIORITY,
+} from "../nip07Permissions.js";
 import { askForOwnAccount } from "../extensionAccount.js";
 
 async function retryNip07Call(operation, label, priority, options = {}) {
@@ -19,6 +23,10 @@ async function retryNip07Call(operation, label, priority, options = {}) {
       return await runNip07WithRetry(operation, callOptions);
     } catch (error) {
       lastError = error;
+      // Whoever was asked may still be reading. Nobody waits for a second answer.
+      if (options.asksOnce && error?.message === NIP07_LOGIN_TIMEOUT_ERROR_MESSAGE) {
+        throw error;
+      }
       // Don't retry if user explicitly rejected
       if (
         error?.message?.toLowerCase().includes("denied") ||
@@ -212,6 +220,7 @@ export async function createNip07Adapter(initialExtension, { preloadedPubkey } =
         () => ext.signEvent(event),
         "extension.signEvent",
         NIP07_PRIORITY.HIGH,
+        { asksOnce: true, retryMultiplier: 1 },
       );
     },
     requestPermissions,

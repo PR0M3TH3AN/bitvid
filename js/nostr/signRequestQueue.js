@@ -2,7 +2,10 @@ import { markUnsigned } from "./whyNotSigned.js";
 import { devLogger } from "../utils/logger.js";
 import { OTHER_ACCOUNT, OTHER_EVENT } from "./ownAccount.js";
 
-const DEFAULT_SIGN_TIMEOUT_MS = 20_000;
+// Time to read the signer's window, or to fetch a phone and unlock it.
+const DEFAULT_SIGN_TIMEOUT_MS = 60_000;
+/** For what nobody pressed and nobody waits for. */
+export const BACKGROUND_SIGN_TIMEOUT_MS = 20_000;
 const signQueues = new WeakMap();
 
 const SIGN_ERROR_CODES = new Set([
@@ -133,8 +136,10 @@ export async function queueSignEvent(signer, event, options = {}) {
   }
 
   const queue = signQueues.get(signer) || Promise.resolve();
+  // A remote signer has a clock of its own.
+  const limit = signer.type === "nip46" ? [{ timeoutMs: resolveTimeoutMs(options.timeoutMs) }] : [];
   const runSign = async () => runWithTimeout(
-    () => signer.signEvent(event),
+    () => signer.signEvent(event, ...limit),
     options.timeoutMs,
     signer,
   );

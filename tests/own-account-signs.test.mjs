@@ -466,6 +466,85 @@ test("only what was asked for is sent", async () => {
   }
 });
 
+test("an answer that bears no name isn't used", async () => {
+  const signedBy = (event) => finalizeEvent({ ...event }, ANNA);
+  const without = (part) => (event) => {
+    const { [part]: _, ...rest } = signedBy(event);
+    return rest;
+  };
+  for (const answer of [
+    (event) => JSON.stringify(signedBy(event)),
+    () => "signed",
+    () => undefined,
+    (event) => ({ ...signedBy(event), pubkey: "anna" }),
+    ...["pubkey", "kind", "content", "tags"].map(without),
+  ]) {
+    setActiveSigner({ type: "nip46", pubkey: ANNAS, signEvent: async (event) => answer(event) });
+    await assert.rejects(resolveActiveSigner(ANNAS).signEvent(template(ANNAS)), {
+      code: "signer-other-event",
+    });
+  }
+});
+
+test("work in the background doesn't repeat the sentence, a press brings it back", async () => {
+  const signer = await signIn(ANNA);
+  now = BEN;
+  const tries = async () => {
+    for (let i = 0; i < 3; i += 1) {
+      await assert.rejects(signer.signEvent(template(ANNAS)), { code: "signer-other-account" });
+    }
+  };
+  await tries();
+  assert.deepEqual(told, [ASK_TO_SWITCH_BACK]);
+  nextPress();
+  await tries();
+  assert.deepEqual(told, [ASK_TO_SWITCH_BACK, ASK_TO_SWITCH_BACK]);
+});
+
+const settle = async () => {
+  for (let i = 0; i < 50; i += 1) await Promise.resolve();
+};
+test("there is a minute to sign, and one question", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let questions = 0;
+  const silent = { ...extension, signEvent: () => ((questions += 1), new Promise(() => {})) };
+  window.nostr = silent;
+  const byExtension = await createNip07Adapter(silent, { preloadedPubkey: ANNAS });
+  const { Nip46RpcClient } = await import("../js/nostr/nip46Client.js");
+  const remote = Object.assign(Object.create(Nip46RpcClient.prototype), {
+    remotePubkey: BENS, relays: [RELAY], pendingRequests: new Map(),
+    requestQueue: { enqueue: (run) => run() },
+    ensureSubscription: async () => {},
+    ensurePool: async () => pool,
+    encryptPayload: async () => "sealed",
+    signEventWithKey: (event) => event,
+    publishEventToRelays: async () => ((questions += 1), [{ success: true }]),
+    assertAnyRelayAccepted: () => {},
+  });
+  const byRemote = {
+    type: "nip46", pubkey: ANNAS, signEvent: (event, options) => remote.signEvent(event, options),
+  };
+  for (const [signer, options, seconds] of [
+    [byExtension, {}, 60],
+    [byRemote, {}, 60],
+    [byRemote, { timeoutMs: 20_000 }, 20],
+  ]) {
+    questions = 0;
+    let why = null;
+    queueSignEvent(signer, template(ANNAS), options).catch((error) => (why = error));
+    await settle();
+    t.mock.timers.tick(seconds * 1000 - 10);
+    await settle();
+    assert.equal(why, null, "still time");
+    for (let i = 0; i < 40; i += 1) {
+      t.mock.timers.tick(5000);
+      await settle();
+    }
+    assert.equal(whyNotPublished(why, "?"), "Your signer didn't answer. Nothing was published. Try again.");
+    assert.equal(questions, 1, "asked once");
+  }
+});
+
 test("the upload form keeps what was typed when nothing was published", async () => {
   const done = [];
   const form = (answer) => ({

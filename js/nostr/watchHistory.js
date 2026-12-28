@@ -30,7 +30,7 @@ import {
 import { DEFAULT_NIP07_PERMISSION_METHODS } from "./nip07Permissions.js";
 import { devLogger, userLogger } from "../utils/logger.js";
 import { profileCache } from "../state/profileCache.js";
-import { queueSignEvent } from "./signRequestQueue.js";
+import { BACKGROUND_SIGN_TIMEOUT_MS, queueSignEvent } from "./signRequestQueue.js";
 import {
   normalizePointerInput,
   normalizePointerTag,
@@ -1401,7 +1401,7 @@ class WatchHistoryManager {
     const signEvent = async (event) => {
       if (activeSigner) {
         return queueSignEvent(activeSigner, event, {
-          timeoutMs: options.timeoutMs,
+          timeoutMs: options.timeoutMs ?? BACKGROUND_SIGN_TIMEOUT_MS,
         });
       }
       return this.deps.signEventWithPrivateKey(event, privateKey);
