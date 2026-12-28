@@ -1,11 +1,12 @@
 import Application from "./app.js";
 import { nostrClient } from "./nostrClientFacade.js";
-import { convertEventToVideo, getDTagValueFromTags } from "./nostr/index.js";
+import { getDTagValueFromTags } from "./nostr/index.js";
+import { videoFromEvent } from "./nostr/videoFromEvent.js";
 import { sanitizeRelayList } from "./nostr/nip46Client.js";
 import { resolveVideoPointer } from "./utils/videoPointer.js";
 import { devLogger, userLogger } from "./utils/logger.js";
 import { nostrToolsReady } from "./nostrToolsBootstrap.js";
-import { THEME_ACCENT_OVERRIDES } from "../config/instance-config.js";
+import { ALLOW_NSFW_CONTENT, THEME_ACCENT_OVERRIDES } from "../config/instance-config.js";
 import { HEX64_REGEX } from "./utils/hex.js";
 import {
   isNeverShownAccount,
@@ -59,6 +60,7 @@ const diagPromise = embedDebugEnabled
 
 const POINTER_PARAM = "pointer";
 const PLAYBACK_PARAM = "playback";
+const NOTHING_TO_PLAY_MESSAGE = "No playback sources found for this video.";
 
 
 const statusEl = document.getElementById("embedStatus");
@@ -223,7 +225,7 @@ const resolveEventFromPointer = async (pointer) => {
             relays: buildRelayList(relays),
           });
           if (raw) {
-            video = convertEventToVideo(raw);
+            video = videoFromEvent(raw);
             await settleDeletion(nostrClient, video, buildRelayList(relays));
           }
         } catch (error) {
@@ -302,7 +304,7 @@ const resolveEventFromPointer = async (pointer) => {
       }
     }
 
-    const video = rawEvent ? convertEventToVideo(rawEvent) : null;
+    const video = rawEvent ? videoFromEvent(rawEvent) : null;
     await settleDeletion(nostrClient, video, relayList);
     diag?.emit("event-request", {
       type: "done",
@@ -429,8 +431,14 @@ const startEmbed = async () => {
     setStatus("Unable to resolve the requested video.", "error");
     return;
   }
+  if (video.invalid) {
+    setStatus(NOTHING_TO_PLAY_MESSAGE, "error");
+    return;
+  }
+  // What other apps mark as sensitive isn't shown on the site either.
+  const isLeftOut = ALLOW_NSFW_CONTENT !== true && video.foreign && video.isNsfw;
   // Until this is known, nothing of the video is shown: no picture, no title.
-  if (!(await isShownHere(video, { eventId: hint?.eventId }))) {
+  if (isLeftOut || !(await isShownHere(video, { eventId: hint?.eventId }))) {
     showNotHere();
     return;
   }
@@ -450,7 +458,7 @@ const startEmbed = async () => {
   const magnet = typeof video.magnet === "string" ? video.magnet.trim() : "";
 
   if (!url && !magnet) {
-    setStatus("No playback sources found for this video.", "error");
+    setStatus(NOTHING_TO_PLAY_MESSAGE, "error");
     return;
   }
 

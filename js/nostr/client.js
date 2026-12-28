@@ -233,6 +233,7 @@ import { createNip07Adapter } from "./adapters/nip07Adapter.js";
 import { createNsecAdapter } from "./adapters/nsecAdapter.js";
 import { createNip46Adapter } from "./adapters/nip46Adapter.js";
 import { queueSignEvent } from "./signRequestQueue.js";
+import { videoFromEvent } from "./videoFromEvent.js";
 import { EventsMap } from "./eventsMap.js";
 import { PersistenceManager } from "./managers/PersistenceManager.js";
 import { ConnectionManager } from "./managers/ConnectionManager.js";
@@ -4062,7 +4063,9 @@ export class NostrClient {
   async getEventById(eventId, options = {}) {
     const includeRaw = options?.includeRaw === true;
 
-    const local = this.allEvents.get(eventId) || null;
+    // An entry that couldn't be read on an earlier visit is read anew.
+    const held = this.allEvents.get(eventId);
+    const local = held && !held.invalid ? held : null;
     const localRaw = this.rawEvents.get(eventId) || null;
 
     if (local) {
@@ -4091,7 +4094,10 @@ export class NostrClient {
       return { video: local || null, rawEvent: null };
     }
 
-    const video = convertEventToVideo(rawEvent);
+    const video = videoFromEvent(rawEvent);
+    if (video.invalid) {
+      return includeRaw ? { video, rawEvent } : video;
+    }
     this.applyRootCreatedAt(video);
     const activeKey = getActiveKey(video);
     if (video.deleted) {

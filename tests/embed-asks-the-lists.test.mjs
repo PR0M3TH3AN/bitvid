@@ -36,12 +36,18 @@ const { setWhitelistMode } = await import("../js/config.js");
 
 const RELAY = "wss://relay-one.example";
 const NOT_HERE = "This video isn't available on BitVid.";
+const NOTHING_TO_PLAY = "No playback sources found for this video.";
 const key = (byte) => Uint8Array.from(Buffer.from(byte.repeat(32), "hex"));
 const [APPROVED, BLOCKED, STRANGER] = ["d4", "d3", "d5"].map(key);
 const NOW = Math.floor(Date.now() / 1000);
 const film = (by) => library.finalizeEvent({
   kind: 30078, created_at: NOW - 100, tags: [["d", "one"], ["t", "video"]],
   content: JSON.stringify({ version: 3, videoRootId: "one", title: "A film", url: "https://files.example/v.mp4", mode: "live", isPrivate: false }),
+}, by);
+// The same as another app publishes it.
+const fromElsewhere = (by, kind = 34235, more = []) => library.finalizeEvent({
+  kind, created_at: NOW - 100, content: "",
+  tags: [["d", "one"], ["title", "A film"], ["imeta", "url https://files.example/v.mp4", "m video/mp4"], ...more],
 }, by);
 const list = (name, tags) =>
   library.finalizeEvent({ kind: 30000, created_at: NOW - 1000, content: "", tags: [["d", `bitvid:admin:${name}`], ...tags] }, ADMIN_KEY);
@@ -64,7 +70,7 @@ const step = (name, run) => test(name, { timeout: 60000 }, async () => {
   await run();
   passed += 1;
 });
-const STEPS = 7;
+const STEPS = 13;
 after(() => {
   // The embed's own timers go on, so this ends the process, with the right code.
   setTimeout(() => process.exit(passed === STEPS && !refused.length ? 0 : 1), 50);
@@ -74,7 +80,7 @@ after(() => {
 const status = window.document.getElementById("embedStatus");
 let visits = 0;
 /** Opens the embed as somebody new, or with what the browser kept. */
-async function open(video, relayHolds, { isNew = true } = {}) {
+async function open(video, relayHolds, { isNew = true, link } = {}) {
   // The visit before is over: nothing it still asks may answer in this one.
   await accessControl._refreshPromise.catch(() => {});
   await accessControl._reading;
@@ -84,7 +90,7 @@ async function open(video, relayHolds, { isNew = true } = {}) {
   Object.assign(accessControl, { isRead: false, hasLoaded: false });
   if (!isNew) accessControl._hydrateFromCache();
   Object.assign(nostrClient, { relays: [RELAY], readRelays: [RELAY], writeRelays: [RELAY] });
-  window.history.replaceState(null, "", `/embed.html?pointer=${library.nip19.neventEncode({ id: video.id, relays: [RELAY] })}`);
+  window.history.replaceState(null, "", `/embed.html?pointer=${link || library.nip19.neventEncode({ id: video.id, relays: [RELAY] })}`);
   window.__bitvidEmbedStarted = false;
   window.document.title = "bitvid | Embed";
   status.textContent = "";
@@ -92,7 +98,7 @@ async function open(video, relayHolds, { isNew = true } = {}) {
 }
 const isPlaying = () => window.document.title === "A film | bitvid embed";
 async function settled() {
-  for (let i = 0; i < 500 && !isPlaying() && status.textContent !== NOT_HERE; i += 1) {
+  for (let i = 0; i < 500 && !isPlaying() && ![NOT_HERE, NOTHING_TO_PLAY].includes(status.textContent); i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return isPlaying() ? "plays" : status.textContent;
@@ -161,4 +167,92 @@ step("an open site: everybody but the blocked", async () => {
   await open(film(BLOCKED), lists);
   setWhitelistMode(false);
   assert.equal(await settled(), NOT_HERE);
+});
+
+const address = (video) => library.nip19.naddrEncode({
+  kind: video.kind, pubkey: video.pubkey, identifier: "one", relays: [RELAY],
+});
+step("a video from another app plays, whichever kind and link", async () => {
+  for (const kind of [21, 22, 34235, 34236]) {
+    const video = fromElsewhere(APPROVED, kind);
+    for (const link of [undefined, video.id, ...(kind > 30000 ? [address(video)] : [])]) {
+      nostrClient.allEvents.clear();
+      nostrClient.rawEvents.clear();
+      await open(video, lists, { link });
+      assert.equal(await settled(), "plays", `${kind} ${link || "with a relay"}`);
+    }
+  }
+});
+
+step("a video from another app, not approved or blocked: the quiet line, and no title", async () => {
+  for (const video of [fromElsewhere(STRANGER), fromElsewhere(BLOCKED)]) {
+    for (const link of [undefined, video.id, address(video)]) {
+      await open(video, lists, { link });
+      assert.equal(await settled(), NOT_HERE);
+      assert.equal(accessControl.isRead, true, "because of the lists, not for want of them");
+      assert.equal(window.document.title, "bitvid | Embed");
+      assert.ok(!window.document.body.textContent.includes("A film"));
+    }
+  }
+});
+
+step("what another app marks as sensitive is left out, as on the site", async () => {
+  await open(fromElsewhere(APPROVED, 21, [["content-warning", "yes"]]), lists);
+  assert.equal(await settled(), NOT_HERE);
+});
+
+step("with nothing to play it says so, whoever it's from", async () => {
+  for (const by of [APPROVED, STRANGER]) {
+    const video = library.finalizeEvent({ kind: 21, created_at: NOW, content: "", tags: [["title", "A film"]] }, by);
+    for (const link of [undefined, video.id]) {
+      await open(video, lists, { link });
+      assert.equal(await settled(), NOTHING_TO_PLAY);
+      assert.equal(nostrClient.allEvents.has(video.id), false, "and isn't kept");
+    }
+  }
+});
+
+step("a direct link finds it too, also where an earlier visit kept an entry it couldn't read", async () => {
+  const { NostrService } = await import("../js/services/nostrService.js");
+  const service = new NostrService();
+  service.nostrClient = nostrClient;
+  const video = fromElsewhere(APPROVED, 34235);
+  holds = [video, ...lists];
+  for (const kept of [null, { id: video.id, invalid: true, reason: "unsupported" }]) {
+    for (const map of [nostrClient.allEvents, nostrClient.rawEvents, service.ensureVideosMap()]) map.clear();
+    if (kept) nostrClient.allEvents.set(video.id, kept);
+    const found = await service.getOldEventById(video.id);
+    assert.equal(found?.title, "A film");
+    assert.equal(found.pubkey, video.pubkey);
+  }
+});
+
+step("a direct link asks the lists too: approved opens, not approved or blocked doesn't", async () => {
+  const { NostrService } = await import("../js/services/nostrService.js");
+  const { createPlaybackCoordinator } = await import("../js/app/playbackCoordinator.js");
+  const service = new NostrService();
+  service.nostrClient = nostrClient;
+  const quiet = { log() {}, warn() {}, error() {}, info() {}, debug() {} };
+  const OPENS = new Error("opens"); // The lists come before the first look at the film.
+  const follow = async (video) => {
+    await open(video, lists); // A new visit: its embed reads the lists.
+    await settled();
+    for (const map of [nostrClient.allEvents, nostrClient.rawEvents, service.ensureVideosMap()]) map.clear();
+    const said = [];
+    const app = {
+      ...createPlaybackCoordinator({ nostrClient, accessControl, devLogger: quiet, userLogger: quiet }),
+      videosMap: new Map(), blacklistedEventIds: new Set(), setLastModalTrigger() {},
+      getOldEventById: (id) => service.getOldEventById(id),
+      safeEncodeNpub: (pubkey) => library.nip19.npubEncode(pubkey),
+      showError: (text) => said.push(text),
+      decorateVideoModeration() { throw OPENS; },
+    };
+    await app.playVideoByEventId(video.id).catch((error) => said.push(error === OPENS ? "opens" : String(error)));
+    return said;
+  };
+  for (const make of [film, fromElsewhere]) {
+    assert.deepEqual(await follow(make(APPROVED)), ["opens"]);
+    assert.deepEqual(await follow(make(STRANGER)), ["This content is not from a whitelisted author."]);
+    assert.deepEqual(await follow(make(BLOCKED)), ["This content has been removed or is not allowed."]);
+  }
 });

@@ -2375,7 +2375,7 @@ export class NostrService {
         this.nostrClient.applyTombstoneGuard(cached);
       }
     }
-    if (cached && !cached.deleted) {
+    if (cached && !cached.deleted && !cached.invalid) {
       if (isBlockedNsfw(cached)) {
         return null;
       }
@@ -2385,7 +2385,7 @@ export class NostrService {
     }
 
     const fetched = await this.nostrClient.getEventById(eventId);
-    if (fetched && !fetched.deleted) {
+    if (fetched && !fetched.deleted && !fetched.invalid) {
       if (isBlockedNsfw(fetched)) {
         return null;
       }
