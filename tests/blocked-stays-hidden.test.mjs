@@ -23,7 +23,7 @@ const library = new Function(`${script}\nreturn NostrTools;`)();
 globalThis.NostrTools = window.NostrTools = library;
 const { nostrClient } = await import("../js/nostrClientFacade.js");
 const { NostrClient, setActiveSigner, clearActiveSigner } = await import("../js/nostr/client.js");
-(await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
+(await import("./test-helpers/one-library.mjs")).useOnly(library);
 const { registerNostrClient } = await import("../js/nostrClientRegistry.js");
 const { accessControl } = await import("../js/accessControl.js");
 const { setWhitelistMode } = await import("../js/config.js");

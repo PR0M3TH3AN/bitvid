@@ -21,7 +21,7 @@ globalThis.NostrTools = window.NostrTools = library;
 // An open site: nobody here is on a list. Set before the lists are loaded, which read it once.
 (await import("../js/config.js")).setWhitelistMode(false);
 const { NostrClient } = await import("../js/nostr/client.js");
-(await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
+(await import("./test-helpers/one-library.mjs")).useOnly(library);
 const { registerNostrClient } = await import("../js/nostrClientRegistry.js");
 const { nostrClient: usual } = await import("../js/nostrClientFacade.js");
 const { convertEventToVideo } = await import("../js/nostr/index.js");

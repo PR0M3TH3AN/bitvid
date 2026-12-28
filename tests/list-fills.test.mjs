@@ -26,7 +26,7 @@ const library = new Function(`${script}\nreturn NostrTools;`)();
 globalThis.NostrTools = globalThis.window.NostrTools = library;
 const { nostrClient } = await import("../js/nostrClientFacade.js");
 const { NostrClient } = await import("../js/nostr/client.js");
-(await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
+(await import("./test-helpers/one-library.mjs")).useOnly(library);
 const { registerNostrClient } = await import("../js/nostrClientRegistry.js");
 const { NostrService } = await import("../js/services/nostrService.js");
 const { Application } = await import("../js/app.js");

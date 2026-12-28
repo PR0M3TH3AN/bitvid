@@ -23,7 +23,7 @@ const library = new Function(`${script}\nreturn NostrTools;`)();
 globalThis.NostrTools = window.NostrTools = library;
 const { NostrClient } = await import("../js/nostr/client.js");
 // In Node the client would take the npm copy, which opens connections differently.
-(await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
+(await import("./test-helpers/one-library.mjs")).useOnly(library);
 const { NostrService } = await import("../js/services/nostrService.js");
 const { createFeedCoordinator } = await import("../js/app/feedCoordinator.js");
 const { VideoListView } = await import("../js/ui/views/VideoListView.js");
@@ -164,4 +164,9 @@ test("an empty playlist is not left waiting, and the first list does not replace
   assert.equal(visit.said.includes("waiting"), false);
   assert.doesNotMatch(visit.app.videoListView.container.textContent, /Fetching/);
   assert.equal(visit.app.latestListIsEmpty, false);
+});
+
+test("every page here used the page's own library", async () => {
+  const { libraryInUse } = await import("./test-helpers/one-library.mjs");
+  assert.equal(libraryInUse(), library);
 });
