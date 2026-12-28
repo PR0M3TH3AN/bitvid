@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- While bitvid can't tell yet whose videos it shows, the list says that it's fetching them, and after a while that it can't show them right now. An invite-only site doesn't ask visitors to upload the first video.
+- A long menu stays inside the window and scrolls if the window is low.
+- A video's menu keeps what counts for you apart from what counts for everyone. "Hide this creator" is private to you, "Block this creator" and "Block this video" are for the site's owner. "Mute this creator" does the same as "Hide", but anyone can see your mute list. The messages say what a press does.
 - Deleting a video goes on when one relay refuses at once and the others haven't answered yet: bitvid names them and tries again by itself. A link to a deleted video says so until you close the message or go on.
 - The forms for an appeal, a bug, a feature request and feedback say that everything written in them is public.
 - "Download backup", under the new keys, is a button like the ones beside it. It was dark red on a dark ground.

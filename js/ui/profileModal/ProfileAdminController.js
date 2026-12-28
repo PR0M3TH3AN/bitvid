@@ -373,7 +373,7 @@ export class ProfileAdminController {
         confirmMessage: "Remove {npub} from the whitelist?",
         removable: true,
         overlapSet: blacklistCompare,
-        overlapLabel: "Also blacklisted",
+        overlapLabel: "Also blocked",
       },
     );
 
@@ -385,7 +385,7 @@ export class ProfileAdminController {
         onRemove: (npub, button) =>
           this.handleAdminListMutation("blacklist", "remove", npub, button),
         removeLabel: "Unblock",
-        confirmMessage: "Remove {npub} from the blacklist?",
+        confirmMessage: "Unblock {npub}?",
         removable: true,
         overlapSet: whitelistCompare,
         overlapLabel: "Also whitelisted",
@@ -1086,7 +1086,7 @@ export class ProfileAdminController {
       case "immutable":
         return "That account cannot be modified.";
       case "self":
-        return "You cannot blacklist yourself.";
+        return "You cannot block yourself.";
       case "forbidden":
         return "You do not have permission to perform that action.";
       case "nostr-unavailable":

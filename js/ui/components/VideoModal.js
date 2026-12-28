@@ -2267,7 +2267,7 @@ export class VideoModal {
       button.type = "button";
       button.className = "moderation-badge__action flex-shrink-0";
       button.dataset.moderationAction = "block";
-      button.textContent = "Block";
+      button.textContent = "Hide creator";
       button.addEventListener("click", this.handleModerationBlockClick);
       this.moderationBlockButton = button;
     }

@@ -1,4 +1,4 @@
-import { describeListChange, describeListProblem } from "../adminListWords.js";
+import { describeListChange, describeListProblem, HIDDEN_FOR_YOU, MUTED_FOR_YOU } from "../adminListWords.js";
 import { normalizeDesignSystemContext } from "../designSystem.js";
 import logger, { userLogger } from "../utils/logger.js";
 import moderationService from "../services/moderationService.js";
@@ -880,6 +880,7 @@ export default class MoreMenuController {
     const popover = createPopover(trigger, render, {
       document: documentRef,
       placement: "bottom-end",
+      stayInView: true,
     });
 
     const decorated = this.decoratePopoverLifecycle(popover, trigger, entry) || popover;
@@ -1293,7 +1294,7 @@ export default class MoreMenuController {
             this.callbacks.showSuccess("You already muted this creator.");
           } else {
             this.callbacks.showSuccess(
-              "Creator muted. Their videos will be downranked in your feeds.",
+              MUTED_FOR_YOU,
             );
           }
           try {
@@ -1356,7 +1357,7 @@ export default class MoreMenuController {
             this.callbacks.showSuccess("This creator is not on your mute list.");
           } else {
             this.callbacks.showSuccess(
-              "Creator removed from your mute list.",
+              "No longer muted.",
             );
           }
           try {
@@ -1398,7 +1399,7 @@ export default class MoreMenuController {
         const actorNpub = this.callbacks.getCurrentUserNpub();
         if (!actorNpub) {
           this.callbacks.showError(
-            "Please login as a moderator to manage the blacklist.",
+            "Please login as a moderator to block a creator.",
           );
           break;
         }
@@ -1413,7 +1414,7 @@ export default class MoreMenuController {
         }
 
         if (!this.accessControl?.canEditAdminLists?.(actorNpub)) {
-          this.callbacks.showError("Only moderators can manage the blacklist.");
+          this.callbacks.showError("Only moderators can block a creator.");
           break;
         }
 
@@ -1461,22 +1462,22 @@ export default class MoreMenuController {
             const code = result?.error || "unknown";
             switch (code) {
               case "self":
-                this.callbacks.showError("You cannot blacklist yourself.");
+                this.callbacks.showError("You cannot block yourself.");
                 break;
               case "immutable":
                 this.callbacks.showError(
-                  "Moderators cannot blacklist the super admin or fellow moderators.",
+                  "Moderators cannot block the site's owner or fellow moderators.",
                 );
                 break;
               case "invalid npub":
-                this.callbacks.showError("Unable to blacklist this creator.");
+                this.callbacks.showError("Unable to block this creator.");
                 break;
               case "forbidden":
-                this.callbacks.showError("Only moderators can manage the blacklist.");
+                this.callbacks.showError("Only moderators can block a creator.");
                 break;
               default:
                 this.callbacks.showError(
-                  describeListProblem(code) || "Failed to update the blacklist. Please try again.",
+                  describeListProblem(code) || "Failed to block the creator. Please try again.",
                 );
                 break;
             }
@@ -1484,7 +1485,7 @@ export default class MoreMenuController {
         } catch (error) {
           userLogger.error("Failed to add creator to blacklist:", error);
           this.callbacks.showError(
-            "Failed to update the blacklist. Please try again.",
+            "Failed to block the creator. Please try again.",
           );
         }
         break;
@@ -1501,7 +1502,7 @@ export default class MoreMenuController {
       case "block-author": {
         const currentUserPubkey = this.callbacks.getCurrentUserPubkey();
         if (!currentUserPubkey) {
-          this.callbacks.showError("Please login to manage your block list.");
+          this.callbacks.showError("Please login to hide a creator.");
           break;
         }
 
@@ -1511,7 +1512,7 @@ export default class MoreMenuController {
         const trimmed =
           typeof authorCandidate === "string" ? authorCandidate.trim() : "";
         if (!trimmed) {
-          this.callbacks.showError("Unable to determine the creator to block.");
+          this.callbacks.showError("Unable to determine the creator to hide.");
           break;
         }
 
@@ -1523,12 +1524,12 @@ export default class MoreMenuController {
         }
 
         if (!normalizedHex) {
-          this.callbacks.showError("Unable to determine the creator to block.");
+          this.callbacks.showError("Unable to determine the creator to hide.");
           break;
         }
 
         if (normalizedHex === currentUserPubkey) {
-          this.callbacks.showError("You cannot block yourself.");
+          this.callbacks.showError("You cannot hide yourself.");
           break;
         }
 
@@ -1536,11 +1537,11 @@ export default class MoreMenuController {
           await this.userBlocks?.ensureLoaded?.(currentUserPubkey);
 
           if (this.userBlocks?.isBlocked?.(normalizedHex)) {
-            this.callbacks.showSuccess("You already blocked this creator.");
+            this.callbacks.showSuccess("You already hid this creator.");
           } else {
             await this.userBlocks?.addBlock?.(normalizedHex, currentUserPubkey);
             this.callbacks.showSuccess(
-              "Creator blocked. You won't see their videos anymore.",
+              HIDDEN_FOR_YOU,
             );
           }
 
@@ -1583,8 +1584,8 @@ export default class MoreMenuController {
             error?.code === "nip04-missing"
               ? "Your Nostr extension must support NIP-04 to manage private lists."
               : error?.code === "extension-encryption-permission-denied"
-              ? "Your Nostr extension must allow encryption to update your block list."
-              : "Failed to update your block list. Please try again.";
+              ? "Your Nostr extension must allow encryption to hide a creator."
+              : "Failed to hide the creator. Please try again.";
           this.callbacks.showError(message);
         }
         break;

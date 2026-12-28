@@ -106,8 +106,8 @@ Use these for stable element targeting:
 | `[data-testid="subscriptions-sync-status"]` | Profile subscriptions sync status message |
 | `[data-testid="blocked-refresh-button"]` | Profile blocked creators refresh button |
 | `[data-testid="blocked-sync-status"]` | Profile blocked creators sync status message |
-| `[data-testid="blocked-list"]` | Blocked creators list container |
-| `[data-testid="blocked-empty-state"]` | Blocked creators empty state |
+| `[data-testid="blocked-list"]` | List of the creators a person hid or muted |
+| `[data-testid="blocked-empty-state"]` | Empty state of that list |
 | `[data-testid="video-modal"]` | Video player modal |
 | `[data-testid="video-card"]` | Individual video card in the feed |
 | `[data-testid="video-list"]` | Video feed grid container |

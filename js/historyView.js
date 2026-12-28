@@ -700,7 +700,7 @@ function createHistoryCardBadge(ref, context) {
     blockButton.type = "button";
     blockButton.className = "moderation-badge__action flex-shrink-0";
     blockButton.dataset.moderationAction = "block";
-    blockButton.textContent = "Block";
+    blockButton.textContent = "Hide creator";
     blockButton.addEventListener("click", ref.boundBlock);
     ref.blockButton = blockButton;
   }

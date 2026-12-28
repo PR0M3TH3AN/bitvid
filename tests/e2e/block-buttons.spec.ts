@@ -53,9 +53,9 @@ test("blocking takes a creator away, unblocking doesn't approve them again", asy
 
   await expect(async () => {
     await card("Film that goes").getByRole("button", { name: "More options" }).click();
-    await expect(page.getByRole("menuitem", { name: "Blacklist creator" })).toBeVisible({ timeout: 3000 });
+    await expect(page.getByRole("menuitem", { name: "Block this creator" })).toBeVisible({ timeout: 3000 });
   }).toPass({ timeout: 60000 });
-  await page.getByRole("menuitem", { name: "Blacklist creator" }).click();
+  await page.getByRole("menuitem", { name: "Block this creator" }).click();
   await expect(page.getByText("Blocked, and taken off the whitelist.")).toBeVisible({ timeout: 30000 });
   await expect(card("Film that goes")).toHaveCount(0);
   await expect(card("Film that stays")).toBeVisible();

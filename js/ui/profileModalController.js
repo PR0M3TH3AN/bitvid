@@ -3604,7 +3604,7 @@ export class ProfileModalController {
         "warning",
       );
       this.setBlockListLoadingState("error", {
-        message: "Blocked creators loaded from cache; syncing latest in background.",
+        message: "Hidden creators loaded from cache; syncing latest in background.",
       });
     } else if (onlyPermissionFailures) {
       this.setSubscriptionsStatus(
@@ -3616,7 +3616,7 @@ export class ProfileModalController {
         "warning",
       );
       this.setBlockListLoadingState("error", {
-        message: "Waiting for extension decrypt permissions to sync your blocked creators.",
+        message: "Waiting for extension decrypt permissions to sync your hidden creators.",
       });
     } else if (hardFailTasks.length > 0) {
       this.setSubscriptionsStatus(
@@ -3628,7 +3628,7 @@ export class ProfileModalController {
         "warning",
       );
       this.setBlockListLoadingState("error", {
-        message: "Blocked creators failed to sync. Retry to fetch latest lists.",
+        message: "Hidden creators failed to sync. Retry to fetch latest lists.",
       });
     }
 
@@ -5168,7 +5168,7 @@ export class ProfileModalController {
                   error,
                 );
                 this.setBlockListLoadingState("error", {
-                  message: "Blocked creators may be out of date. Try again later.",
+                  message: "Hidden creators may be out of date. Try again later.",
                 });
               }
             })
@@ -5178,7 +5178,7 @@ export class ProfileModalController {
                 error,
               );
               this.setBlockListLoadingState("error", {
-                message: "Blocked creators may be out of date. Try again later.",
+                message: "Hidden creators may be out of date. Try again later.",
               });
               try {
                 this.populateBlockedList();

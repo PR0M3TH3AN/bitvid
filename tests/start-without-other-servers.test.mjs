@@ -188,6 +188,41 @@ test("an empty list says that no relay can be reached, and only then", async () 
   assert.match(await words(null), EMPTY);
 });
 
+test("an invite-only site never asks a visitor to upload the first video", async () => {
+  const { document } = new JSDOM('<div id="list"></div>').window;
+  const quiet = { info() {}, warn() {}, error() {}, log() {} };
+  const view = new VideoListView({
+    document,
+    utils: { dedupeVideos: (videos) => [...videos] },
+    renderers: { getLoadingMarkup: (words) => `<p>${words}</p>` },
+  });
+  view.mount(document.getElementById("list"));
+  const accessControl = { state: "asking", approvedList() { return this.state; }, whitelistMode: () => true };
+  const nostrClient = { pool: { listConnectionStatus: () => new Map([["wss://one.example", true]]) } };
+  const app = Object.assign(
+    Object.create(createFeedCoordinator({ devLogger: quiet, userLogger: quiet, nostrClient, accessControl })),
+    { videoListView: view, mountVideoListView: () => view.container, emitFeedImpressions() {}, updateModalSimilarContent() {} },
+  );
+  const said = () => view.container.textContent.trim();
+
+  await app.renderVideoList({ videos: [], metadata: {} });
+  assert.match(said(), /Fetching videos/, "bitvid still asks for the approved creators");
+
+  accessControl.state = "missing";
+  await app.drawEmptyListAgain();
+  assert.equal(said(), "BitVid can't show its videos right now. Reload the page.");
+
+  accessControl.state = "here";
+  await app.renderVideoList({ videos: [], metadata: {} });
+  assert.equal(said(), "There are no videos here yet.");
+
+  view.container.textContent = "Another page";
+  view.container.remove();
+  accessControl.state = "missing";
+  await app.drawEmptyListAgain();
+  assert.equal(said(), "Another page");
+});
+
 test("every place that builds a storage client waits for the library first", () => {
   let places = 0;
   for (const file of ["js/services/r2Service.js", "js/services/r2ServiceHelpers.js"]) {

@@ -1,3 +1,4 @@
+import { HIDDEN_FOR_YOU } from "../../js/adminListWords.js";
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 
@@ -251,7 +252,7 @@ test("handleModerationBlock requests a block, clears overrides, and refreshes hi
   );
   assert.equal(
     app.showStatus.mock.calls[0]?.arguments?.[0],
-    "Creator blocked. Their videos will disappear from your feed.",
+    HIDDEN_FOR_YOU,
   );
 
   assert.equal(incomingVideo.moderation.viewerOverride, undefined);
@@ -295,6 +296,6 @@ test("handleModerationBlock returns false when viewer is logged out", async (t) 
   assert.equal(isBlockedMock.mock.calls.length, 0);
   assert.equal(
     app.showStatus.mock.calls[0]?.arguments?.[0],
-    "Log in to block accounts.",
+    "Log in to hide creators.",
   );
 });

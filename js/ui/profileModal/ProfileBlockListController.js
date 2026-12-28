@@ -153,7 +153,7 @@ export class ProfileBlockListController {
       spinner.setAttribute("aria-hidden", "true");
 
       const text = document.createElement("span");
-      text.textContent = message || "Loading blocked creators…";
+      text.textContent = message || "Loading hidden creators…";
 
       statusEl.appendChild(spinner);
       statusEl.appendChild(text);
@@ -171,7 +171,7 @@ export class ProfileBlockListController {
 
       const text = document.createElement("span");
       text.textContent =
-        message || "Blocked creators may be out of date. Try again later.";
+        message || "Hidden creators may be out of date. Try again later.";
 
       statusEl.appendChild(text);
       statusEl.classList.remove("hidden");
@@ -329,7 +329,7 @@ export class ProfileBlockListController {
       }
 
       const removeButton = this.mainController.createRemoveButton({
-        label: "Remove",
+        label: "Show again",
         onRemove: () => this.handleRemoveBlockedCreator(hex),
       });
       if (removeButton) {
@@ -378,7 +378,7 @@ export class ProfileBlockListController {
     }
 
     if (!trimmed) {
-      this.mainController.showError("Enter an npub to block.");
+      this.mainController.showError("Enter the npub of a creator to hide.");
       context.reason = "empty";
       this.mainController.callbacks.onAddBlocked(context, this.mainController);
       return context;
@@ -386,7 +386,7 @@ export class ProfileBlockListController {
 
     const activePubkey = this.mainController.normalizeHexPubkey(this.mainController.getActivePubkey());
     if (!activePubkey) {
-      this.mainController.showError("Please login to manage your block list.");
+      this.mainController.showError("Please login to manage your hidden creators.");
       context.reason = "no-active-pubkey";
       this.mainController.callbacks.onAddBlocked(context, this.mainController);
       return context;
@@ -413,7 +413,7 @@ export class ProfileBlockListController {
     }
 
     if (targetHex === actorHex) {
-      this.mainController.showError("You cannot block yourself.");
+      this.mainController.showError("You cannot hide yourself.");
       context.reason = "self";
       this.mainController.callbacks.onAddBlocked(context, this.mainController);
       return context;
@@ -433,12 +433,12 @@ export class ProfileBlockListController {
 
       if (mutationResult?.ok) {
         this.mainController.showSuccess(
-          "Creator blocked. You won't see their videos anymore.",
+          "Hidden for you. You won't see this creator in lists, search or comments.",
         );
         context.success = true;
         context.reason = mutationResult.reason || "blocked";
       } else if (mutationResult?.reason === "already-blocked") {
-        this.mainController.showSuccess("You already blocked this creator.");
+        this.mainController.showSuccess("You already hid this creator.");
         context.reason = "already-blocked";
       } else {
         const message =
@@ -446,9 +446,9 @@ export class ProfileBlockListController {
             ? "Your Nostr extension must support NIP-04 to manage private lists."
             : mutationResult?.error?.code ===
               "extension-encryption-permission-denied"
-            ? "Your Nostr extension must allow encryption to update your mute/block list."
+            ? "Your Nostr extension must allow encryption to change your hidden creators."
             : mutationResult?.error?.message ||
-              "Failed to update your mute/block list. Please try again.";
+              "Failed to change your hidden creators. Please try again.";
         context.error = mutationResult?.error || null;
         context.reason = mutationResult?.reason || "service-error";
         if (message) {
@@ -468,8 +468,8 @@ export class ProfileBlockListController {
         error?.code === "nip04-missing"
           ? "Your Nostr extension must support NIP-04 to manage private lists."
           : error?.code === "extension-encryption-permission-denied"
-          ? "Your Nostr extension must allow encryption to update your mute/block list."
-          : "Failed to update your mute/block list. Please try again.";
+          ? "Your Nostr extension must allow encryption to change your hidden creators."
+          : "Failed to change your hidden creators. Please try again.";
       this.mainController.showError(message);
     }
 
@@ -480,7 +480,7 @@ export class ProfileBlockListController {
   async handleRemoveBlockedCreator(candidate) {
     const activePubkey = this.mainController.normalizeHexPubkey(this.mainController.getActivePubkey());
     if (!activePubkey) {
-      this.mainController.showError("Please login to manage your block list.");
+      this.mainController.showError("Please login to manage your hidden creators.");
       return;
     }
 
@@ -512,18 +512,18 @@ export class ProfileBlockListController {
       });
 
       if (mutationResult?.ok) {
-        this.mainController.showSuccess("Creator removed from your mute/block list.");
+        this.mainController.showSuccess("No longer hidden.");
       } else if (mutationResult?.reason === "not-blocked") {
-        this.mainController.showSuccess("Creator already removed from your mute/block list.");
+        this.mainController.showSuccess("This creator wasn't hidden.");
       } else if (mutationResult?.error) {
         const message =
           mutationResult.error.code === "nip04-missing"
             ? "Your Nostr extension must support NIP-04 to manage private lists."
             : mutationResult.error.code ===
               "extension-encryption-permission-denied"
-            ? "Your Nostr extension must allow encryption to update your mute/block list."
+            ? "Your Nostr extension must allow encryption to change your hidden creators."
             : mutationResult.error.message ||
-              "Failed to update your mute/block list. Please try again.";
+              "Failed to change your hidden creators. Please try again.";
         if (message) {
           this.mainController.showError(message);
         }
@@ -539,8 +539,8 @@ export class ProfileBlockListController {
         error?.code === "nip04-missing"
           ? "Your Nostr extension must support NIP-04 to manage private lists."
           : error?.code === "extension-encryption-permission-denied"
-          ? "Your Nostr extension must allow encryption to update your mute/block list."
-          : "Failed to update your mute/block list. Please try again.";
+          ? "Your Nostr extension must allow encryption to change your hidden creators."
+          : "Failed to change your hidden creators. Please try again.";
       this.mainController.showError(message);
     }
   }

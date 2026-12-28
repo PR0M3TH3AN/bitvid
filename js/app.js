@@ -591,6 +591,7 @@ class Application {
         devLogger,
         userLogger,
         nostrClient,
+        accessControl,
         watchHistoryService,
         subscriptions,
         getSidebarLoadingMarkup,
@@ -998,7 +999,14 @@ class Application {
   }
 
   async _initAccessControl() {
-    void accessControl.readFromHolder(); // Goes on until a relay has the lists.
+    // Goes on until a relay has the lists. An empty page says after a while that it can't show any.
+    const longEnough = new Promise((resolve) => setTimeout(() => resolve(false), 15000));
+    void Promise.race([accessControl.readFromHolder(), longEnough]).then((read) => {
+      if (!read) {
+        accessControl.gaveUpWaiting = true;
+        this.drawEmptyListAgain();
+      }
+    });
     const aclRefreshPromise = accessControl
       .refresh()
       .then(() => {
@@ -2157,16 +2165,16 @@ class Application {
 
     switch (code) {
       case "nip04-missing":
-        return "Your Nostr extension must support NIP-04 to manage private block lists.";
+        return "Your Nostr extension must support NIP-04 to hide creators.";
       case "extension-permission-denied":
-        return "Your Nostr extension denied the encryption permissions needed to update your block list.";
+        return "Your Nostr extension denied the encryption permissions needed to change your hidden creators.";
       case "extension-encryption-permission-denied":
-        return "Your Nostr extension denied the encryption permissions needed to update your block list.";
+        return "Your Nostr extension denied the encryption permissions needed to change your hidden creators.";
       case "sign-event-missing":
       case "signer-missing":
-        return "Connect a Nostr signer that can encrypt and sign updates before managing block lists.";
+        return "Connect a Nostr signer that can encrypt and sign updates before hiding creators.";
       case "nostr-extension-missing":
-        return "Connect a Nostr extension before updating your block list.";
+        return "Connect a Nostr extension before hiding creators.";
       case "invalid":
         return "Unable to block that account. Please try again.";
       case "self":
@@ -2502,7 +2510,7 @@ class Application {
       return "Enable permissions to load your subscriptions and hashtag preferences.";
     }
     if (needsBlocks) {
-      return "Unlock private lists to load your block list.";
+      return "Unlock private lists to load your hidden creators.";
     }
     if (needsSubscriptions) {
       return "Enable permissions to load your subscriptions.";
@@ -4695,6 +4703,10 @@ class Application {
   handleFeedViewTelemetry(...args) {
     this._initCoordinators();
     return this._feed.handleFeedViewTelemetry(...args);
+  }
+
+  drawEmptyListAgain() {
+    return this._feed.drawEmptyListAgain();
   }
 
   async renderVideoList(...args) {

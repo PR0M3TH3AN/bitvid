@@ -1898,7 +1898,7 @@ export function createAuthSessionCoordinator(deps) {
           pubkey: actorHex,
           need: "encrypt",
           promptMessage:
-            "Re-enter your PIN / passphrase to unlock your key and update your mute/block list.",
+            "Re-enter your PIN / passphrase to unlock your key and change your hidden creators.",
         });
         if (
           ensured &&

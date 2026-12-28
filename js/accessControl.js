@@ -120,6 +120,7 @@ class AccessControl {
     this.hasLoaded = false;
     // A relay had the lists, now or on an earlier visit. "Loaded" may mean that none had.
     this.isRead = false;
+    this.gaveUpWaiting = false; // Nobody had them in time; bitvid still goes on asking.
     this._reading = null;
     this.lastError = null;
     this._isRefreshing = false;
@@ -515,6 +516,14 @@ class AccessControl {
   // refresh when cached lists already allow accurate canAccess() checks.
   isHydrated() {
     return this.hasLoaded === true || this._hydratedFromCache === true;
+  }
+
+  /** On an invite-only site: do we know whom to show? "here", "asking" or "missing". */
+  approvedList() {
+    if (!this.whitelistMode() || this.isRead || this._hydratedFromCache) {
+      return "here";
+    }
+    return this.gaveUpWaiting ? "missing" : "asking";
   }
 
   // Asks until a relay that has the lists has answered, also after the first cards.

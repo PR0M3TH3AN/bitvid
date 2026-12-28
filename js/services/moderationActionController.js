@@ -1,3 +1,4 @@
+import { HIDDEN_FOR_YOU } from "../adminListWords.js";
 import { devLogger } from "../utils/logger.js";
 
 export default class ModerationActionController {
@@ -141,24 +142,24 @@ export default class ModerationActionController {
     }
 
     if (!this.isUserLoggedIn()) {
-      this.showStatus("Log in to block accounts.", { showSpinner: false });
+      this.showStatus("Log in to hide creators.", { showSpinner: false });
       return false;
     }
 
     const viewerHex = this.getViewerHex();
     if (!viewerHex) {
-      this.showError("Select a profile before blocking accounts.");
+      this.showError("Select a profile before hiding creators.");
       return false;
     }
 
     const targetHex = this.getTargetHex(video);
     if (!targetHex) {
-      this.showError("Unable to determine which account to block.");
+      this.showError("Unable to determine which creator to hide.");
       return false;
     }
 
     if (viewerHex === targetHex) {
-      this.showError("You cannot block yourself.");
+      this.showError("You cannot hide yourself.");
       return false;
     }
 
@@ -169,7 +170,7 @@ export default class ModerationActionController {
         "[ModerationActionController] Failed to load block list before blocking:",
         error,
       );
-      this.showError("Unable to load your block list. Please try again.");
+      this.showError("Unable to load your list of hidden creators. Please try again.");
       return false;
     }
 
@@ -186,7 +187,7 @@ export default class ModerationActionController {
       } catch (error) {
         const message =
           this.describeBlockError(error) ||
-          "Failed to block this creator. Please try again.";
+          "Failed to hide this creator. Please try again.";
         this.showError(message);
         devLogger.warn(
           "[ModerationActionController] Failed to block creator:",
@@ -198,8 +199,8 @@ export default class ModerationActionController {
 
     if (alreadyBlocked) {
       const statusMessage = blockApplied
-        ? "Creator blocked. Their videos will disappear from your feed."
-        : "Creator already blocked. Their videos will disappear from your feed.";
+        ? HIDDEN_FOR_YOU
+        : "You already hid this creator.";
       this.showStatus(statusMessage, { showSpinner: false });
     }
 

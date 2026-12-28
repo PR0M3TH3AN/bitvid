@@ -687,7 +687,7 @@ function ensureChannelModerationBadgeResources(doc) {
     blockButton.type = "button";
     blockButton.className = "moderation-badge__action flex-shrink-0";
     blockButton.dataset.moderationAction = "block";
-    blockButton.textContent = "Block";
+    blockButton.textContent = "Hide creator";
     blockButton.addEventListener("click", channelModerationBadgeState.boundBlock);
     channelModerationBadgeState.blockButton = blockButton;
   }
@@ -3658,6 +3658,7 @@ function setupChannelMoreMenu() {
     document: documentRef,
     placement: "bottom-end",
     restoreFocusOnClose: true,
+    stayInView: true,
   });
 
   if (!popover) {
@@ -3794,6 +3795,10 @@ async function updateChannelMenuState() {
       button.setAttribute("aria-hidden", "true");
     }
   };
+
+  menu.querySelectorAll("[data-site-rows]").forEach((part) => {
+    part.hidden = !canBlacklist;
+  });
 
   buttons.forEach((button) => {
     if (!button || button.nodeType !== 1) {
