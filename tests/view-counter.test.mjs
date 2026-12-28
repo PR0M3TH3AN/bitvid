@@ -895,10 +895,17 @@ async function testSignAndPublishFallbackUsesSessionActor() {
       content: "hello fallback",
     };
 
-    const result = await nostrClient.signAndPublishEvent(event, {
-      context: "fallback",
-      logName: "fallback",
-    });
+    const options = { context: "fallback", logName: "fallback" };
+    await assert.rejects(nostrClient.signAndPublishEvent(event, options), { code: "signer-missing" });
+    await assert.rejects(
+      nostrClient.signAndPublishEvent(event, { ...options, asVisitor: true }),
+      { code: "signer-missing" },
+      "somebody who is signed in isn't a visitor",
+    );
+    assert.equal(publishCalls.length, 0);
+
+    nostrClient.pubkey = "";
+    const result = await nostrClient.signAndPublishEvent(event, { ...options, asVisitor: true });
 
     assert.ok(result, "expected a publish result when falling back to the session actor");
     assert.equal(

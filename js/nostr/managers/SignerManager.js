@@ -66,6 +66,8 @@ import {
   summarizeUrlForLog,
 } from "../nip46LoggingUtils.js";
 
+import { otherAccountError } from "../ownAccount.js";
+import { signsWithExtension } from "../extensionAccount.js";
 import { devLogger, userLogger } from "../../utils/logger.js";
 import { HEX64_REGEX } from "../../utils/hex.js";
 import { createPrivateKeyCipherClosures } from "../signerHelpers.js";
@@ -234,7 +236,8 @@ export class SignerManager {
     }
   }
 
-  async ensureActiveSignerForPubkey(pubkey) {
+  /** `toSign`: somebody is waiting for it, so they are told if it can't be had. */
+  async ensureActiveSignerForPubkey(pubkey, { toSign = false } = {}) {
     const normalizedPubkey =
       typeof pubkey === "string" && pubkey.trim()
         ? pubkey.trim().toLowerCase()
@@ -287,6 +290,9 @@ export class SignerManager {
     }
 
     if (normalizedPubkey && extensionPubkey !== normalizedPubkey) {
+      if (toSign && signsWithExtension(normalizedPubkey)) {
+        otherAccountError("extension");
+      }
       return existingSigner;
     }
 

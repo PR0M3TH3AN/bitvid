@@ -105,7 +105,8 @@ export function createNip71MirrorService({
   publishEventToRelays = defaultPublishEventToRelays,
   summarizePublishResults = defaultSummarize,
   signEvent = async (template) => {
-    const signer = getActiveSigner();
+    const signer = getActiveSigner() ||
+      (await nostrClient.ensureActiveSignerForPubkey?.(nostrClient.pubkey, { toSign: true }));
     if (!signer || typeof signer.signEvent !== "function") {
       const err = new Error("Active signer missing signEvent support.");
       err.code = "sign-event-missing";

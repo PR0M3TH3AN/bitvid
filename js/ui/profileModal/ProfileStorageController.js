@@ -710,7 +710,7 @@ export class ProfileStorageController {
     ) {
       try {
         signer = await this.mainController.services.nostrClient.ensureActiveSignerForPubkey(
-          pubkey
+          pubkey, { toSign: true }
         );
       } catch (error) {
         devLogger.warn(

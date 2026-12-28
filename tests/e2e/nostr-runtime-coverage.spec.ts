@@ -91,27 +91,53 @@ test.describe("nostr runtime coverage (deterministic)", () => {
         content: "session-signer",
       };
 
-      const fallbackResult = await signAndPublishEvent({
-        client,
-        event: fallbackEvent,
-        options: { context: "test-fallback", logName: "fallback" },
-        resolveActiveSigner: () => null,
-        shouldRequestExtensionPermissions: () => false,
-        signEventWithPrivateKey: (event) => {
-          fallbackSignCalls += 1;
-          return {
-            ...event,
-            id: "id-session",
-            sig: "sig-session",
-          };
-        },
-      });
+      const publishAsSession = (asVisitor) =>
+        signAndPublishEvent({
+          client,
+          event: fallbackEvent,
+          options: { context: "test-fallback", logName: "fallback", asVisitor },
+          resolveActiveSigner: () => null,
+          shouldRequestExtensionPermissions: () => false,
+          signEventWithPrivateKey: (event) => {
+            fallbackSignCalls += 1;
+            return {
+              ...event,
+              id: "id-session",
+              sig: "sig-session",
+            };
+          },
+        });
+
+      // Signed in, or not said to be a visitor: nothing goes out under another key.
+      const refusals = [];
+      const publishedBefore = publishCalls.length;
+      for (const [pubkey, asVisitor] of [
+        [actorA, false],
+        [actorA, true],
+        ["", false],
+      ] as const) {
+        client.pubkey = pubkey;
+        refusals.push(
+          await publishAsSession(asVisitor).then(
+            () => "published",
+            (error) => error.code,
+          ),
+        );
+      }
+      const refusedSignCalls = fallbackSignCalls;
+      const refusedPublishCalls = publishCalls.length - publishedBefore;
+
+      client.pubkey = "";
+      const fallbackResult = await publishAsSession(true);
 
       return {
         hasRecent,
         cooldownRemainingPositive: Number(cooldown?.remainingMs || 0) > 0,
         activeAcceptedCount: activeResult.summary.accepted.length,
         activeSignerPubkey: activeResult.signerPubkey,
+        refusals,
+        refusedSignCalls,
+        refusedPublishCalls,
         fallbackAcceptedCount: fallbackResult.summary.accepted.length,
         fallbackSignerPubkey: fallbackResult.signerPubkey,
         fallbackSignCalls,
@@ -123,6 +149,9 @@ test.describe("nostr runtime coverage (deterministic)", () => {
     expect(result.cooldownRemainingPositive).toBe(true);
     expect(result.activeAcceptedCount).toBeGreaterThan(0);
     expect(result.activeSignerPubkey).toBe(HEX_A);
+    expect(result.refusals).toEqual(["signer-missing", "signer-missing", "signer-missing"]);
+    expect(result.refusedSignCalls).toBe(0);
+    expect(result.refusedPublishCalls).toBe(0);
     expect(result.fallbackAcceptedCount).toBeGreaterThan(0);
     expect(result.fallbackSignerPubkey).toBe(HEX_B);
     expect(result.fallbackSignCalls).toBe(1);

@@ -1,3 +1,4 @@
+import { whyNotPublished } from "../nostr/whyNotSigned.js";
 import { devLogger } from "../utils/logger.js";
 import { readRelayPublishSummary, SENT_UNCONFIRMED } from "../nostrPublish.js";
 import { removeUnusedFiles } from "../services/sharedFiles.js";
@@ -121,7 +122,7 @@ export default class EditModalController {
       });
     } catch (error) {
       devLogger.error("Failed to edit video:", error);
-      this.ui.showError("Failed to edit video. Please try again.");
+      this.ui.showError(whyNotPublished(error, "Failed to edit video. Please try again."));
       if (editModal?.setSubmitState) {
         editModal.setSubmitState({ pending: false });
       }

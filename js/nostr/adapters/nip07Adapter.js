@@ -1,7 +1,12 @@
 // js/nostr/adapters/nip07Adapter.js
 
 import { normalizeActorKey } from "../watchHistory.js";
-import { runNip07WithRetry, NIP07_PRIORITY } from "../nip07Permissions.js";
+import {
+  runNip07WithRetry,
+  NIP07_LOGIN_TIMEOUT_ERROR_MESSAGE,
+  NIP07_PRIORITY,
+} from "../nip07Permissions.js";
+import { askForOwnAccount } from "../extensionAccount.js";
 
 async function retryNip07Call(operation, label, priority, options = {}) {
   let lastError = null;
@@ -18,6 +23,10 @@ async function retryNip07Call(operation, label, priority, options = {}) {
       return await runNip07WithRetry(operation, callOptions);
     } catch (error) {
       lastError = error;
+      // Whoever was asked may still be reading. Nobody waits for a second answer.
+      if (options.asksOnce && error?.message === NIP07_LOGIN_TIMEOUT_ERROR_MESSAGE) {
+        throw error;
+      }
       // Don't retry if user explicitly rejected
       if (
         error?.message?.toLowerCase().includes("denied") ||
@@ -92,19 +101,20 @@ export async function createNip07Adapter(initialExtension, { preloadedPubkey } =
     return ext.getPublicKey();
   };
 
-  const pubkey =
+  const ownPubkey =
     preloadedPubkey ||
     (typeof bootstrapExtension.getPublicKey === "function"
       ? normalizeActorKey(await getPublicKey())
       : "");
 
   // Wrapper builders to ensure dynamic lookup at call time
-  const createNip04Encrypt = () => (pubkey, plaintext, options = {}) => {
+  const createNip04Encrypt = () => async (pubkey, plaintext, options = {}) => {
     const ext = getExtension();
     const nip04 = ext?.nip04;
     if (!nip04 || typeof nip04.encrypt !== "function") {
       throw new Error("NIP-04 encryption unavailable on active extension.");
     }
+    await askForOwnAccount(ext, ownPubkey);
     return retryNip07Call(
       () => nip04.encrypt(pubkey, plaintext),
       "nip04.encrypt",
@@ -126,12 +136,13 @@ export async function createNip07Adapter(initialExtension, { preloadedPubkey } =
     );
   };
 
-  const createNip44Encrypt = () => (pubkey, plaintext, options = {}) => {
+  const createNip44Encrypt = () => async (pubkey, plaintext, options = {}) => {
     const ext = getExtension();
     const nip44 = resolveNip44Module(ext);
     if (!nip44 || typeof nip44.encrypt !== "function") {
       throw new Error("NIP-44 encryption unavailable on active extension.");
     }
+    await askForOwnAccount(ext, ownPubkey);
     return retryNip07Call(
       () => nip44.encrypt(pubkey, plaintext),
       "nip44.encrypt",
@@ -187,7 +198,7 @@ export async function createNip07Adapter(initialExtension, { preloadedPubkey } =
 
   const signer = {
     type: "nip07",
-    pubkey,
+    pubkey: ownPubkey,
     metadata: async () => {
       const ext = getExtension();
       return typeof ext?.getMetadata === "function"
@@ -209,6 +220,7 @@ export async function createNip07Adapter(initialExtension, { preloadedPubkey } =
         () => ext.signEvent(event),
         "extension.signEvent",
         NIP07_PRIORITY.HIGH,
+        { asksOnce: true, retryMultiplier: 1 },
       );
     },
     requestPermissions,

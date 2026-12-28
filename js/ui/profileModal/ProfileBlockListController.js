@@ -1,6 +1,8 @@
 import { devLogger, userLogger } from "../../utils/logger.js";
 
 const FALLBACK_PROFILE_AVATAR = "assets/svg/default-profile.svg";
+const LIST_UNREAD =
+  "Your saved list can't be opened right now, so this may be incomplete. Anybody you add is kept on this device.";
 
 export class ProfileBlockListController {
   constructor(mainController) {
@@ -178,6 +180,18 @@ export class ProfileBlockListController {
     }
   }
 
+  /** After drawing: an unopened list must not look like an empty one. */
+  settleBlockListState() {
+    if (this.mainController.services.userBlocks?.isListUnread?.()) {
+      this.setBlockListLoadingState("error", { message: LIST_UNREAD });
+    } else if (
+      this.blockListLoadingState === "loading" ||
+      this.blockListStatus?.textContent === LIST_UNREAD
+    ) {
+      this.setBlockListLoadingState("idle");
+    }
+  }
+
   populateBlockedList(blocked = null) {
     if (!this.blockList || !this.blockListEmpty) {
       if (this.blockListLoadingState === "loading") {
@@ -265,9 +279,7 @@ export class ProfileBlockListController {
     if (!deduped.length) {
       this.blockListEmpty.classList.remove("hidden");
       this.blockList.classList.add("hidden");
-      if (this.blockListLoadingState === "loading") {
-        this.setBlockListLoadingState("idle");
-      }
+      this.settleBlockListState();
       return;
     }
 
@@ -345,9 +357,7 @@ export class ProfileBlockListController {
       this.blockList.appendChild(item);
     });
 
-    if (this.blockListLoadingState === "loading") {
-      this.setBlockListLoadingState("idle");
-    }
+    this.settleBlockListState();
 
     if (
       entriesNeedingFetch.size &&

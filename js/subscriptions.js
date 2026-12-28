@@ -1377,7 +1377,7 @@ class SubscriptionsManager {
 
     let signer = getActiveSigner();
     if (!signer) {
-      signer = await nostrClient.ensureActiveSignerForPubkey(userPubkey);
+      signer = await nostrClient.ensureActiveSignerForPubkey(userPubkey, { toSign: true });
     }
 
     const canSign = typeof signer?.canSign === "function"
@@ -2369,7 +2369,7 @@ class SubscriptionsManager {
 
     let signer = getActiveSigner();
     if (!signer) {
-      signer = await nostrClient.ensureActiveSignerForPubkey(userPubkey);
+      signer = await nostrClient.ensureActiveSignerForPubkey(userPubkey, { toSign: true });
     }
 
     const newEvent = {
