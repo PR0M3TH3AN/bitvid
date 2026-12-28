@@ -1,21 +1,22 @@
 import { WebSocketServer } from "ws";
 import { createServer } from "http";
+import { once } from "node:events";
 import { matchFilters } from "nostr-tools/filter";
 
 /**
  * Start a simple in-memory Nostr relay with optional HTTP seeding API.
  *
- * @param {number} port - WebSocket port (default 8888)
+ * @param {number} port - WebSocket port (default 8888); 0 takes a free one, see `ready`
  * @param {Object} [options]
- * @param {number} [options.httpPort] - HTTP API port for seeding events (default: port + 1)
- * @returns {{ close: () => Promise<void>, port: number, httpPort: number, seedEvent: (event) => void, getEvents: () => Map, clearEvents: () => void }}
+ * @param {number} [options.httpPort] - HTTP API port for seeding events (default: port + 1, or a free one when port is 0)
+ * @returns {{ close: () => Promise<void>, port: number, httpPort: number, ready: Promise<{ port: number, httpPort: number|null }>, seedEvent: (event) => void, getEvents: () => Map, clearEvents: () => void }}
  */
 export function startRelay(port = 8888, options = {}) {
   const wss = new WebSocketServer({ port });
   const events = new Map(); // id -> event
   const subs = new Map(); // ws -> Map(subId -> filters)
 
-  console.log(`Simple relay starting on port ${port}`);
+  console.log(port ? `Simple relay starting on port ${port}` : "Simple relay starting on a free port");
 
   function broadcastEvent(event) {
     for (const [client, clientSubs] of subs.entries()) {
@@ -118,7 +119,7 @@ export function startRelay(port = 8888, options = {}) {
   // --- Optional HTTP API for seeding events from Playwright tests ---
 
   let httpServer = null;
-  const httpPort = options.httpPort ?? port + 1;
+  const httpPort = options.httpPort ?? (port ? port + 1 : 0);
 
   if (options.httpPort !== false) {
     httpServer = createServer((req, res) => {
@@ -187,11 +188,20 @@ export function startRelay(port = 8888, options = {}) {
     });
 
     httpServer.listen(httpPort, () => {
-      console.log(`Relay HTTP API listening on port ${httpPort}`);
+      console.log(`Relay HTTP API listening on port ${httpServer.address().port}`);
     });
   }
 
+  // The ports really taken, once both servers listen.
+  const ready = Promise.all(
+    [wss, httpServer].filter(Boolean).map((server) => once(server, "listening")),
+  ).then(() => ({
+    port: wss.address().port,
+    httpPort: httpServer ? httpServer.address().port : null,
+  }));
+
   return {
+    ready,
     close: () => {
       return new Promise((resolve) => {
         // Force close all connected clients

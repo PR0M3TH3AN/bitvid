@@ -35,8 +35,6 @@ const TEST_PRIVATE_KEY_HEX =
 const TEST_SK = Uint8Array.from(Buffer.from(TEST_PRIVATE_KEY_HEX, "hex"));
 const TEST_PK = getPublicKey(TEST_SK);
 
-const BASE_RELAY_PORT = 8877;
-
 export interface TestVideoEvent {
   title: string;
   url?: string;
@@ -204,12 +202,10 @@ export const test = base.extend<BitvidFixtures>({
   ],
 
   relay: [
-    async ({}, use, testInfo) => {
-      // Avoid port collisions when running in parallel workers
-      const port = BASE_RELAY_PORT + (testInfo.workerIndex * 2);
-      const httpPort = port + 1;
-
-      const relayInstance = startRelay(port, { httpPort });
+    async ({}, use) => {
+      // Free ports, so that neither workers nor two runs on one machine meet.
+      const relayInstance = startRelay(0);
+      const { port, httpPort } = await relayInstance.ready;
       // Attach the dynamic URLs to the relay instance for downstream fixtures
       (relayInstance as any).wsUrl = `ws://127.0.0.1:${port}`;
       (relayInstance as any).httpUrl = `http://127.0.0.1:${httpPort}`;

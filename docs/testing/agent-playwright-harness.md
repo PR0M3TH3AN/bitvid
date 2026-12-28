@@ -39,7 +39,7 @@ Or set `localStorage.__bitvidTestRelays__` to a JSON array of relay URLs.
 
 ### Mock Relay (`scripts/agent/simple-relay.mjs`)
 
-Start with `startRelay(port, { httpPort })`. Alongside the Nostr WebSocket protocol, exposes an HTTP API:
+Start with `startRelay(port, { httpPort })`. With `startRelay(0)` it takes free ports, so two runs on one machine don't meet; `await relay.ready` gives both. Alongside the Nostr WebSocket protocol, exposes an HTTP API:
 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
