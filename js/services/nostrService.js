@@ -619,7 +619,6 @@ export class NostrService {
     });
     this.videosMap = null;
     this.videoFeedNotification = null;
-    this.latestVideoLoad = null;
     this.videosByAuthorIndex = null;
     this.authorIndexDirty = false;
     this.moderationService = moderationService || null;
@@ -1755,11 +1754,8 @@ export class NostrService {
         );
       }
 
-      // A later load didn't have to wait and is already listening. Going on here
-      // would send its videos to a list that nobody shows any more.
-      if (this.latestVideoLoad !== load) {
-        return [];
-      }
+      // A later load is listening by now, and its list is the one that is shown.
+      if (this.latestVideoLoad !== load) return [];
 
       if (forceFetch) {
         this.clearVideoSubscription();
