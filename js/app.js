@@ -2911,6 +2911,10 @@ class Application {
         await this.loadKidsVideos(forceMainReload);
       } else if (this.isFeedActive("explore")) {
         await this.loadExploreVideos(forceMainReload);
+      } else if (this.isFeedActive("trending")) {
+        await this.loadTrendingVideos(forceMainReload);
+      } else if (this.isFeedActive("most-zapped")) {
+        await this.loadMostZappedVideos(forceMainReload);
       } else {
         await this.loadVideos(forceMainReload);
       }
