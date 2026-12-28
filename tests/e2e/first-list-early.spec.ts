@@ -1,19 +1,20 @@
 /**
- * The first list doesn't wait for the slowest relay, and what the admins hide
- * is not seen on the way, not even for a moment.
+ * The first list doesn't wait for the slowest relay, and only approved creators
+ * are seen on the way, nobody else, not even for a moment.
  */
 
 import type { Page } from "@playwright/test";
-import { finalizeEvent, getPublicKey, nip19 } from "nostr-tools";
+import { finalizeEvent } from "nostr-tools";
+import { SITE_CONFIG, adminList, keyOf, withMadeUpAdmin } from "./helpers/adminLists";
 import { test, expect } from "./helpers/bitvidTestFixture";
 import { CLIP } from "./helpers/clip";
 
 const NEVER_OPENS = "ws://127.0.0.1:59322";
 const FILMS = "https://films.example/";
-const LISTED = Uint8Array.from(Buffer.from("d3".repeat(32), "hex"));
-const OTHER = Uint8Array.from(Buffer.from("d4".repeat(32), "hex"));
+const LISTED = keyOf("d3");
+const OTHER = keyOf("d4");
 // The made-up account that js/neverShown.js lists for tests.
-const NEVER = Uint8Array.from(Buffer.from("c1".repeat(32), "hex"));
+const NEVER = keyOf("c1");
 const now = () => Math.floor(Date.now() / 1000);
 
 const film = (title: string, key: Uint8Array) =>
@@ -26,19 +27,10 @@ const film = (title: string, key: Uint8Array) =>
       isPrivate: false, deleted: false, url: `${FILMS}${title.replace(" ", "-")}.webm`,
     }),
   }, key);
-// The site's admin is an account made up for these tests, so its list is really signed.
-const ADMIN_KEY = Uint8Array.from(Buffer.from("a7".repeat(32), "hex"));
-const adminList = finalizeEvent({
-  kind: 30000,
-  created_at: now() - 1000,
-  content: "",
-  tags: [["d", "bitvid:admin:blacklist"], ["p", getPublicKey(LISTED)]],
-}, ADMIN_KEY);
-// Newer and with somebody else in it, but not signed by the admin: counts as not there.
-const wrongList = {
-  ...finalizeEvent({ ...adminList, created_at: now(), tags: [adminList.tags[0], ["p", getPublicKey(OTHER)]] }, ADMIN_KEY),
-  sig: "0".repeat(128),
-};
+const lists = [adminList("whitelist", [OTHER, NEVER]), adminList("blacklist", [LISTED])];
+// Newer and the other way round, but not signed by the admin: they count as not there.
+const wrongLists = [adminList("whitelist", [LISTED], 0), adminList("blacklist", [OTHER], 0)]
+  .map((event) => ({ ...event, sig: "0".repeat(128) }));
 
 async function prepare(page: Page, relays: string[]) {
   await page.routeWebSocket(/^wss:/, (socket) => socket.close());
@@ -50,13 +42,9 @@ async function prepare(page: Page, relays: string[]) {
           body: CLIP,
         })
       : route.abort());
-  await page.route("**/config/instance-config.js*", async (route) => {
+  await page.route(`**${SITE_CONFIG}*`, async (route) => {
     const answer = await route.fetch();
-    const body = (await answer.text()).replace(
-      /(ADMIN_SUPER_NPUB =\s*)"npub1[^"]+"/,
-      `$1"${nip19.npubEncode(getPublicKey(ADMIN_KEY))}"`,
-    );
-    await route.fulfill({ response: answer, body });
+    await route.fulfill({ response: answer, body: withMadeUpAdmin(await answer.text()) });
   });
   await page.addInitScript((urls) => {
     localStorage.setItem("hasSeenDisclaimer", "true");
@@ -96,7 +84,7 @@ test("a relay that never opens holds up neither the first visit nor the next one
   page, clearRelay, seedRawEvent, relayUrl,
 }, testInfo) => {
   await clearRelay();
-  for (const event of [adminList, wrongList, film("Sample hidden", LISTED), film("Sample never", NEVER), film("Sample shown", OTHER)]) {
+  for (const event of [...lists, ...wrongLists, film("Sample hidden", LISTED), film("Sample never", NEVER), film("Sample shown", OTHER)]) {
     await seedRawEvent(event);
   }
   let everythingShut = false;
@@ -148,7 +136,7 @@ test("a relay that never opens holds up neither the first visit nor the next one
   await page.screenshot({ path: testInfo.outputPath("next-visit-no-relay-phone.png") });
 });
 
-test("the lists' relay opens late: the videos come after five seconds, and what is blocked goes", async ({
+test("the lists' relay opens late: nobody is shown before, and the approved creators then", async ({
   page, clearRelay, seedRawEvent, relayUrl,
 }, testInfo) => {
   await clearRelay();
@@ -162,12 +150,17 @@ test("the lists' relay opens late: the videos come after five seconds, and what 
       socket.connectToServer();
       return;
     }
-    // This one has nothing but the admins' list, and opens after twelve seconds.
+    // This one has nothing but the admins' lists, and opens after twelve seconds.
     socket.onMessage((message) => {
       const [type, id, ...filters] = JSON.parse(String(message));
       if (type !== "REQ") return;
       if (filters.some(({ kinds }: any) => kinds?.includes(30000))) {
-        socket.send(JSON.stringify(["EVENT", id, adminList]));
+        for (const list of lists) {
+          const name = list.tags[0][1];
+          if (filters.some((filter: any) => !filter["#d"] || filter["#d"].includes(name))) {
+            socket.send(JSON.stringify(["EVENT", id, list]));
+          }
+        }
       }
       socket.send(JSON.stringify(["EOSE", id]));
     });
@@ -175,13 +168,10 @@ test("the lists' relay opens late: the videos come after five seconds, and what 
   });
   await page.goto(await prepare(page, [relayUrl, NEVER_OPENS]));
   await expect(shown(page)).toBeVisible({ timeout: 60_000 });
-  expect(Date.now() - firstTry).toBeGreaterThan(4500);
-  expect(Date.now() - firstTry).toBeLessThan(11_000);
-  await expect(page.locator("#videoList").getByText("Sample hidden").first()).toBeVisible();
-  await expect(page.locator("#videoList").getByText("Sample hidden")).toHaveCount(0, { timeout: 40_000 });
-  await expect(shown(page)).toBeVisible();
-  expect(await titles(page)).not.toContain("Sample never");
-  await page.screenshot({ path: testInfo.outputPath("blocked-later-gone-phone.png") });
+  expect(Date.now() - firstTry).toBeGreaterThan(11_500);
+  await page.waitForTimeout(3000);
+  expect(await titles(page)).toEqual(["Sample shown"]);
+  await page.screenshot({ path: testInfo.outputPath("lists-came-late-phone.png") });
 });
 
 test("the view stands before any relay is connected", async ({ page, clearRelay }, testInfo) => {

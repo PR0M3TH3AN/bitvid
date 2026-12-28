@@ -1,5 +1,6 @@
 import { test, expect } from "./helpers/instrumentedTest";
 import { finalizeEvent, getPublicKey } from "nostr-tools";
+import { SITE_CONFIG, adminList, withMadeUpAdmin } from "./helpers/adminLists";
 import { CLIP } from "./helpers/clip";
 
 // The line appears only at bitvid's own addresses, so the local build is served
@@ -33,6 +34,10 @@ const videoEvent = finalizeEvent(
   TEST_SK,
 );
 const AUTHOR = getPublicKey(TEST_SK);
+// As on the live site: only approved creators are shown.
+const approved = adminList("whitelist", [TEST_SK]);
+const wantsApproved = (filter: any) =>
+  filter?.kinds?.includes(30000) && (!filter["#d"] || filter["#d"].includes("bitvid:admin:whitelist"));
 
 function wantsVideo(filter: any) {
   return (
@@ -52,6 +57,7 @@ async function openSite(page: any, baseURL: string) {
       const [type, id, ...filters] = JSON.parse(String(message));
       if (type !== "REQ") return;
       if (filters.some(wantsVideo)) socket.send(JSON.stringify(["EVENT", id, videoEvent]));
+      if (filters.some(wantsApproved)) socket.send(JSON.stringify(["EVENT", id, approved]));
       socket.send(JSON.stringify(["EOSE", id]));
     });
   });
@@ -64,7 +70,8 @@ async function openSite(page: any, baseURL: string) {
     }
     if (url.origin === ORIGIN) {
       const response = await route.fetch({ url: `${baseURL}${url.pathname}${url.search}` });
-      return route.fulfill({ response });
+      if (url.pathname !== SITE_CONFIG) return route.fulfill({ response });
+      return route.fulfill({ response, body: withMadeUpAdmin(await response.text()) });
     }
     if (url.host === "media.example") {
       return route.fulfill({
