@@ -135,7 +135,7 @@ test("ModerationActionController: prevents blocking self", async () => {
   const result = await controller.handleBlock({ video });
 
   assert.equal(result, false);
-  assert.ok(errors[0].includes("cannot block yourself"));
+  assert.ok(errors[0].includes("cannot hide yourself"));
 });
 
 test("ModerationActionController: requires login to block", async () => {

@@ -19,6 +19,7 @@ const script = await readFile(new URL("../vendor/nostr-tools.bundle.min.js", imp
 const library = new Function(`${script}\nreturn NostrTools;`)();
 globalThis.NostrTools = window.NostrTools = library;
 const { NostrClient } = await import("../js/nostr/client.js");
+const { convertEventToVideo } = await import("../js/nostr/index.js");
 (await import("../js/nostr/toolkit.js")).rememberNostrTools(library);
 const { registerNostrClient } = await import("../js/nostrClientRegistry.js");
 const { nostrClient: usual } = await import("../js/nostrClientFacade.js");
@@ -244,6 +245,30 @@ test("deleting: each place answers for itself, and the silent one is asked again
   assert.deepEqual(kept(), []);
   assert.deepEqual(silent.holds.map(({ kind }) => kind).sort(), [30078, 5]);
   assert.equal(silent.holds.some(({ id }) => id === video.id), false);
+});
+
+test("deleting: one refuses at once and the others are silent: it isn't over", async (t) => {
+  const video = film("Ann");
+  const [no, silent, mute] = [
+    await relay([video], { says: "no" }), await relay([video], { says: "nothing" }), await relay([video], { says: "nothing" }),
+  ];
+  const client = await visit(no, silent, mute);
+  client.ensureActiveSignerForPubkey = async () => {};
+  client.signerManager.resolveActiveSigner = () => ({ type: "nsec", signEvent: async (event) => sign(event) });
+  client._hydrateHistoryForDelete = async () => {};
+  const own = convertEventToVideo(video);
+  client.allEvents.set(own.id, own);
+  client.activeMap.set("ROOT:video1", own);
+  const later = globalThis.setTimeout; // The long waits for an answer, shortened.
+  t.mock.method(globalThis, "setTimeout", (run, ms, ...rest) => later(run, ms > 4000 ? ms / 10 : ms, ...rest));
+
+  const { places, confirmed } = await client.deleteAllVersions("video1", ANN_ID, { confirm: false, video: own });
+  assert.deepEqual(places.map(({ state }) => state), ["refused", "waiting", "waiting"]);
+  assert.equal(confirmed, false, "so no file is removed");
+  assert.deepEqual(titles(client.getActiveVideos()), ["Ann"], "everybody still sees it, the author too");
+  assert.match(describeDeletion(places), /^Not deleted yet\. No answer so far from: .*bitvid tries again by itself.* 1 refused: /);
+  const kept = JSON.parse(localStorage.getItem("bitvid:deletionsWaiting:v1"));
+  assert.deepEqual(kept.map(({ url, refused: said }) => [url, said]), [[silent.url, [no.url]], [mute.url, [no.url]]]);
 });
 
 test("deleting: a relay that keeps an older version nobody knew of hasn't deleted it", async () => {

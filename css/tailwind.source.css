@@ -1250,7 +1250,13 @@
   }
 
   .menu {
-    @apply flex flex-col gap-1 py-2;
+    @apply flex flex-col gap-1 overflow-y-auto py-2;
+    /* A long menu scrolls in a low window; none of its rows is out of reach. */
+    max-height: calc(100dvh - 2 * var(--space-md));
+  }
+
+  .menu > * {
+    @apply shrink-0;
   }
 
   .menu__heading {
@@ -1262,7 +1268,11 @@
   }
 
   .menu__item {
-    @apply focus-ring relative flex w-full items-center gap-3 rounded-md px-4 py-2 text-sm font-medium text-text transition-colors duration-[var(--motion-duration-fast)] ease-[var(--motion-ease-in-out)];
+    @apply focus-ring relative flex w-full items-center gap-3 rounded-md px-4 py-2 text-left text-sm font-medium text-text transition-colors duration-[var(--motion-duration-fast)] ease-[var(--motion-ease-in-out)];
+  }
+
+  .menu__item[hidden] {
+    display: none;
   }
 
   .menu__item:hover {

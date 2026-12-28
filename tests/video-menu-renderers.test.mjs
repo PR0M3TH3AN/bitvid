@@ -56,7 +56,7 @@ test('createVideoMoreMenuPanel - basic structure', () => {
 
   const blockBtn = findButtonByAction(panel, 'block-author');
   assert.ok(blockBtn, 'Block author button should exist');
-  assert.equal(blockBtn.dataset.variant, 'critical');
+  assert.equal(blockBtn.dataset.variant, undefined, 'red is for what counts for everyone');
 
   const reportBtn = findButtonByAction(panel, 'report');
   assert.ok(reportBtn, 'Report button should exist');
@@ -249,4 +249,32 @@ test('createVideoSettingsMenuPanel - missing capabilities', () => {
 
   const deleteBtn = findButtonByAction(panel, 'delete');
   assert.equal(deleteBtn, null, 'Delete button should not exist');
+});
+
+test('createVideoMoreMenuPanel - what counts for you stands apart from what counts for everyone', () => {
+  const read = (canManageBlacklist) => {
+    const panel = createVideoMoreMenuPanel({
+      document,
+      video: { id: 'test-id', pubkey: 'test-pubkey' },
+      playbackUrl: 'https://files.example/v.mp4',
+      canManageBlacklist,
+    });
+    const rows = [...panel.firstElementChild.children].map((row) => {
+      if (row.getAttribute('role') === 'separator') return '-';
+      return row.dataset.variant === 'critical' ? `red ${row.textContent}` : row.textContent;
+    });
+    return rows.slice(rows.indexOf('For you') - 1);
+  };
+  const own = ['-', 'For you', 'Mute this creator', 'Unmute this creator', 'Hide this creator'];
+  const site = [
+    '-', 'For everyone on BitVid',
+    'red Block this creator (site owner only)', 'red Block this video (site owner only)',
+  ];
+  const end = ['-', 'Report', 'Event Details'];
+  assert.deepEqual(read(false), [...own, ...end]);
+  assert.deepEqual(read(true), [...own, ...site, ...end]);
+
+  const channel = createChannelProfileMenuPanel({ document });
+  const part = [...channel.querySelectorAll('[data-site-rows]')];
+  assert.equal(part.length, 2, "the heading and its line go together with the row when it isn't for this person");
 });

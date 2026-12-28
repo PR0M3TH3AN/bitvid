@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- If your signer is on another device, you have a minute to confirm there, also when something of yours is encrypted. bitvid says that it's waiting, and asks once.
+- If you repost or mirror a video without an account, bitvid tells you that you can't undo it here.
+- Screen readers find the "…" menus and the other small panels that open over the page.
+- While bitvid can't tell yet whose videos it shows, the list says that it's fetching them, and after a while that it can't show them right now. An invite-only site doesn't ask visitors to upload the first video.
+- A long menu stays inside the window and scrolls if the window is low.
+- A video's menu keeps what counts for you apart from what counts for everyone. "Hide this creator" is private to you, "Block this creator" and "Block this video" are for the site's owner. "Mute this creator" does the same as "Hide", but anyone can see your mute list. The messages say what a press does.
+- Deleting a video goes on when one relay refuses at once and the others haven't answered yet: bitvid names them and tries again by itself. A link to a deleted video says so until you close the message or go on.
+- The forms for an appeal, a bug, a feature request and feedback say that everything written in them is public.
+- "Download backup", under the new keys, is a button like the ones beside it. It was dark red on a dark ground.
 - bitvid notices when your extension has switched to another account, and sends nothing in the wrong name. It tells you what to do, and saves again as soon as the extension is back. A list that can't be opened right now says so too, and stays as it is.
 - What you publish goes out under your name or not at all. If you decline in your signer, or it doesn't answer, bitvid says so, and the upload form keeps what you filled in.
 - Videos that creators publish with other Nostr apps open from a link and play in embeds, not only from the first page. If a video has nothing to play, the frame says so.
@@ -41,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The menu on a creator's own page shows only the rows that apply to you, and offers "Unmute this creator" once you have muted somebody. It closes as soon as you press a row, and opens again afterwards.
 - The list of videos fills reliably on a slow connection, and Trending and Most Zapped stay what they are when the page updates itself.
 - A choice in a card's menu runs once. A repost from there is sent once, and one press on a list button changes the list once.
 - A deleted video stays deleted, also when one relay has missed it and still gives an older version out. A link to it says "This video was deleted by its author." After "Delete", bitvid says which places haven't answered yet, and tries those again by itself.

@@ -35,6 +35,7 @@ export function createFeedCoordinator(deps) {
     devLogger,
     userLogger,
     nostrClient,
+    accessControl = null,
     watchHistoryService,
     subscriptions,
     getSidebarLoadingMarkup,
@@ -1917,6 +1918,13 @@ export function createFeedCoordinator(deps) {
       feedState.activePlayback = null;
     },
 
+    /** The words for an empty list have changed. Somebody who is elsewhere by now keeps that page. */
+    drawEmptyListAgain() {
+      if (this.latestListIsEmpty && this.videoListView?.container?.isConnected) {
+        return this.renderVideoList({ videos: [], metadata: this.videoListView.state?.feedMetadata });
+      }
+    },
+
     async renderVideoList(payload) {
       if (!this.videoListView) {
         return;
@@ -1949,6 +1957,13 @@ export function createFeedCoordinator(deps) {
       }
       if (!videos.length && noRelayConnected(nostrClient?.pool)) {
         metadata = { ...metadata, noRelayConnected: true };
+      } else if (this.latestListIsEmpty && accessControl) {
+        const approvedList = accessControl.approvedList();
+        if (approvedList === "asking") {
+          this.videoListView.showLoading("Fetching videos\u2026");
+          return;
+        }
+        metadata = { ...metadata, approvedList, inviteOnly: accessControl.whitelistMode() };
       }
 
       this.latestFeedMetadata = metadata;

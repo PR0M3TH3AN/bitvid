@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import { HIDDEN_FOR_YOU, MUTED_FOR_YOU } from '../js/adminListWords.js';
 import MoreMenuController from '../js/ui/moreMenuController.js';
 
 test('copy-link action writes to clipboard and shows success', async () => {
@@ -99,7 +100,7 @@ test('blacklist-author shows error when no moderator session is available', asyn
   });
 
   assert.deepEqual(errors, [
-    'Please login as a moderator to manage the blacklist.',
+    'Please login as a moderator to block a creator.',
   ]);
 });
 
@@ -154,7 +155,7 @@ test('block-author updates user blocks, reloads videos, and refreshes feeds', as
     ['ensureLoaded', 'actorhex'],
     ['isBlocked', 'targethex'],
     ['addBlock', 'targethex', 'actorhex'],
-    ['success', "Creator blocked. You won't see their videos anymore."],
+    ['success', HIDDEN_FOR_YOU],
     ['refreshBlockedList'],
     ['awaitUserBlockRefresh'],
     [
@@ -201,7 +202,7 @@ test('mute-author updates viewer mute list and refreshes feeds', async () => {
 
   assert.deepEqual(events, [
     ['addMute', targetHex, 'viewerhex'],
-    ['success', 'Creator muted. Their videos will be downranked in your feeds.'],
+    ['success', MUTED_FOR_YOU],
     [
       'refreshAllVideoGrids',
       { reason: 'viewer-mute-update', forceMainReload: true },
@@ -246,7 +247,7 @@ test('unmute-author removes creators from viewer mute list', async () => {
 
   assert.deepEqual(events, [
     ['removeMute', targetHex, 'viewerhex'],
-    ['success', 'Creator removed from your mute list.'],
+    ['success', 'No longer muted.'],
     [
       'refreshAllVideoGrids',
       { reason: 'viewer-mute-update', forceMainReload: true },

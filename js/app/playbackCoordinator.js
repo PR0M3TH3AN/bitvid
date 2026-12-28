@@ -113,7 +113,7 @@ export function createPlaybackCoordinator(deps) {
                 } else if (wasNeverShown(eventId)) {
                   this.showError(NOT_AVAILABLE_MESSAGE);
                 } else if (await wasDeleted(nostrClient, eventId, decoded.data.author)) {
-                  this.showError(DELETED_MESSAGE);
+                  this.showError(DELETED_MESSAGE, { stays: true });
                 } else {
                   this.showError("No matching video found for that link.");
                 }
@@ -798,7 +798,7 @@ export function createPlaybackCoordinator(deps) {
       }
       if (!video || nostrClient?.isOlderThanTombstone?.(video)) {
         if (video || (await wasDeleted(nostrClient, eventId))) {
-          this.showError(DELETED_MESSAGE);
+          this.showError(DELETED_MESSAGE, { stays: true });
           return;
         }
         if (fallbackUrl || fallbackMagnetCandidate) {

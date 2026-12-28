@@ -14,10 +14,9 @@ test.describe('Embed Player', () => {
   let relayServer;
   let RELAY_URL;
 
-  test.beforeEach(async ({}, testInfo) => {
-    const port = 8900 + (testInfo.workerIndex * 10);
-    RELAY_URL = `ws://127.0.0.1:${port}`;
-    relayServer = startRelay(port);
+  test.beforeEach(async () => {
+    relayServer = startRelay(0);
+    RELAY_URL = `ws://127.0.0.1:${(await relayServer.ready).port}`;
   });
 
   test.afterEach(async () => {

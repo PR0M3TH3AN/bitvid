@@ -32,12 +32,16 @@ const ME = NostrTools.getPublicKey(secret);
 
 let answer; // (event) => [taken, reason], or null for silence
 let got = [];
+let held = null; // the video as the relay still gives it out
 const relay = new WebSocketServer({ port: 0, host: "127.0.0.1" });
 await new Promise((resolve) => relay.once("listening", resolve));
 relay.on("connection", (socket) =>
   socket.on("message", (message) => {
-    const [type, event] = JSON.parse(message);
-    if (type === "REQ") return socket.send(JSON.stringify(["EOSE", event]));
+    const [type, event, ...filters] = JSON.parse(message);
+    if (type === "REQ") {
+      if (held && NostrTools.matchFilters(filters, held)) socket.send(JSON.stringify(["EVENT", event, held]));
+      return socket.send(JSON.stringify(["EOSE", event]));
+    }
     if (type !== "EVENT") return undefined;
     got.push(event);
     const said = answer(event);
@@ -62,6 +66,8 @@ after(() => {
 let service;
 beforeEach(() => {
   got = [];
+  held = null;
+  for (const known of ["allEvents", "activeMap", "tombstones"]) nostrClient[known].clear();
   Object.assign(nostrClient, {
     pool: new SimplePool(), relays: [RELAY], readRelays: [RELAY], writeRelays: [RELAY], pubkey: ME, saveLocalData() {},
   });
@@ -95,13 +101,14 @@ async function upload() {
   return [...new Set(app.said)];
 }
 
-function existing() {
+function existing({ isHeld = true } = {}) {
   const note = NostrTools.finalizeEvent({
     kind: 30078,
     created_at: Math.floor(Date.now() / 1000) - 100,
     tags: [["t", "video"], ["d", "one"]],
     content: JSON.stringify({ version: 3, videoRootId: "one", title: "Clip", url: "https://files.example/clip.mp4", mode: "live", deleted: false, isPrivate: false }),
   }, secret);
+  held = isHeld ? note : null;
   return service.ingestLocalVideoEvent(note) || nostrClient.allEvents.get(note.id);
 }
 
@@ -120,30 +127,45 @@ async function edit() {
   return [...new Set(said)];
 }
 
-async function remove() {
+async function remove(options) {
   const app = page();
-  const video = existing();
+  const video = existing(options);
   await Application.prototype.handleDeleteModalConfirm.call(app, { detail: { video } });
   return app.said.filter((message) => message !== "Deleting. Please wait.");
 }
 
 const steps = { upload, edit, delete: remove };
 
-test("delete: both relays say no to every part of it", async () => {
+test("delete: both relays say no to every part of it", async (t) => {
   const second = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  t.after(() => {
+    second.clients.forEach((socket) => socket.terminate());
+    second.close();
+  });
   await new Promise((resolve) => second.once("listening", resolve));
   relay.listeners("connection").forEach((listener) => second.on("connection", listener));
   const url = `ws://127.0.0.1:${second.address().port}`;
   nostrClient.relays = nostrClient.writeRelays = [RELAY, url];
   answer = () => [false, "blocked: not here"];
-  assert.deepEqual(await remove(), ["error: Failed to delete all versions. Please try again."]);
-  assert.equal(got.length, 2, "both were asked");
-  second.clients.forEach((socket) => socket.terminate());
-  second.close();
+  const names = [RELAY, url].map((address) => address.slice("ws://".length)).join(", ");
+  assert.deepEqual(await remove(), [`Not deleted. 2 refused: ${names}. Your video may stay up there.`]);
+  assert.ok(!nostrClient.allEvents.get(held.id).deleted, "it stays in sight");
 });
 
-test("delete: one relay stays silent, the other one refuses after a while and never had the video", async () => {
+test("delete: the relay says no, and doesn't have the video either", async () => {
+  answer = () => [false, "blocked: not here"];
+  const video = existing({ isHeld: false });
+  const { result } = await service.handleFullDeleteVideo({ videoRootId: "one", video, pubkey: ME, confirm: false });
+  assert.deepEqual(result.places.map(({ state }) => state), ["gone"]);
+  assert.equal(result.confirmed, false, "no relay took the deletion, so its file stays");
+});
+
+test("delete: one relay stays silent, the other one refuses after a while and never had the video", async (t) => {
   const second = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  t.after(() => {
+    second.clients.forEach((socket) => socket.terminate());
+    second.close();
+  });
   await new Promise((resolve) => second.once("listening", resolve));
   let isSlow = true;
   second.on("connection", (socket) => socket.on("message", (data) => {
@@ -163,8 +185,6 @@ test("delete: one relay stays silent, the other one refuses after a while and ne
   assert.equal(result.confirmed, false, "so its file stays");
   assert.ok(!nostrClient.allEvents.get(video.id).deleted, "and it stays in sight");
   nostrClient.pool.close([url]);
-  second.clients.forEach((socket) => socket.terminate());
-  second.close();
 });
 
 for (const [name, run] of Object.entries(steps)) {
@@ -179,11 +199,11 @@ for (const [name, run] of Object.entries(steps)) {
 
   test(`${name}: the relay refuses it, or was never reached`, async () => {
     answer = () => [false, "blocked: not here"];
-    assert.match((await run()).join(), /^error: Failed/);
+    assert.match((await run()).join(), name === "delete" ? /^Not deleted\. 1 refused: / : /^error: Failed/);
 
     got = [];
     nostrClient.relays = nostrClient.writeRelays = [NEVER_OPENS];
-    assert.match((await run()).join(), /^error: Failed/);
+    assert.match((await run()).join(), name === "delete" ? /^Not deleted yet\. No answer so far from: / : /^error: Failed/);
     assert.equal(got.length, 0);
   });
 }

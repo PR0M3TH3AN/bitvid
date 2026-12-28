@@ -145,9 +145,8 @@ Operators can tune thresholds and lists from the Profile modal:
   - **Mirror** to republish the hosted URL and magnet as a kind 1063 event.
   - **Rebroadcast** to push the existing event to additional relays (see cooldown note below).
   - **Remove from history** to clear the item from your encrypted watch log.
-  - **Mute/Unmute creator** to control local visibility without severing follows.
-  - **Blacklist creator** for operators who maintain shared deny lists.
-  - **Block creator** to drop their events entirely.
+  - For you: **Hide this creator** takes them out of your lists, search and comments; that list is private. **Mute this creator** does the same, but the mute list is public.
+  - For everyone on the site, for its owner: **Block this creator** and **Block this video**.
   - **Report** to issue a NIP-56 moderation report.
 - When a rebroadcast hits rate limits, the app surfaces cooldown guidance (e.g., “Rebroadcast is cooling down. Try again in 30s.”) so operators know when to retry without spamming relays.
 

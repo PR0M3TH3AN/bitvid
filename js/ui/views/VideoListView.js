@@ -11,6 +11,8 @@ import { videoKey } from "../../utils/videoKey.js";
 
 const LATE_RELAYS_MS = 30000;
 const NO_VIDEOS = "No public videos available yet. Be the first to upload one!";
+const NO_APPROVED_VIDEOS = "There are no videos here yet.";
+const NO_APPROVED_LIST = "BitVid can't show its videos right now. Reload the page.";
 const NO_RELAY =
   "bitvid can't connect right now, so it has no videos to show. Check your internet connection, then reload the page.";
 
@@ -412,7 +414,12 @@ export class VideoListView {
     if (!displayVideos.length) {
       this.renderedVideoIds.clear();
       this.videoCardInstances = [];
-      const words = normalizedMetadata?.noRelayConnected ? NO_RELAY : NO_VIDEOS;
+      let words = normalizedMetadata?.inviteOnly ? NO_APPROVED_VIDEOS : NO_VIDEOS;
+      if (normalizedMetadata?.noRelayConnected) {
+        words = NO_RELAY;
+      } else if (normalizedMetadata?.approvedList === "missing") {
+        words = NO_APPROVED_LIST;
+      }
       if (this.lastRenderedVideoSignature === words) {
         return displayVideos;
       }

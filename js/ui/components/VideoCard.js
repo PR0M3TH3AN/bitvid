@@ -1276,7 +1276,7 @@ export class VideoCard {
         "data-moderation-action": "block",
         "aria-describedby": this.getModerationBadgeId(),
       },
-      textContent: "Block",
+      textContent: "Hide creator",
     });
     button.addEventListener("click", this.boundModerationBlockHandler);
     return button;

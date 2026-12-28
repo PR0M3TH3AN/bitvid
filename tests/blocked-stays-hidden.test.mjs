@@ -293,12 +293,12 @@ test("a moderator's press: the button says beforehand that it doesn't count, and
   assert.match(describeListProblem("not-counted"), /unchanged.*site's owner/);
 
   const words = () => [...createVideoMoreMenuPanel({ document: page, video: { id: "one", pubkey: BOTH }, canManageBlacklist: true })
-    .querySelectorAll('[data-variant="critical"]')].map((button) => button.textContent).filter((text) => /Blacklist|this video/.test(text));
+    .querySelectorAll('[data-variant="critical"]')].map((button) => button.textContent).filter((text) => /^Block/.test(text));
   const page = new JSDOM("").window.document;
   setCurrentUserNpub(npub(MODERATOR));
-  assert.deepEqual(words(), ["Blacklist creator (site owner only)", "Block this video (site owner only)"]);
+  assert.deepEqual(words(), ["Block this creator (site owner only)", "Block this video (site owner only)"]);
   setCurrentUserNpub(npub(ADMIN));
-  assert.deepEqual(words(), ["Blacklist creator", "Block this video"]);
+  assert.deepEqual(words(), ["Block this creator", "Block this video"]);
   setCurrentUserNpub(null);
 });
 

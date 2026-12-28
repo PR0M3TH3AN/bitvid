@@ -164,11 +164,11 @@ export default class EngagementController {
         fragments.push("Reposted.");
       }
 
-      if (result.sessionActor) {
-        fragments.push("Boost as session user.");
-      }
-
-      this.ui.showSuccess(fragments.join(" ").trim());
+      this.ui.showSuccess(
+        result.sessionActor
+          ? "Reposted without an account. You can't undo it here."
+          : fragments.join(" "),
+      );
     } catch (error) {
       devLogger.warn("[EngagementController] Repost action failed:", error);
       this.ui.showError("Failed to repost the video. Please try again later.");
@@ -321,11 +321,11 @@ export default class EngagementController {
         fragments.push("Mirrored.");
       }
 
-      if (result.sessionActor) {
-        fragments.push("Boost as session user.");
-      }
-
-      this.ui.showSuccess(fragments.join(" ").trim());
+      this.ui.showSuccess(
+        result.sessionActor
+          ? "Mirrored without an account. You can't undo it here."
+          : fragments.join(" "),
+      );
     } catch (error) {
       devLogger.warn("[EngagementController] Mirror action failed:", error);
       this.ui.showError("Failed to mirror the video. Please try again later.");

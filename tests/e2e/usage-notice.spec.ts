@@ -3,10 +3,13 @@ import { finalizeEvent, getPublicKey } from "nostr-tools";
 import { SITE_CONFIG, adminList, withMadeUpAdmin } from "./helpers/adminLists";
 import { CLIP } from "./helpers/clip";
 
-// The line appears only at bitvid's own addresses, so the local build is served
-// under one of them here. Every other request, relays included, stays inside
-// the test, and the counting requests are caught.
-const ORIGIN = "https://beta.bitvid.network";
+// The line appears only at bitvid's own addresses. Here the two files that know
+// them get this machine's address instead of one of them; which ones count is
+// tested in usage-notice.test.mjs. Everything else comes straight from the local
+// build. Every other request, relays included, stays inside the test, and the
+// counting requests are caught.
+const ONE_OF_THEM = "https://beta.bitvid.network";
+const KNOW_THE_ADDRESS = ["/js/ui/usageTotals.js", "/vendor/bitpulse-usage.js"];
 const COLLECTOR = "https://collect.relay.bitblocks.network/";
 const TEST_SK = Uint8Array.from(Buffer.from("7b".repeat(32), "hex"));
 
@@ -68,11 +71,6 @@ async function openSite(page: any, baseURL: string) {
       if (request.method() === "POST") sent.push(request.postDataJSON());
       return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
     }
-    if (url.origin === ORIGIN) {
-      const response = await route.fetch({ url: `${baseURL}${url.pathname}${url.search}` });
-      if (url.pathname !== SITE_CONFIG) return route.fulfill({ response });
-      return route.fulfill({ response, body: withMadeUpAdmin(await response.text()) });
-    }
     if (url.host === "media.example") {
       return route.fulfill({
         status: 200,
@@ -80,11 +78,20 @@ async function openSite(page: any, baseURL: string) {
         body: CLIP,
       });
     }
-    // Libraries the pages load from elsewhere.
-    if (["script", "stylesheet", "font"].includes(request.resourceType())) return route.continue();
     return route.abort();
   });
-  await page.goto(`${ORIGIN}/`);
+  const changed = new Set<string>();
+  for (const path of [SITE_CONFIG, ...KNOW_THE_ADDRESS]) {
+    await page.route(`${baseURL}${path}*`, async (route: any) => {
+      const response = await route.fetch();
+      const text = await response.text();
+      const body = path === SITE_CONFIG ? withMadeUpAdmin(text) : text.replaceAll(ONE_OF_THEM, baseURL);
+      if (body !== text) changed.add(path);
+      await route.fulfill({ response, body });
+    });
+  }
+  await page.goto("/");
+  await expect.poll(() => [...changed].sort(), { timeout: 60_000 }).toEqual([SITE_CONFIG, ...KNOW_THE_ADDRESS].sort());
   return sent;
 }
 
@@ -107,10 +114,14 @@ for (const [name, viewport] of [
     await expect(line).toBeInViewport({ ratio: 1 });
     const list = page.locator("#videoList");
     const card = list.locator('[data-testid="video-card"]:visible').first();
-    const top = (locator: any) => locator.evaluate((el: Element) => Math.round(el.getBoundingClientRect().top));
-    const listTop = await top(list);
+    // What stands first under the heading: the row of topics, which comes with the
+    // first cards, or before that the list itself. The line must not move it.
+    const firstTop = () => page.evaluate(() =>
+      Math.round(document.querySelector("#videoListTags:not([hidden]), #videoList")!.getBoundingClientRect().top));
+    await expect(list).toBeVisible({ timeout: 60_000 });
+    const startTop = await firstTop();
     await expect(card).toBeVisible({ timeout: 60_000 });
-    expect(await top(list)).toBe(listTop);
+    expect(await firstTop()).toBe(startTop);
     expect(sent).toEqual([]);
     await testInfo.attach(`usage-notice-${name}`, {
       body: await page.screenshot({ path: testInfo.outputPath(`usage-notice-${name}.png`) }),
@@ -135,8 +146,8 @@ for (const [name, viewport] of [
     await line.getByRole("button", { name: "OK" }).focus();
     await page.keyboard.press("Enter");
     await expect(line).toBeHidden();
-    // The list, not a card: a card lifts by itself under the pointer.
-    expect(await top(list)).toBe(listTop);
+    // Not a card: a card lifts by itself under the pointer.
+    expect(await firstTop()).toBe(startTop);
     await expect
       .poll(() => sent, { timeout: 30_000 })
       .toEqual([{ v: 1, app: "bitvid", surface: "feed", metric: "view" }]);

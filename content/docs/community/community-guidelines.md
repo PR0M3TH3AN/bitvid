@@ -57,8 +57,8 @@ To maintain a functional and ethical platform, the following types of content ar
 bitvid enforces these guidelines through client-side visibility rules that match the current `moreMenuController` and `userBlocks` behavior:
 
 - **Blurred previews:** When trusted NIP-56 `nudity` reports reach the configured blur threshold (`DEFAULT_BLUR_THRESHOLD` in [`config/instance-config.js`](../config/instance-config.js)), thumbnails render blurred and autoplay previews pause. Every blur includes a “show anyway” override. The hosted default requires three trusted reports.
-- **Downranked authors:** Muting a creator adds them to your NIP-51 mute list (kind `10000`). Videos from muted creators are deprioritized but still visible with clear badges so you can reverse the action.
-- **Personal blocks:** Blocking a creator adds them to your private block list (`userBlocks`). Videos from blocked creators are hidden from feeds, carousels, and modals unless you explicitly unblock them.
+- **Muted authors:** Muting a creator adds them to your NIP-51 mute list (kind `10000`), which is public. You don't see them in lists, search or comments until you undo it.
+- **Hidden creators:** Hiding a creator adds them to your private list (`userBlocks`). You don't see them in lists, search or comments until you undo it.
 - **Admin hard hides:** Moderator-maintained blacklists (NIP-51 kind `30000`) remove creators from default feeds for everyone using the hosted client. Moderators can still review the content through “show anyway” controls when auditing decisions.
 - **Relay transparency:** Because enforcement is client-side, blocked or blurred videos may still exist on relays and appear in other Nostr clients that do not apply these rules.
 
@@ -66,19 +66,19 @@ bitvid enforces these guidelines through client-side visibility rules that match
 
 You can manage moderation directly from the client using the existing menus rendered by `videoMenuRenderers`:
 
-### **5.1 Personal blocklist (`userBlocks`)**
+### **5.1 Hiding a creator (`userBlocks`)**
 
-- Open any video card or modal and select the **More** (`···`) button. Choose **Block creator** to hide all future uploads from that pubkey. `moreMenuController` will confirm the action and refresh your feeds.
-- To review or remove blocks, open your profile avatar → **Profile** → **Blocked**. The list is private to your account; use **Unblock** next to a creator to restore their videos.
+- Open any video card or modal and select the **More** (`···`) button. Choose **Hide this creator** to stop seeing them in your lists, search and comments. `moreMenuController` will confirm the action and refresh your feeds.
+- To review or undo it, open your profile avatar → **Profile** → **Hidden**. Whom you hid is private to you; use **Show again** next to a creator to restore their videos.
 
 ### **5.2 Mute list management**
 
-- Use the same **More** menu and pick **Mute creator**. Muted creators stay visible but are downranked, aligning with the viewer mute list logic in `moreMenuController`.
-- Return to a muted creator’s video later and select **Unmute creator** from the menu to restore their normal ranking.
+- Use the same **More** menu and pick **Mute this creator**. It hides them like **Hide this creator**, but anyone can see whom you muted.
+- To undo it, use **Show again** under **Profile** → **Hidden**, or **Unmute this creator** in the menu on their channel page.
 
-### **5.3 Moderator blacklist controls**
+### **5.3 Blocking for everyone**
 
-- Moderators with admin permissions see **Blacklist creator** inside the **More** menu. Pressed by the site's owner, it updates the shared admin list managed by `moreMenuController` and immediately removes the creator from default feeds.
+- Moderators with admin permissions see **Block this creator** and **Block this video** inside the **More** menu. Pressed by the site's owner, it updates the shared admin list managed by `moreMenuController` and immediately removes the creator from default feeds.
 - A blocked creator stays hidden whatever other list they are on. Blocking takes them off the whitelist; **Unblock** doesn't put them back, so an invite-only site has to approve them again.
 - Only the site owner's changes count. For moderators the buttons say "site owner only", and nothing is changed.
 - Only accounts with edit rights can add or remove creators. Attempting to blacklist without sufficient permissions will surface an error toast.

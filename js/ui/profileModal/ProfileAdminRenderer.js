@@ -39,7 +39,7 @@ export class ProfileAdminRenderer {
 
     toggleMessage(controller.moderatorEmpty, "Loading moderators…");
     toggleMessage(controller.whitelistEmpty, "Loading whitelist…");
-    toggleMessage(controller.blacklistEmpty, "Loading blacklist…");
+    toggleMessage(controller.blacklistEmpty, "Loading blocked creators…");
   }
 
   /** Signed out: nobody may edit the lists, so the pane goes without asking a relay. */

@@ -4,6 +4,14 @@
 import accessControl from "./accessControl.js";
 import { getCurrentUserNpub } from "./state/appState.js";
 
+/** After "Hide this creator", which counts for the person alone. */
+export const HIDDEN_FOR_YOU =
+  "Hidden for you. You won't see this creator in lists, search or comments. To undo it, open \"Hidden\" in your profile.";
+
+/** After "Mute this creator": the same for the person, but others can read it. */
+export const MUTED_FOR_YOU =
+  "Muted. You won't see this creator in lists, search or comments. Anyone can see whom you muted. To undo it, open \"Hidden\" in your profile.";
+
 /** A button for the site's lists says beforehand when only the owner's press counts. */
 export function describeListButton(text) {
   return accessControl.isSuperAdmin(getCurrentUserNpub()) ? text : `${text} (site owner only)`;

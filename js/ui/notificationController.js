@@ -56,7 +56,12 @@ export default class NotificationController {
     portal.classList.toggle("notification-portal--active", hasVisibleBanner);
   }
 
-  showError(msg) {
+  /**
+   * @param {string} msg
+   * @param {{ stays?: boolean }} [options] `stays`: until × or the next press on
+   *   the page, for a sentence that explains why something isn't there.
+   */
+  showError(msg, { stays = false } = {}) {
     const container = this.errorContainer;
     const HTMLElementCtor =
       this.window?.HTMLElement ||
@@ -74,6 +79,8 @@ export default class NotificationController {
       this.errorAutoHideHandle = null;
     }
 
+    this.stopStaying?.();
+
     if (!msg) {
       // Remove any content, then hide
       container.textContent = "";
@@ -89,6 +96,11 @@ export default class NotificationController {
 
     this.userLogger.error(msg);
 
+    if (stays) {
+      this.keepError(container);
+      return;
+    }
+
     // Optional auto-hide after 5 seconds
     if (this.window && typeof this.window.setTimeout === "function") {
       this.errorAutoHideHandle = this.window.setTimeout(() => {
@@ -101,6 +113,29 @@ export default class NotificationController {
         this.updateNotificationPortalVisibility();
       }, SHORT_TIMEOUT_MS);
     }
+  }
+
+  keepError(container) {
+    const { document } = this;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "notification-dismiss account-press ml-auto text-xl";
+    close.setAttribute("aria-label", "Close message");
+    close.textContent = "×";
+    container.append(close);
+
+    // A press inside a window that lies over the page, like the welcome, isn't
+    // a step to something else.
+    const onPress = ({ target }) => {
+      if (target === close || !target?.closest?.('[role="dialog"]')) {
+        this.showError("");
+      }
+    };
+    document.addEventListener("click", onPress);
+    this.stopStaying = () => {
+      document.removeEventListener("click", onPress);
+      this.stopStaying = null;
+    };
   }
 
   showStatus(msg, options = {}) {
@@ -242,6 +277,7 @@ export default class NotificationController {
   }
 
   destroy() {
+    this.stopStaying?.();
     if (this.window && typeof this.window.clearTimeout === "function") {
       if (this.statusAutoHideHandle) {
         this.window.clearTimeout(this.statusAutoHideHandle);

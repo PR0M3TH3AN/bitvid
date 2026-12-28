@@ -20,11 +20,18 @@
         <form id="dm-form">
           <!-- NPUB input removed as the recipient is now set by the code -->
           <h2>1. User Information</h2>
+          <p id="publicNote">
+            <strong
+              >Everything you write here is public, your contact address
+              too.</strong
+            >
+          </p>
           <label for="contactMethod">Contact Method (if applicable):</label>
           <input
             class="form-control"
             type="text"
             id="contactMethod"
+            aria-describedby="publicNote"
             placeholder="Nostr DM, email, or other"
           />
 
@@ -439,6 +446,6 @@ For further questions, reach out through bitvid’s Nostr support channels.
           });
       });
     </script>
-    <div id="uiOverlay" data-overlay-root aria-hidden="true"></div>
+    <div id="uiOverlay" data-overlay-root></div>
   </body>
 </html>
