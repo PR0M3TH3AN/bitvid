@@ -6,9 +6,8 @@ import { CLIP } from "./helpers/clip";
 // The line appears only at bitvid's own addresses. Here the two files that know
 // them get this machine's address instead of one of them; which ones count is
 // tested in usage-notice.test.mjs. Everything else comes straight from the local
-// build: it used to be fetched and handed on file by file, more than 250 of them.
-// Every other request, relays included, stays inside the test, and the counting
-// requests are caught.
+// build. Every other request, relays included, stays inside the test, and the
+// counting requests are caught.
 const ONE_OF_THEM = "https://beta.bitvid.network";
 const KNOW_THE_ADDRESS = ["/js/ui/usageTotals.js", "/vendor/bitpulse-usage.js"];
 const COLLECTOR = "https://collect.relay.bitblocks.network/";
