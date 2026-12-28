@@ -4,6 +4,7 @@
  */
 
 import { finalizeEvent, getPublicKey } from "nostr-tools";
+import { CLIP } from "./helpers/clip";
 import { SITE_CONFIG, adminList, keyOf, withMadeUpAdmin } from "./helpers/adminLists";
 import { test, expect } from "./helpers/bitvidTestFixture";
 
@@ -15,12 +16,15 @@ const film = (title: string, key: Uint8Array) =>
     tags: [["d", title], ["t", "video"], ["title", title]],
     content: JSON.stringify({
       version: 3, title, videoRootId: title, mode: "live",
-      isPrivate: false, deleted: false, url: "https://example.com/v.mp4",
+      isPrivate: false, deleted: false, url: "https://example.com/v.webm",
     }),
   }, key);
 
 test("blocking takes a creator away, unblocking doesn't approve them again", async ({ page, relay, relayUrl, openProfileModal }) => {
   await page.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (route) => route.abort());
+  // A card whose film can't be reached is hidden, so these can be.
+  await page.route("https://example.com/v.webm*", (route) =>
+    route.fulfill({ status: 200, contentType: "video/webm", headers: { "access-control-allow-origin": "*" }, body: CLIP }));
   await page.route(`**${SITE_CONFIG}*`, async (route) => {
     const answer = await route.fetch();
     await route.fulfill({ response: answer, body: withMadeUpAdmin(await answer.text()) });
