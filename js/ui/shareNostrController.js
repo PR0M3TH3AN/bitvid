@@ -183,7 +183,9 @@ export default class ShareNostrController {
       throw new Error("share-missing-video-details");
     }
 
-    const signer = this.services.getActiveSigner();
+    const signer =
+      this.services.getActiveSigner() ||
+      (await this.services.nostrClient?.ensureActiveSignerForPubkey?.(this.state.getPubkey(), { toSign: true }));
     if (!signer || typeof signer.signEvent !== "function") {
       this.services.userLogger.warn("[ShareNostrController] No active signer available for share.");
       this.ui.showError("Connect a Nostr signer to share.");

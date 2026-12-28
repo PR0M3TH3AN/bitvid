@@ -1,4 +1,6 @@
+import { markUnsigned } from "./whyNotSigned.js";
 import { devLogger } from "../utils/logger.js";
+import { OTHER_ACCOUNT, OTHER_EVENT } from "./ownAccount.js";
 
 const DEFAULT_SIGN_TIMEOUT_MS = 20_000;
 const signQueues = new WeakMap();
@@ -8,6 +10,8 @@ const SIGN_ERROR_CODES = new Set([
   "timeout",
   "not-capable",
   "signer-disconnected",
+  OTHER_ACCOUNT,
+  OTHER_EVENT,
 ]);
 
 function resolveTimeoutMs(timeoutMs) {
@@ -140,6 +144,6 @@ export async function queueSignEvent(signer, event, options = {}) {
   try {
     return await queued;
   } catch (error) {
-    throw normalizeSignError(error);
+    throw markUnsigned(normalizeSignError(error));
   }
 }

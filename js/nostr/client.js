@@ -945,7 +945,15 @@ export class NostrClient {
     });
   }
 
+  /** After a reload there may be no signer yet when somebody presses. */
+  async findOwnSigner() {
+    if (this.pubkey && !this.signerManager.resolveActiveSigner(this.pubkey)?.signEvent) {
+      await this.ensureActiveSignerForPubkey(this.pubkey, { toSign: true });
+    }
+  }
+
   async publishVideoReaction(pointer, options = {}) {
+    await this.findOwnSigner();
     return publishVideoReactionForClient(this, pointer, options, {
       resolveActiveSigner: (p) => this.signerManager.resolveActiveSigner(p),
       shouldRequestExtensionPermissions,
@@ -955,6 +963,7 @@ export class NostrClient {
   }
 
   async publishVideoComment(target, options = {}) {
+    await this.findOwnSigner();
     return publishCommentForClient(this, target, options, {
       resolveActiveSigner: (p) => this.signerManager.resolveActiveSigner(p),
       shouldRequestExtensionPermissions,
@@ -1995,6 +2004,8 @@ export class NostrClient {
         ok: false,
         error: failures[0]?.error || "publish-failed",
         details: failures,
+        // Why, when nothing of it was sent.
+        reason: failures.length === rumorEvents.length ? failures[0]?.details : null,
       };
     }
 
@@ -2083,7 +2094,7 @@ export class NostrClient {
     try {
       signedEvent = await signingAdapter.signEvent(event);
     } catch (error) {
-      return { ok: false, error: "signature-failed", details: error };
+      return { ok: false, error: "signature-failed", details: error, reason: error };
     }
 
     if (!signedEvent || typeof signedEvent.id !== "string") {
@@ -2278,12 +2289,16 @@ export class NostrClient {
         ? this.signerManager.resolveActiveSigner(resolvedActorOverride)
         : this.signerManager.resolveActiveSigner(this.pubkey);
     const baseActiveSigner = activeSignerCandidate || this.signerManager.getActiveSigner();
-    const signer =
+    let signer =
       typeof resolvedActorOverride === "string" && resolvedActorOverride.trim()
         ? activeSignerCandidate
         : baseActiveSigner
         ? this.signerManager.resolveActiveSigner(baseActiveSigner.pubkey || this.pubkey)
         : null;
+    signer ||= await this.ensureActiveSignerForPubkey(
+      resolvedActorOverride || this.pubkey,
+      { toSign: true },
+    );
 
     if (!signer || typeof signer.signEvent !== "function") {
       return { ok: false, error: "sign-event-unavailable" };
@@ -2331,7 +2346,7 @@ export class NostrClient {
         ? resolvedOptions.signingAdapter
         : signer && typeof signer.signEvent === "function"
         ? {
-            signEvent: (event) => signer.signEvent(event),
+            signEvent: (event) => queueSignEvent(signer, event),
             getPubkey: async () => actorHex || signer.pubkey || "",
             getDisplayName: async () => "",
           }
@@ -2787,6 +2802,7 @@ export class NostrClient {
    */
   async publishVideo(videoPayload, pubkey) {
     const context = await prepareVideoPublishPayload(videoPayload, pubkey);
+    await this.ensureActiveSignerForPubkey(pubkey, { toSign: true });
 
     devLogger.log("Publish event with series identifier:", context.videoRootId);
     devLogger.log("Event content:", context.event.content);
@@ -2896,7 +2912,7 @@ export class NostrClient {
   }
 
   async _signAndPublishEdit(context, userPubkeyLower) {
-    await this.ensureActiveSignerForPubkey(userPubkeyLower);
+    await this.ensureActiveSignerForPubkey(userPubkeyLower, { toSign: true });
 
     try {
       const { signedEvent, summary } = await this.signAndPublishEvent(context.event, {
@@ -2921,7 +2937,7 @@ export class NostrClient {
     }
   }
 
-  async ensureActiveSignerForPubkey(pubkey) {
+  async ensureActiveSignerForPubkey(pubkey, options = {}) {
     // If the registry has no sign-capable signer (e.g. a reload restored the
     // pubkey/UI but not the in-memory signer) and a "keep unlocked" nsec key is
     // cached, restore it before falling back to the extension path — so a reload
@@ -2943,7 +2959,7 @@ export class NostrClient {
         }
       }
     }
-    return this.signerManager.ensureActiveSignerForPubkey(pubkey);
+    return this.signerManager.ensureActiveSignerForPubkey(pubkey, options);
   }
 
   async derivePrivateKeyFromSecret(secret) {
@@ -3122,7 +3138,7 @@ export class NostrClient {
       stableDTag,
     });
 
-    await this.ensureActiveSignerForPubkey(pubkey);
+    await this.ensureActiveSignerForPubkey(pubkey, { toSign: true });
 
     const signer = this.signerManager.resolveActiveSigner(pubkey);
     if (!signer || typeof signer.signEvent !== "function") {
@@ -3425,7 +3441,7 @@ export class NostrClient {
 
     const deleteSummaries = [];
     if (identifierRecords.length) {
-      await this.ensureActiveSignerForPubkey(pubkey);
+      await this.ensureActiveSignerForPubkey(pubkey, { toSign: true });
 
       const signer = this.signerManager.resolveActiveSigner(pubkey);
       if (!signer || typeof signer.signEvent !== "function") {

@@ -2,6 +2,7 @@
 
 import { normalizeActorKey } from "../watchHistory.js";
 import { runNip07WithRetry, NIP07_PRIORITY } from "../nip07Permissions.js";
+import { askForOwnAccount } from "../extensionAccount.js";
 
 async function retryNip07Call(operation, label, priority, options = {}) {
   let lastError = null;
@@ -92,19 +93,20 @@ export async function createNip07Adapter(initialExtension, { preloadedPubkey } =
     return ext.getPublicKey();
   };
 
-  const pubkey =
+  const ownPubkey =
     preloadedPubkey ||
     (typeof bootstrapExtension.getPublicKey === "function"
       ? normalizeActorKey(await getPublicKey())
       : "");
 
   // Wrapper builders to ensure dynamic lookup at call time
-  const createNip04Encrypt = () => (pubkey, plaintext, options = {}) => {
+  const createNip04Encrypt = () => async (pubkey, plaintext, options = {}) => {
     const ext = getExtension();
     const nip04 = ext?.nip04;
     if (!nip04 || typeof nip04.encrypt !== "function") {
       throw new Error("NIP-04 encryption unavailable on active extension.");
     }
+    await askForOwnAccount(ext, ownPubkey);
     return retryNip07Call(
       () => nip04.encrypt(pubkey, plaintext),
       "nip04.encrypt",
@@ -126,12 +128,13 @@ export async function createNip07Adapter(initialExtension, { preloadedPubkey } =
     );
   };
 
-  const createNip44Encrypt = () => (pubkey, plaintext, options = {}) => {
+  const createNip44Encrypt = () => async (pubkey, plaintext, options = {}) => {
     const ext = getExtension();
     const nip44 = resolveNip44Module(ext);
     if (!nip44 || typeof nip44.encrypt !== "function") {
       throw new Error("NIP-44 encryption unavailable on active extension.");
     }
+    await askForOwnAccount(ext, ownPubkey);
     return retryNip07Call(
       () => nip44.encrypt(pubkey, plaintext),
       "nip44.encrypt",
@@ -187,7 +190,7 @@ export async function createNip07Adapter(initialExtension, { preloadedPubkey } =
 
   const signer = {
     type: "nip07",
-    pubkey,
+    pubkey: ownPubkey,
     metadata: async () => {
       const ext = getExtension();
       return typeof ext?.getMetadata === "function"

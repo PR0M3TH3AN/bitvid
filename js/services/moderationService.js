@@ -2231,6 +2231,7 @@ export class ModerationService {
 
     const signer = await this.nostrClient.ensureActiveSignerForPubkey(
       reporterPubkey,
+      { toSign: true },
     );
     if (!signer || typeof signer.signEvent !== "function") {
       const error = new Error("signer-unavailable");

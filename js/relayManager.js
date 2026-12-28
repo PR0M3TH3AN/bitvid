@@ -755,7 +755,8 @@ class RelayPreferencesManager {
       throw error;
     }
 
-    const signer = getActiveSigner();
+    const signer = getActiveSigner() ||
+      (await nostrClient.ensureActiveSignerForPubkey?.(normalizedPubkey, { toSign: true }));
     if (!signer || typeof signer.signEvent !== "function") {
       const error = new Error(
         "An active signer with signEvent support is required to publish relay preferences."

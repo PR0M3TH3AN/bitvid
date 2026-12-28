@@ -879,6 +879,9 @@ class WatchHistoryManager {
     // fetch (see fetch()'s chunkDecryptLimit). Read by the service to decide
     // whether to offer "load older".
     this.deferredChunkCounts = new Map();
+    // Per actor: the months a relay holds that couldn't be opened. Nothing is
+    // saved over those.
+    this.unreadMonths = new Map();
 
     profileCache.subscribe((event, detail) => {
       if (event === "profileChanged") {
@@ -1319,6 +1322,9 @@ class WatchHistoryManager {
     if (!actorKey) {
       return { ok: false, error: "missing-actor", retryable: false };
     }
+    if (this.unreadMonths.get(actorKey)?.has(monthIdentifier)) {
+      return { ok: false, error: "list-not-saved", retryable: false };
+    }
     const actorPubkey = resolvedActor || actorKey;
     const normalizedLogged = normalizeActorKey(
       typeof this.deps.getActivePubkey === "function" ? this.deps.getActivePubkey() : "",
@@ -1344,7 +1350,8 @@ class WatchHistoryManager {
       if (!currentSession || currentSession.pubkey !== actorKey) {
         return { ok: false, error: "session-actor-missing", retryable: false };
       }
-      privateKey = currentSession.privateKey;
+      // Somebody who isn't signed in keeps their history on this device.
+      privateKey = currentSession.source === "session" ? "" : currentSession.privateKey;
       if (!privateKey) {
         return { ok: false, error: "missing-session-key", retryable: false };
       }
@@ -2001,6 +2008,9 @@ class WatchHistoryManager {
 
     let decryptedItems = [];
     let deferredChunkCount = 0;
+    const unread = new Set();
+    const noteUnread = (event) =>
+      unread.add(event.tags?.find((tag) => tag[0] === "d")?.[1] || "");
     if (chunkIdentifiers.length && canAttemptDecrypt) {
       try {
         const results = await listEvents(readRelays, [
@@ -2075,6 +2085,7 @@ class WatchHistoryManager {
               }
             }
             if (!plaintext) {
+              noteUnread(event);
               return [];
             }
             const parsed = parseWatchHistoryPayload(plaintext);
@@ -2133,6 +2144,10 @@ class WatchHistoryManager {
         }
       }
 
+      if (payloadContent && !looksLikeJsonStructure(payloadContent)) {
+        noteUnread(event);
+      }
+
       // Try parsing as plaintext first
       const payload = parseWatchHistoryContentWithFallback(
           payloadContent,
@@ -2150,11 +2165,16 @@ class WatchHistoryManager {
     }
 
     const fallbackItems = extractPointerItemsFromEvent(latestEvent);
-    const mergedItems = decryptedItems.length
+    this.unreadMonths.set(actorKey, unread);
+    const kept =
+      (existingEntry || this.getStorage().actors?.[actorKey])?.records || {};
+    const keptItems = [...unread].flatMap((month) => kept[month] || []);
+    const readItems = decryptedItems.length
       ? decryptedItems
       : collectedItems.length
         ? collectedItems
         : fallbackItems;
+    const mergedItems = [...readItems, ...keptItems];
 
     // Canonicalize into buckets
     const records = canonicalizeWatchHistoryItems(
@@ -2316,6 +2336,7 @@ class WatchHistoryManager {
     this.fingerprints.clear();
     this.refreshPromises.clear();
     this.deferredChunkCounts.clear();
+    this.unreadMonths.clear();
     this.lastCreatedAt = 0;
     this.storage = null;
   }

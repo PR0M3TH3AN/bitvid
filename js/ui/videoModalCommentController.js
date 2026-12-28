@@ -1,3 +1,4 @@
+import { whyNotPublished } from "../nostr/whyNotSigned.js";
 import { devLogger } from "../utils/logger.js";
 import { buildVideoAddressPointer } from "../utils/videoPointer.js";
 import { COMMENT_EVENT_KIND } from "../nostr/commentEvents.js";
@@ -853,7 +854,9 @@ export default class VideoModalCommentController {
         disabled: false,
         reason: "error",
       });
-      this.callbacks.showError("Failed to post comment. Please try again.");
+      this.callbacks.showError(
+        whyNotPublished(error?.details, "Failed to post comment. Please try again."),
+      );
     } finally {
       if (this.modalCommentPublishPromise === publishPromise) {
         this.modalCommentPublishPromise = null;

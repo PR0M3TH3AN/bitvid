@@ -6,6 +6,8 @@
 // so they move cleanly. No behavior change.
 
 import { resolveActiveSigner as resolveActiveSignerFromRegistry } from "../nostrClientRegistry.js";
+import { keepToOwnAccount } from "./ownAccount.js";
+import { sealForOwnAccount } from "./extensionAccount.js";
 
 export function resolveSignerCapabilities(signer) {
   const fallback = {
@@ -57,15 +59,16 @@ export function hydrateExtensionSignerCapabilities(signer) {
   if (typeof signer.signEvent !== "function" && extension.signEvent) {
     if (typeof extension.signEvent === "function") {
       signer.signEvent = extension.signEvent.bind(extension);
+      keepToOwnAccount(signer);
     }
   }
 
   if (!signer.nip04 && extension.nip04) {
-    signer.nip04 = extension.nip04;
+    signer.nip04 = sealForOwnAccount(extension.nip04, extension, signer.pubkey);
   }
 
   if (!signer.nip44 && extension.nip44) {
-    signer.nip44 = extension.nip44;
+    signer.nip44 = sealForOwnAccount(extension.nip44, extension, signer.pubkey);
   }
 }
 
@@ -153,8 +156,8 @@ export function buildExtensionSignerAdapter(extension, pubkey) {
       typeof extension?.signEvent === "function"
         ? extension.signEvent.bind(extension)
         : undefined,
-    nip04: extension?.nip04,
-    nip44: extension?.nip44,
+    nip04: sealForOwnAccount(extension?.nip04, extension, pubkey),
+    nip44: sealForOwnAccount(extension?.nip44, extension, pubkey),
   };
 }
 

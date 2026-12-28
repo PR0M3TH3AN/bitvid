@@ -1,3 +1,4 @@
+import { whyNotSigned } from "../../nostr/whyNotSigned.js";
 import { AppShell } from "../dm/index.js";
 import { devLogger, userLogger } from "../../utils/logger.js";
 import { extractAttachmentsFromMessage, formatAttachmentSize, describeAttachment } from "../../attachments/attachmentUtils.js";
@@ -462,7 +463,11 @@ export class ProfileDirectMessageController {
     }
   }
 
-  describeDirectMessageSendError(code) {
+  describeDirectMessageSendError(code, reason) {
+    const why = whyNotSigned(reason);
+    if (why) {
+      return `${why} Your message wasn't sent.`;
+    }
     switch (code) {
       case "sign-event-unavailable":
         return "Connect a Nostr signer to send messages.";

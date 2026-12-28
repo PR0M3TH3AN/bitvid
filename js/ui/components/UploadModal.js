@@ -1404,7 +1404,10 @@ export class UploadModal {
 
       try {
           if (this.publishVideoNote) {
-              await this.publishVideoNote(payload);
+              // It says what went wrong itself; what was filled in stays.
+              if ((await this.publishVideoNote(payload)) === false) {
+                  return;
+              }
               this.showSuccess("Video published successfully!");
               this.close();
               this.resetForm();
